@@ -6,6 +6,7 @@ import {
   authLogins,
   authRefresh,
   authRegister,
+  cancelAlternativeJava,
   changePassword,
   checkFilesIntegrity,
   checkUpdate,
@@ -24,6 +25,7 @@ import {
   downloadMinecraft,
   downloadServerFile,
   downloadServerMods,
+  downloadServerSync,
   exitLauncher,
   getAppInitData,
   getCommandError,
@@ -47,6 +49,7 @@ import {
   importGlobalGameOptions,
   initializeLauncher,
   initializeProject,
+  installFiguraAvatar,
   killGameProcess,
   listModels,
   listSkins,
@@ -55,6 +58,7 @@ import {
   listenGameExit,
   listenGameStarted,
   listenIntegritySteps,
+  listenJavaDownloadSteps,
   listenLaunchSteps,
   loadInstallJournal,
   loadSettingsProject,
@@ -72,6 +76,7 @@ import {
   pingLauncherServer,
   probeJava,
   readCpmProjectFile,
+  readFiguraArchive,
   readSkinFile,
   recordInstallStep,
   refreshManifests,
@@ -282,7 +287,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'recordInstallStep', call: () => recordInstallStep('proj', 'fp', 'key'), command: 'record_install_step', args: { project: 'proj', fingerprint: 'fp', key: 'key' } },
   { label: 'clearInstallJournal', call: () => clearInstallJournal('proj'), command: 'clear_install_journal', args: { project: 'proj' } },
   { label: 'createServerProfile', call: () => createServerProfile('https://server'), command: 'create_server_profile', args: { serverUrl: 'https://server' } },
-  { label: 'getServerConnectUrl', call: () => getServerConnectUrl(), command: 'get_server_connect_url', args: {} },
+  { label: 'getServerConnectUrl', call: () => getServerConnectUrl('proj'), command: 'get_server_connect_url', args: { projectName: 'proj' } },
   { label: 'createOfflineProfile', call: () => createOfflineProfile('proj', '1.20.1', 'fabric', '1.0.0'), command: 'create_offline_profile', args: { name: 'proj', mcVersion: '1.20.1', modLoader: 'fabric', loaderVersion: '1.0.0' } },
   { label: 'createOfflineProfile without loader version', call: () => createOfflineProfile('proj', '1.20.1', 'vanilla', null), command: 'create_offline_profile', args: { name: 'proj', mcVersion: '1.20.1', modLoader: 'vanilla', loaderVersion: null } },
   { label: 'saveCurrentProject', call: () => saveCurrentProject('proj'), command: 'save_current_project', args: { projectName: 'proj' } },
@@ -300,6 +305,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'downloadServerFile', call: () => downloadServerFile(), command: 'download_server_file', args: {} },
   { label: 'downloadMinecraft with options', call: () => downloadMinecraft(gameOptions), command: 'download_minecraft', args: { options: gameOptions } },
   { label: 'downloadServerMods', call: () => downloadServerMods(), command: 'download_server_mods', args: {} },
+  { label: 'downloadServerSync', call: () => downloadServerSync(), command: 'download_server_sync', args: {} },
   { label: 'startMinecraft', call: () => startMinecraft(), command: 'start_minecraft', args: {} },
   { label: 'getStartupLogs', call: () => getStartupLogs(), command: 'get_startup_logs', args: {} },
   { label: 'getNotificationIcon', call: () => getNotificationIcon(), command: 'get_notification_icon', args: {} },
@@ -320,6 +326,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'getJavaDistributions', call: () => getJavaDistributions(), command: 'get_java_distributions', args: {} },
   { label: 'getJavaVersion', call: () => getJavaVersion('1.20.1'), command: 'get_java_version', args: { mcVersion: '1.20.1' } },
   { label: 'downloadAlternativeJava', call: () => downloadAlternativeJava('temurin', '17', true), command: 'download_alternative_java', args: { distribution: 'temurin', javaVersion: '17', replaceDefault: true } },
+  { label: 'cancelAlternativeJava', call: () => cancelAlternativeJava(), command: 'cancel_alternative_java', args: {} },
   { label: 'modrinthSearch', call: () => modrinthSearch({ query: 'sodium', index: 'relevance', categories: ['performance'], offset: 20 }), command: 'modrinth_search', args: { query: 'sodium', index: 'relevance', categories: ['performance'], offset: 20 } },
   { label: 'modrinthProject', call: () => modrinthProject('sodium'), command: 'modrinth_project', args: { id: 'sodium' } },
   { label: 'modrinthInstalled', call: () => modrinthInstalled(), command: 'modrinth_installed', args: {} },
@@ -330,7 +337,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'modrinthExportPrepare', call: () => modrinthExportPrepare(), command: 'modrinth_export_prepare', args: {} },
   { label: 'modrinthExportSave', call: () => modrinthExportSave('/mods.mrpack', []), command: 'modrinth_export_save', args: { path: '/mods.mrpack', mods: [] } },
   { label: 'modrinthImportPreview', call: () => modrinthImportPreview('zip'), command: 'modrinth_import_preview', args: { content: 'zip' } },
-  { label: 'modrinthImportApply', call: () => modrinthImportApply('zip'), command: 'modrinth_import_apply', args: { content: 'zip' } },
+  { label: 'modrinthImportApply', call: () => modrinthImportApply('zip', true), command: 'modrinth_import_apply', args: { content: 'zip', removeMissing: true } },
   { label: 'openModsFolder', call: () => openModsFolder(), command: 'open_mods_folder', args: {} },
   { label: 'getOfflineSkinModel', call: () => getOfflineSkinModel('proj'), command: 'get_offline_skin_model', args: { projectName: 'proj' } },
   { label: 'deleteOfflineSkin', call: () => deleteOfflineSkin('proj'), command: 'delete_offline_skin', args: { projectName: 'proj' } },
@@ -402,11 +409,41 @@ describe('raw-body wrappers', () => {
     { label: 'readSkinFile', call: () => readSkinFile('/skins/a.png'), command: 'read_skin_file', args: { path: '/skins/a.png' } },
     { label: 'getOfflineSkin', call: () => getOfflineSkin('proj'), command: 'get_offline_skin', args: { projectName: 'proj' } },
     { label: 'readCpmProjectFile', call: () => readCpmProjectFile('/models/a.zip'), command: 'read_cpm_project_file', args: { path: '/models/a.zip' } },
+    { label: 'readFiguraArchive', call: () => readFiguraArchive('/models/Hecate.zip'), command: 'read_figura_archive', args: { path: '/models/Hecate.zip' } },
   ])('$label wraps the ArrayBuffer response into a Uint8Array', async ({ call, command, args }) => {
     invoke.mockResolvedValue(new Uint8Array([1, 2, 3]).buffer)
 
     await expect(call()).resolves.toEqual(new Uint8Array([1, 2, 3]))
     expect(invoke).toHaveBeenCalledWith(command, args, undefined)
+  })
+
+  it('installFiguraAvatar sends the archive as the raw body with avatar headers', async () => {
+    await installFiguraAvatar('proj', 'Геката 100%', true, new Uint8Array([80, 75, 3, 4]))
+
+    expect(invoke).toHaveBeenCalledOnce()
+    const [command, body, options] = invoke.mock.calls[0]!
+    expect(command).toBe('install_figura_avatar')
+    expect(Array.from(body as Uint8Array)).toEqual([80, 75, 3, 4])
+    expect(options).toEqual({
+      headers: {
+        'Project-Name': 'proj',
+        'Avatar-Name': encodeURIComponent('Геката 100%'),
+        'Avatar-Overwrite': 'true',
+      },
+    })
+  })
+
+  it('installFiguraAvatar marks a first install without overwrite', async () => {
+    await installFiguraAvatar('proj', 'Hecate', false, new Uint8Array([1]))
+
+    const [, , options] = invoke.mock.calls[0]!
+    expect(options).toEqual({
+      headers: {
+        'Project-Name': 'proj',
+        'Avatar-Name': 'Hecate',
+        'Avatar-Overwrite': 'false',
+      },
+    })
   })
 
   it('saveOfflineSkin serializes the file bytes into a JSON array', async () => {
@@ -428,10 +465,11 @@ describe('event wrappers', () => {
     eventApi.listen.mockResolvedValue(unlisten)
   })
 
-  const listenCases: Array<[string, string, (callback: (payload: unknown) => void) => Promise<unknown>]> = [
+  const listenCases: [string, string, (callback: (payload: unknown) => void) => Promise<unknown>][] = [
     ['listenGameConsole', 'game-console', listenGameConsole],
     ['listenLaunchSteps', 'launch-steps', listenLaunchSteps],
     ['listenIntegritySteps', 'integrity-steps', listenIntegritySteps],
+    ['listenJavaDownloadSteps', 'java-download-steps', listenJavaDownloadSteps],
     ['listenGameExit', 'game-exit', listenGameExit],
     ['listenGameStarted', 'game-started', listenGameStarted],
     ['listenCpmProjectOpen', 'cpm-project-open', listenCpmProjectOpen],

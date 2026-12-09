@@ -6,6 +6,7 @@ import {
   downloadMinecraft,
   downloadServerFile,
   downloadServerMods,
+  downloadServerSync,
   exitLauncher,
   initializeProject,
   loadInstallJournal,
@@ -36,6 +37,7 @@ vi.mock('@/06-shared/api', async (importOriginal) => ({
   downloadJava: vi.fn(),
   downloadServerFile: vi.fn(),
   downloadServerMods: vi.fn(),
+  downloadServerSync: vi.fn(),
   downloadMinecraft: vi.fn(),
   startMinecraft: vi.fn(),
   exitLauncher: vi.fn(),
@@ -65,7 +67,7 @@ const prefillPlanKeys = (): string[] => {
 describe('useGameLaunch', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     streamMocks.flushLaunchSteps.mockResolvedValue(undefined)
     streamMocks.prefillLaunchSteps.mockImplementation((plan: StepPlanItem[]) => {
       useLaunchStore().launchSteps = plan.map((item) => ({
@@ -90,6 +92,7 @@ describe('useGameLaunch', () => {
 
     expect(downloadJava).toHaveBeenCalledTimes(1)
     expect(downloadServerFile).toHaveBeenCalledTimes(1)
+    expect(downloadServerSync).toHaveBeenCalledTimes(1)
     expect(downloadServerMods).toHaveBeenCalledTimes(1)
     expect(downloadMinecraft).toHaveBeenCalledTimes(1)
     expect(startMinecraft).toHaveBeenCalledTimes(1)
@@ -97,10 +100,11 @@ describe('useGameLaunch', () => {
     expect(loadInstallJournal).toHaveBeenCalledWith('proj', expect.any(String), [
       'install.java',
       'install.files',
+      'install.sync',
       'install.mods',
       'install.minecraft',
     ])
-    expect(recordInstallStep).toHaveBeenCalledTimes(4)
+    expect(recordInstallStep).toHaveBeenCalledTimes(5)
     expect(clearInstallJournal).toHaveBeenCalledWith('proj')
     expect(setInitialized).toHaveBeenCalledTimes(1)
     expect(coreStore.projectConfig?.initialized).toBe(true)
@@ -161,6 +165,7 @@ describe('useGameLaunch', () => {
     const keys = prefillPlanKeys()
     expect(keys).toContain(STEP_IDS.javaCheck)
     expect(keys).toContain(STEP_IDS.filesDownload)
+    expect(keys).toContain(STEP_IDS.syncDownload)
     expect(keys).toContain(STEP_IDS.modsDownload)
     expect(keys).toContain(STEP_IDS.loader)
     expect(keys).toContain(STEP_IDS.launchWindow)
@@ -179,12 +184,14 @@ describe('useGameLaunch', () => {
 
     expect(downloadJava).toHaveBeenCalledTimes(1)
     expect(downloadServerFile).not.toHaveBeenCalled()
+    expect(downloadServerSync).not.toHaveBeenCalled()
     expect(downloadServerMods).not.toHaveBeenCalled()
     expect(downloadMinecraft).toHaveBeenCalledTimes(1)
     expect(startMinecraft).toHaveBeenCalledTimes(1)
 
     const keys = prefillPlanKeys()
     expect(keys).not.toContain(STEP_IDS.filesDownload)
+    expect(keys).not.toContain(STEP_IDS.syncDownload)
     expect(keys).not.toContain(STEP_IDS.modsDownload)
     expect(keys).not.toContain(STEP_IDS.loader)
     expect(keys).toContain(STEP_IDS.launchConfig)
@@ -199,6 +206,7 @@ describe('useGameLaunch', () => {
     await useGameLaunch().executeSteps()
 
     expect(downloadServerFile).not.toHaveBeenCalled()
+    expect(downloadServerSync).toHaveBeenCalledTimes(1)
     expect(downloadServerMods).toHaveBeenCalledTimes(1)
     expect(startMinecraft).toHaveBeenCalledTimes(1)
     expect(loadInstallJournal).not.toHaveBeenCalled()
@@ -208,12 +216,13 @@ describe('useGameLaunch', () => {
 
     const keys = prefillPlanKeys()
     expect(keys).not.toContain(STEP_IDS.filesDownload)
+    expect(keys).toContain(STEP_IDS.syncDownload)
     expect(keys).toContain(STEP_IDS.modsDownload)
     expect(keys).toContain(STEP_IDS.launchProcess)
     expect(keys).not.toContain(STEP_IDS.javaCheck)
   })
 
-  it('skips server file sync on relaunch of an initialized online vanilla project', async () => {
+  it('runs the mandatory sync but skips files and mods on relaunch of an initialized online vanilla project', async () => {
     useCoreStore().currentProject = 'proj'
     vi.mocked(initializeProject).mockResolvedValue(
       makeConfig({ modLoader: 'vanilla', initialized: true }),
@@ -222,11 +231,13 @@ describe('useGameLaunch', () => {
     await useGameLaunch().executeSteps()
 
     expect(downloadServerFile).not.toHaveBeenCalled()
+    expect(downloadServerSync).toHaveBeenCalledTimes(1)
     expect(downloadServerMods).not.toHaveBeenCalled()
     expect(startMinecraft).toHaveBeenCalledTimes(1)
 
     const keys = prefillPlanKeys()
     expect(keys).not.toContain(STEP_IDS.filesDownload)
+    expect(keys).toContain(STEP_IDS.syncDownload)
     expect(keys).not.toContain(STEP_IDS.modsDownload)
     expect(keys).toContain(STEP_IDS.launchConfig)
   })
@@ -244,7 +255,7 @@ describe('useGameLaunch', () => {
     expect(downloadServerMods).not.toHaveBeenCalled()
     expect(downloadMinecraft).toHaveBeenCalledTimes(1)
     const recordedKeys = vi.mocked(recordInstallStep).mock.calls.map((call) => call[2])
-    expect(recordedKeys).toEqual(['install.minecraft'])
+    expect(recordedKeys).toEqual(['install.sync', 'install.minecraft'])
   })
 
   it('recomputes activeProgress for journal-skipped steps', async () => {
@@ -257,7 +268,7 @@ describe('useGameLaunch', () => {
 
     const store = useLaunchStore()
     expect(store.launchSteps.filter((step) => step.skipped)).toHaveLength(3)
-    expect(store.activeProgress).toBeCloseTo(20, 5)
+    expect(store.activeProgress).toBeCloseTo((3 / 17) * 100, 5)
   })
 
   it('shows full journal progress when the whole install is skipped', async () => {
@@ -274,7 +285,7 @@ describe('useGameLaunch', () => {
 
     const store = useLaunchStore()
     expect(store.launchSteps.filter((step) => step.skipped)).toHaveLength(12)
-    expect(store.activeProgress).toBeCloseTo(80, 5)
+    expect(store.activeProgress).toBeCloseTo((12 / 17) * 100, 5)
   })
 
   it('continues the flow and warns the user when the journal cannot be read', async () => {
@@ -346,6 +357,18 @@ describe('useGameLaunch', () => {
     expect(clearInstallJournal).not.toHaveBeenCalled()
     expect(setInitialized).not.toHaveBeenCalled()
     expect(streamMocks.flushLaunchSteps).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops and reports a failing mandatory sync step', async () => {
+    useCoreStore().currentProject = 'proj'
+    vi.mocked(initializeProject).mockResolvedValue(makeConfig({ initialized: true }))
+    vi.mocked(downloadServerSync).mockRejectedValue(new Error('sync failed'))
+
+    await useGameLaunch().executeSteps()
+
+    expect(useLaunchStore().loginError).toBe('sync failed')
+    expect(useLaunchStore().isLaunching).toBe(false)
+    expect(startMinecraft).not.toHaveBeenCalled()
   })
 
   it('reports an initializeProject failure without starting the flow', async () => {

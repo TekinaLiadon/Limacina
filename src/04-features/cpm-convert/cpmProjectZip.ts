@@ -20,13 +20,11 @@ const ZIP_SIZE_MESSAGE = 'Файл проекта слишком большой 
 
 const MAX_UNCOMPRESSED_PROJECT_BYTES = 32 * 1024 * 1024
 
-interface ZipEntrySizeMeta {
-  uncompressedSize?: unknown
-}
-
 function declaredEntrySize(file: JSZip.JSZipObject): number {
-  const meta = file as unknown as Record<string, ZipEntrySizeMeta | undefined>
-  const declared = meta['_data']?.uncompressedSize
+  if (!isRecord(file)) return 0
+  const data = file['_data']
+  if (!isRecord(data)) return 0
+  const declared = data.uncompressedSize
   return typeof declared === 'number' && Number.isFinite(declared) && declared > 0 ? declared : 0
 }
 
@@ -38,7 +36,7 @@ function enforceBudget(budget: ZipReadBudget): void {
   if (budget.spentBytes > budget.limitBytes) throw new Error(ZIP_SIZE_MESSAGE)
 }
 
-export async function readZipEntryBytes(budget: ZipReadBudget, file: JSZip.JSZipObject): Promise<Uint8Array> {
+async function readZipEntryBytes(budget: ZipReadBudget, file: JSZip.JSZipObject): Promise<Uint8Array> {
   const declared = declaredEntrySize(file)
   budget.spentBytes += declared
   enforceBudget(budget)

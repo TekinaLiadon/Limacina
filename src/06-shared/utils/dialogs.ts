@@ -10,9 +10,9 @@ export async function selectDirectory(): Promise<string | null> {
   }
 }
 
-export interface SaveFileOptions {
+interface SaveFileOptions {
   defaultPath: string
-  filters: Array<{ name: string; extensions: string[] }>
+  filters: { name: string; extensions: string[] }[]
 }
 
 export async function saveFile(options: SaveFileOptions): Promise<string | null> {

@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Color } from '@tauri-apps/api/webview'
 import { reportError } from '../utils/reportError'
-import type { AppInitData, UpdateInfo, LauncherConfig, ProjectConfig, ModLoaderKind, ConsoleLog, StepEvent, UserContentItem, SessionInfo, JavaDistribution, JavaProbe, GameExitInfo, IntegrityReport, ServerStatus, GameOptions, GameOptionsData, SkinModelMode, LauncherSettingsPayload, SavePlayerModelPayload, ModrinthSearchResult, ModrinthProjectDetails, ModrinthInstalledMod, ModrinthUpdateCheck, ModrinthInstallResult, ModrinthExportMod, ModrinthExportReport, ModrinthImportPreview, ModrinthImportReport } from '../types'
+import type { AppInitData, UpdateInfo, LauncherConfig, ProjectConfig, OptionalModEntry, ModLoaderKind, ConsoleLog, StepEvent, UserContentItem, SessionInfo, JavaDistribution, JavaProbe, GameExitInfo, IntegrityReport, ServerStatus, GameOptions, GameOptionsData, SkinModelMode, LauncherSettingsPayload, SavePlayerModelPayload, FiguraAvatarEntry, FiguraAvatarData, ModrinthSearchResult, ModrinthProjectDetails, ModrinthInstalledMod, ModrinthUpdateCheck, ModrinthInstallResult, ModrinthExportMod, ModrinthExportReport, ModrinthImportPreview, ModrinthImportReport } from '../types'
 
 export interface CommandErrorPayload {
   code: string
@@ -15,13 +15,14 @@ const INTERNAL_ERROR_CODE = 'internal'
 
 export const AUTH_NO_SAVED_CREDENTIALS_CODE = 'auth_no_saved_credentials'
 
+function isCommandErrorPayload(value: unknown): value is CommandErrorPayload {
+  if (typeof value !== 'object' || value === null) return false
+  if (!('code' in value) || !('message' in value)) return false
+  return typeof value.code === 'string' && typeof value.message === 'string'
+}
+
 export function getCommandError(e: unknown): CommandErrorPayload {
-  if (typeof e === 'object' && e !== null && 'code' in e && 'message' in e) {
-    const payload = e as { code: unknown; message: unknown }
-    if (typeof payload.code === 'string' && typeof payload.message === 'string') {
-      return { code: payload.code, message: payload.message }
-    }
-  }
+  if (isCommandErrorPayload(e)) return { code: e.code, message: e.message }
   if (typeof e === 'string') return { code: INTERNAL_ERROR_CODE, message: e }
   if (e instanceof Error) return { code: INTERNAL_ERROR_CODE, message: e.message }
   return { code: INTERNAL_ERROR_CODE, message: String(e) }
@@ -166,8 +167,8 @@ export async function createServerProfile(serverUrl: string): Promise<ProjectCon
   return invoke<ProjectConfig>('create_server_profile', { serverUrl })
 }
 
-export async function getServerConnectUrl(): Promise<string> {
-  return invoke<string>('get_server_connect_url')
+export async function getServerConnectUrl(projectName: string): Promise<string> {
+  return invoke<string>('get_server_connect_url', { projectName })
 }
 
 export async function createOfflineProfile(
@@ -260,6 +261,14 @@ export async function downloadServerMods(): Promise<void> {
   return invoke('download_server_mods')
 }
 
+export async function downloadServerSync(): Promise<void> {
+  return invoke('download_server_sync')
+}
+
+export async function fetchOptionalMods(): Promise<OptionalModEntry[]> {
+  return invoke<OptionalModEntry[]>('fetch_optional_mods')
+}
+
 export async function startMinecraft(): Promise<void> {
   return invoke('start_minecraft')
 }
@@ -296,6 +305,14 @@ export async function listenIntegritySteps(
   callback: (event: StepEvent) => void
 ): Promise<UnlistenFn> {
   return listen<StepEvent>('integrity-steps', (event) => {
+    callback(event.payload)
+  })
+}
+
+export async function listenJavaDownloadSteps(
+  callback: (event: StepEvent) => void
+): Promise<UnlistenFn> {
+  return listen<StepEvent>('java-download-steps', (event) => {
     callback(event.payload)
   })
 }
@@ -411,6 +428,7 @@ export async function savePlayerModel(projectName: string, payload: SavePlayerMo
     'Model-Name': encodeURIComponent(payload.name),
     'Model-Slim': payload.slim ? 'true' : 'false',
   }
+  if (payload.format !== undefined) headers['Model-Format'] = payload.format
   if (payload.url !== null) headers['Model-Url'] = encodeURIComponent(payload.url)
   if (payload.modelId !== null) headers['Model-Id'] = payload.modelId.toString()
   return invoke('save_player_model', payload.data ?? new Uint8Array(0), { headers })
@@ -423,6 +441,43 @@ export async function readCpmProjectFile(path: string): Promise<Uint8Array> {
 
 export async function takeCpmProjectPath(): Promise<string | null> {
   return invoke<string | null>('take_cpm_project_path')
+}
+
+interface FiguraAvatarDataWire {
+  name: string
+  authors: string[]
+  description: string
+  color: string | null
+  model: number[]
+}
+
+export async function listFiguraAvatars(projectName: string): Promise<FiguraAvatarEntry[]> {
+  return invoke<FiguraAvatarEntry[]>('list_figura_avatars', { projectName })
+}
+
+export async function readFiguraAvatar(projectName: string, avatarName: string): Promise<FiguraAvatarData> {
+  const data = await invoke<FiguraAvatarDataWire>('read_figura_avatar', { projectName, avatarName })
+  return { ...data, model: Uint8Array.from(data.model) }
+}
+
+export async function readFiguraArchive(path: string): Promise<Uint8Array> {
+  const buffer = await invoke<ArrayBuffer>('read_figura_archive', { path })
+  return new Uint8Array(buffer)
+}
+
+export async function installFiguraAvatar(
+  projectName: string,
+  avatarName: string,
+  overwrite: boolean,
+  archive: Uint8Array
+): Promise<void> {
+  return invoke('install_figura_avatar', archive, {
+    headers: {
+      'Project-Name': encodeURIComponent(projectName),
+      'Avatar-Name': encodeURIComponent(avatarName),
+      'Avatar-Overwrite': overwrite ? 'true' : 'false',
+    },
+  })
 }
 
 export async function listenCpmProjectOpen(
@@ -447,6 +502,10 @@ export async function downloadAlternativeJava(
   replaceDefault: boolean
 ): Promise<void> {
   return invoke('download_alternative_java', { distribution, javaVersion, replaceDefault })
+}
+
+export async function cancelAlternativeJava(): Promise<boolean> {
+  return invoke<boolean>('cancel_alternative_java')
 }
 
 export async function modrinthSearch(payload: {
@@ -490,8 +549,8 @@ export async function modrinthImportPreview(content: string): Promise<ModrinthIm
   return invoke('modrinth_import_preview', { content })
 }
 
-export async function modrinthImportApply(content: string): Promise<ModrinthImportReport> {
-  return invoke('modrinth_import_apply', { content })
+export async function modrinthImportApply(content: string, removeMissing: boolean): Promise<ModrinthImportReport> {
+  return invoke('modrinth_import_apply', { content, removeMissing })
 }
 
 export async function openModsFolder(): Promise<void> {

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
-import * as THREE from 'three'
+import type * as THREE from 'three'
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createManagedTextureLoader, removeGroupFromScene, useThreeScene, type ViewerControls } from '@/06-shared'
 import { useViewerCamera } from './useViewerCamera'
@@ -16,6 +16,7 @@ export interface ViewerModelOptions {
   onModelShown: (group: THREE.Group, texture: THREE.Texture, api: ViewerModelApi) => void
   onModelCleared?: () => void
   onTextureError?: (url: string) => void
+  enableZoom?: boolean
 }
 
 export function useViewerModel(
@@ -29,7 +30,10 @@ export function useViewerModel(
   rebuildModel: () => void
   clearModel: () => void
 } {
-  const { scene, camera, getOrbitControls } = useThreeScene(container, { enableZoom: false, autoRotate: false })
+  const { scene, camera, getOrbitControls } = useThreeScene(container, {
+    enableZoom: options.enableZoom ?? false,
+    autoRotate: false,
+  })
   const modelGroup = shallowRef<THREE.Group | null>(null)
   const textureLoader = createManagedTextureLoader(scene)
   let currentTexture: THREE.Texture | null = null

@@ -1,4 +1,5 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { pushEscapeHandler } from './escapeStack'
 
 export function useDropdownPanel(
   rootRef: Ref<HTMLDivElement | null>,
@@ -29,12 +30,12 @@ export function useDropdownPanel(
     const panel = panelRef.value
     if (!panel) return
 
-    const firstItem = panel.firstElementChild as HTMLElement | null
+    const firstItem = panel.firstElementChild
     const style = getComputedStyle(panel)
     const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom)
     const gap = Number.parseFloat(style.rowGap) || 0
     const visible = Math.min(maxVisible(), panel.children.length)
-    const itemHeight = firstItem?.offsetHeight ?? 0
+    const itemHeight = firstItem instanceof HTMLElement ? firstItem.offsetHeight : 0
     measuredHeight.value =
       visible * itemHeight + padding + gap * Math.max(visible - 1, 0)
   }
@@ -50,6 +51,17 @@ export function useDropdownPanel(
   const close = (): void => {
     shown.value = false
   }
+
+  let unregisterEscape: (() => void) | null = null
+
+  watch(shown, (isShown: boolean): void => {
+    if (!isShown) {
+      unregisterEscape?.()
+      unregisterEscape = null
+      return
+    }
+    unregisterEscape = pushEscapeHandler(close)
+  })
 
   const open = async (): Promise<void> => {
     if (isDisabled()) return
@@ -69,11 +81,7 @@ export function useDropdownPanel(
   }
 
   const handleClickOutside = (e: MouseEvent): void => {
-    if (rootRef.value && !rootRef.value.contains(e.target as Node)) close()
-  }
-
-  const handleKeydown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && shown.value) close()
+    if (e.target instanceof Node && rootRef.value && !rootRef.value.contains(e.target)) close()
   }
 
   const handleResize = (): void => {
@@ -84,13 +92,13 @@ export function useDropdownPanel(
 
   onMounted((): void => {
     document.addEventListener('click', handleClickOutside)
-    window.addEventListener('keydown', handleKeydown)
     window.addEventListener('resize', handleResize)
   })
 
   onBeforeUnmount((): void => {
+    unregisterEscape?.()
+    unregisterEscape = null
     document.removeEventListener('click', handleClickOutside)
-    window.removeEventListener('keydown', handleKeydown)
     window.removeEventListener('resize', handleResize)
   })
 

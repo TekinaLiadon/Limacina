@@ -27,12 +27,14 @@ describe('DOWNLOAD_STEP_IDS', () => {
       [
         STEP_IDS.javaDownload,
         STEP_IDS.filesDownload,
+        STEP_IDS.syncDownload,
         STEP_IDS.mcJar,
         STEP_IDS.mcLibs,
         STEP_IDS.mcAssets,
         STEP_IDS.mcNatives,
         STEP_IDS.loader,
         STEP_IDS.modsDownload,
+        STEP_IDS.modsOptionalDownload,
       ].sort(),
     )
   })

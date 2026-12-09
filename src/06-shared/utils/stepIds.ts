@@ -2,10 +2,16 @@ export const STEP_IDS = {
   javaCheck: 'java.check',
   javaDownload: 'java.download',
   javaExtract: 'java.extract',
+  javaAltDownload: 'java.alt.download',
+  javaAltExtract: 'java.alt.extract',
   filesList: 'files.list',
   filesDownload: 'files.download',
+  syncList: 'sync.list',
+  syncDownload: 'sync.download',
   modsList: 'mods.list',
   modsDownload: 'mods.download',
+  modsOptionalList: 'mods.optional.list',
+  modsOptionalDownload: 'mods.optional.download',
   modsClean: 'mods.clean',
   modsCheck: 'mods.check',
   mcManifest: 'mc.manifest',
@@ -27,10 +33,16 @@ export const STEP_CATALOG: Record<StepId, string> = {
   [STEP_IDS.javaCheck]: 'Проверка Java',
   [STEP_IDS.javaDownload]: 'Скачивание Java',
   [STEP_IDS.javaExtract]: 'Распаковка Java',
+  [STEP_IDS.javaAltDownload]: 'Скачивание Java',
+  [STEP_IDS.javaAltExtract]: 'Распаковка Java',
   [STEP_IDS.filesList]: 'Получение списка файлов',
   [STEP_IDS.filesDownload]: 'Скачивание файлов',
+  [STEP_IDS.syncList]: 'Получение списка обязательных файлов',
+  [STEP_IDS.syncDownload]: 'Синхронизация обязательных файлов',
   [STEP_IDS.modsList]: 'Получение списка модов',
   [STEP_IDS.modsDownload]: 'Проверка и скачивание модов',
+  [STEP_IDS.modsOptionalList]: 'Получение списка необязательных модов',
+  [STEP_IDS.modsOptionalDownload]: 'Синхронизация необязательных модов',
   [STEP_IDS.modsClean]: 'Очистка лишних модов',
   [STEP_IDS.modsCheck]: 'Моды',
   [STEP_IDS.mcManifest]: 'Загрузка манифеста версий',
@@ -58,12 +70,14 @@ export function stepPlanItems(keys: readonly StepId[]): StepPlanItem[] {
 const downloadStepIds: readonly StepId[] = [
   STEP_IDS.javaDownload,
   STEP_IDS.filesDownload,
+  STEP_IDS.syncDownload,
   STEP_IDS.mcJar,
   STEP_IDS.mcLibs,
   STEP_IDS.mcAssets,
   STEP_IDS.mcNatives,
   STEP_IDS.loader,
   STEP_IDS.modsDownload,
+  STEP_IDS.modsOptionalDownload,
 ]
 
 const flowEntryStepIds: readonly StepId[] = [STEP_IDS.javaCheck, STEP_IDS.filesList]
@@ -71,3 +85,8 @@ const flowEntryStepIds: readonly StepId[] = [STEP_IDS.javaCheck, STEP_IDS.filesL
 export const DOWNLOAD_STEP_IDS: ReadonlySet<string> = new Set(downloadStepIds)
 
 export const FLOW_ENTRY_STEP_IDS: ReadonlySet<string> = new Set(flowEntryStepIds)
+
+export const OPTIONAL_SYNC_STEP_IDS: ReadonlySet<string> = new Set([
+  STEP_IDS.modsOptionalList,
+  STEP_IDS.modsOptionalDownload,
+])

@@ -132,6 +132,7 @@ export function useProjectSettings(): {
         maxMemory: store.isFieldDirty('memoryRange') ? `-Xmx${config.value.memoryRange[1]}M` : fresh.maxMemory,
         cpuCores: store.isFieldDirty('cpuCores') ? config.value.cpuCores : fresh.cpuCores,
         autoJoinServer: store.isFieldDirty('autoJoinServer') ? config.value.autoJoinServer : fresh.autoJoinServer,
+        optionalMods: store.isFieldDirty('optionalMods') ? config.value.optionalMods : fresh.optionalMods,
       }
       const saved = await saveSettingsProject(projectConfig)
       if (!scope.isCurrent()) return
@@ -147,14 +148,19 @@ export function useProjectSettings(): {
   }
 
   const handleGetConnectUrl = async (): Promise<void> => {
+    if (guardProjectSwitching()) return
+    const scope = captureProjectScope((): string => coreStore.currentProject)
     await connectUrlAction.run(async () => {
-      serverConnectUrl.value = await getServerConnectUrl()
+      const url = await getServerConnectUrl(scope.project)
+      if (!scope.isCurrent()) return
+      serverConnectUrl.value = url
     })
   }
 
   const copyConnectUrlAction = useAsyncAction(reportAndNotify('Не удалось скопировать ссылку'))
 
   const handleCopyConnectUrl = async (): Promise<void> => {
+    if (guardProjectSwitching()) return
     if (!serverConnectUrl.value) return
     await copyConnectUrlAction.run(async () => {
       await copyToClipboard(serverConnectUrl.value)

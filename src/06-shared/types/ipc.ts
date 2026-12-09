@@ -1,8 +1,8 @@
-export interface SavedLogin {
+interface SavedLogin {
   username: string
 }
 
-export interface AuthProjectConfig {
+interface AuthProjectConfig {
   logins: SavedLogin[]
 }
 
@@ -52,11 +52,14 @@ export type StepEvent =
   | { type: 'finished'; id: string; skipped: boolean }
   | { type: 'failed'; id: string; message: string }
 
+export type ModelFormat = 'cpm' | 'bbmodel'
+
 export interface UserContentItem {
   id: number | null
   url: string
   model?: string | null
   active?: boolean
+  format?: ModelFormat
 }
 
 export type SkinModelMode = 'classic' | 'slim'
@@ -70,6 +73,11 @@ export interface ConsoleLog {
   line: string
   isError: boolean
   session: string | null
+}
+
+export interface OptionalModEntry {
+  path: string
+  hash: string
 }
 
 export interface ProjectConfig {
@@ -87,6 +95,7 @@ export interface ProjectConfig {
   initialized: boolean
   serverUrl: string | null
   autoJoinServer: boolean
+  optionalMods: string[]
 }
 
 export type ModLoaderKind = 'vanilla' | 'fabric' | 'forge' | 'neoforge'
@@ -183,5 +192,22 @@ export interface SavePlayerModelPayload {
   url: string | null
   modelId: number | null
   slim: boolean
+  format?: ModelFormat
   data: Uint8Array | null
+}
+
+export interface FiguraAvatarEntry {
+  name: string
+  authors: string[]
+  description: string
+  hasModel: boolean
+  hasTexture: boolean
+}
+
+export interface FiguraAvatarData {
+  name: string
+  authors: string[]
+  description: string
+  color: string | null
+  model: Uint8Array
 }

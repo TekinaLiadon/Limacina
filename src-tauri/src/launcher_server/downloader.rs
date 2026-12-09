@@ -4,11 +4,11 @@ use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::Client;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex as StdMutex, OnceLock};
 
 use crate::launcher_server::{api_context, with_session_retry};
-use crate::state::dto::GlobalState;
+use crate::state::dto::{GlobalState, ProjectConfig};
 use crate::utils::download_file::{file_sha1, write_stream_to_atomic};
 use crate::utils::env_info::{is_safe_relative_path, launcher_path};
 use crate::utils::http::{read_body_capped, read_error_body_text};
@@ -18,6 +18,8 @@ use tokio::sync::Mutex;
 
 const MAX_AUTH_CLIENT_CACHE: usize = 16;
 const MAX_LIST_BODY_BYTES: u64 = 16 * 1024 * 1024;
+const LIST_PAGE_SIZE: usize = 200;
+const MAX_LIST_PAGES: usize = 1000;
 
 struct AuthClientCache {
     clients: HashMap<String, Client>,
@@ -233,32 +235,50 @@ const MODS_SOURCE: SyncSource = SyncSource {
     offline_note: "моды с сервера не скачиваются",
 };
 
-async fn fetch_hash_map(
+const OPTIONAL_MODS_SOURCE: SyncSource = SyncSource {
+    endpoint: "/v1/launcher/files/optional-mods",
+    list_step_id: "mods.optional.list",
+    list_step_label: "Получение списка необязательных модов",
+    download_step_id: "mods.optional.download",
+    download_step_label: "Синхронизация необязательных модов",
+    log_prefix: "[optional-mods]",
+    item: "мода",
+    noun: "модов",
+    offline_note: "",
+};
+
+const SYNC_SOURCE: SyncSource = SyncSource {
+    endpoint: "/v1/launcher/files/sync",
+    list_step_id: "sync.list",
+    list_step_label: "Получение списка обязательных файлов",
+    download_step_id: "sync.download",
+    download_step_label: "Синхронизация обязательных файлов",
+    log_prefix: "[sync]",
+    item: "файла",
+    noun: "файлов",
+    offline_note: "синхронизация с сервером не нужна",
+};
+
+async fn fetch_hash_page(
     client: &Client,
-    server_url: &str,
+    url: &str,
     project_name: &str,
     source: &SyncSource,
-) -> Result<HashMap<String, String>> {
-    let list_step = StepHandle::start(source.list_step_id, source.list_step_label);
-    let url = format!("{}{}", server_url, source.endpoint);
+) -> Result<(HashMap<String, String>, Option<u64>)> {
     log_info!(
         "{} Запрос списка {}: {}",
         source.log_prefix,
         source.noun,
         url
     );
-    let response = step_try!(
-        list_step,
-        client.get(&url).send().await.map_err(|e| {
-            LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
-        })
-    );
+    let response = client.get(url).send().await.map_err(|e| {
+        LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
+    })?;
 
     if !response.status().is_success() {
         let status = response.status();
-        let body = read_error_body_text(response, &url).await;
+        let body = read_error_body_text(response, url).await;
         log_err!("{} Сервер вернул {}: {}", source.log_prefix, status, body);
-        list_step.fail(format!("Сервер {} вернул {}", source.noun, status));
         return Err(LauncherError::HttpStatus {
             status: status.as_u16(),
             message: format!(
@@ -269,30 +289,45 @@ async fn fetch_hash_map(
         .into());
     }
 
-    let response_bytes = step_try!(
-        list_step,
-        read_body_capped(response, &url, MAX_LIST_BODY_BYTES).await
-    );
+    let total = response
+        .headers()
+        .get("x-total-count")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok());
+
+    let response_bytes = read_body_capped(response, url, MAX_LIST_BODY_BYTES).await?;
     let response_text = String::from_utf8_lossy(&response_bytes).into_owned();
 
-    let list: HashMap<String, String> = step_try!(
-        list_step,
-        serde_json::from_str(&response_text).map_err(|e| {
-            LauncherError::LauncherServer(format!(
-                "Не удалось распарсить JSON списка {} (проект: {project_name}): {e:#}",
-                source.noun
-            ))
-        })
-    );
+    let list: HashMap<String, String> = serde_json::from_str(&response_text).map_err(|e| {
+        LauncherError::LauncherServer(format!(
+            "Не удалось распарсить JSON списка {} (проект: {project_name}): {e:#}",
+            source.noun
+        ))
+    })?;
 
     for (key, hash) in &list {
         if hash.trim().is_empty() {
             let message = format!("Сервер передал пустой хеш для {key} (проект: {project_name})");
             log_err!("{} {}", source.log_prefix, message);
-            list_step.fail("Сервер передал пустой хеш файла");
             return Err(LauncherError::LauncherServer(message).into());
         }
     }
+
+    Ok((list, total))
+}
+
+async fn fetch_hash_map(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+    source: &SyncSource,
+) -> Result<HashMap<String, String>> {
+    let list_step = StepHandle::start(source.list_step_id, source.list_step_label);
+    let url = format!("{}{}", server_url, source.endpoint);
+    let (list, _) = step_try!(
+        list_step,
+        fetch_hash_page(client, &url, project_name, source).await
+    );
 
     log_info!(
         "{} Получено {}: {}",
@@ -302,6 +337,89 @@ async fn fetch_hash_map(
     );
     list_step.finish(false);
     Ok(list)
+}
+
+async fn fetch_sync_list(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+) -> Result<HashMap<String, String>> {
+    let mut merged: HashMap<String, String> = HashMap::new();
+    let mut offset = 0usize;
+    let mut pages = 0usize;
+    loop {
+        if pages >= MAX_LIST_PAGES {
+            return Err(LauncherError::LauncherServer(
+                "Сервер не завершил пагинацию списка обязательных файлов".to_string(),
+            )
+            .into());
+        }
+        let url = format!(
+            "{}{}?offset={offset}&limit={LIST_PAGE_SIZE}",
+            server_url, SYNC_SOURCE.endpoint
+        );
+        let (page, total) = fetch_hash_page(client, &url, project_name, &SYNC_SOURCE).await?;
+        pages += 1;
+        let page_len = page.len();
+        if !page.is_empty() && page.iter().all(|(key, hash)| merged.get(key) == Some(hash)) {
+            return Err(LauncherError::LauncherServer(
+                "Сервер повторяет страницу списка обязательных файлов".to_string(),
+            )
+            .into());
+        }
+        merged.extend(page);
+        offset += page_len;
+        if merged.len() < offset {
+            log_err!(
+                "{} Страницы перекрываются: уникальных {} из {} записей",
+                SYNC_SOURCE.log_prefix,
+                merged.len(),
+                offset
+            );
+        }
+        if page_len == 0 {
+            break;
+        }
+        match total {
+            Some(total) if offset as u64 >= total => break,
+            Some(_) => {}
+            None if page_len < LIST_PAGE_SIZE => break,
+            None => {}
+        }
+    }
+    Ok(merged)
+}
+
+async fn fetch_sync_files_list(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+) -> Result<HashMap<String, String>> {
+    let list_step = StepHandle::start(SYNC_SOURCE.list_step_id, SYNC_SOURCE.list_step_label);
+    match fetch_sync_list(client, server_url, project_name).await {
+        Ok(list) => {
+            log_info!(
+                "{} Получено {}: {}",
+                SYNC_SOURCE.log_prefix,
+                SYNC_SOURCE.noun,
+                list.len()
+            );
+            list_step.finish(false);
+            Ok(list)
+        }
+        Err(e) if super::is_unauthorized_error(&e) => {
+            list_step.fail(e.to_string());
+            Err(e)
+        }
+        Err(e) => {
+            log_err!(
+                "{} Список недоступен, синхронизация пропущена: {e:#}",
+                SYNC_SOURCE.log_prefix
+            );
+            list_step.finish(true);
+            Ok(HashMap::new())
+        }
+    }
 }
 
 pub(crate) async fn fetch_mods_list(
@@ -333,11 +451,11 @@ pub struct FilesSyncReport {
     pub skipped: bool,
 }
 
-async fn fetch_online_list(
+async fn online_api_context(
     project_name: &str,
     state: &Mutex<GlobalState>,
     source: &SyncSource,
-) -> Result<Option<(ApiContext, HashMap<String, String>)>> {
+) -> Result<Option<ApiContext>> {
     let online = state.lock().await.project_config.online;
     if !online {
         log_info!(
@@ -349,7 +467,17 @@ async fn fetch_online_list(
         return Ok(None);
     }
 
-    let ctx = require_api_client(state).await?;
+    Ok(Some(require_api_client(state).await?))
+}
+
+async fn fetch_online_list(
+    project_name: &str,
+    state: &Mutex<GlobalState>,
+    source: &SyncSource,
+) -> Result<Option<(ApiContext, HashMap<String, String>)>> {
+    let Some(ctx) = online_api_context(project_name, state, source).await? else {
+        return Ok(None);
+    };
     let list = fetch_hash_map(&ctx.client, &ctx.server_url, project_name, source).await?;
     Ok(Some((ctx, list)))
 }
@@ -369,7 +497,12 @@ async fn sync_server_files(
     let mut files_to_download: Vec<String> = Vec::new();
 
     for (key, expected_hash) in list {
-        if !is_safe_relative_path(key) {
+        let relative = dest_for(key);
+        if !is_safe_relative_path(key)
+            || !relative
+                .components()
+                .any(|component| matches!(component, Component::Normal(_)))
+        {
             log_err!("{} Отклонён небезопасный путь от сервера: {}", prefix, key);
             step.fail(format!("Сервер передал недопустимый путь: {}", key));
             return Err(LauncherError::InvalidModFilename(format!(
@@ -379,7 +512,7 @@ async fn sync_server_files(
             .into());
         }
 
-        let file_path = base_dir.join(dest_for(key));
+        let file_path = base_dir.join(relative);
         if !file_path.exists() {
             log_info!("{} Отсутствует: {}", prefix, dest_for(key).display());
             files_to_download.push(key.clone());
@@ -533,6 +666,37 @@ pub async fn download_all_files(
     LauncherError::classify(result, LauncherError::LauncherServer)
 }
 
+pub async fn download_sync_files(
+    project_name: String,
+    state: &Mutex<GlobalState>,
+) -> Result<FilesSyncReport> {
+    let result = with_session_retry(state, || async {
+        let Some(ctx) = online_api_context(&project_name, state, &SYNC_SOURCE).await? else {
+            return Ok(FilesSyncReport::default());
+        };
+
+        let file_list = fetch_sync_files_list(&ctx.client, &ctx.server_url, &project_name).await?;
+        let core = launcher_path(Some(&project_name))?;
+
+        let download_step = StepHandle::start(
+            SYNC_SOURCE.download_step_id,
+            SYNC_SOURCE.download_step_label,
+        );
+        sync_server_files(
+            &ctx,
+            &file_list,
+            &core,
+            download_step,
+            &SYNC_SOURCE,
+            |key: &str| PathBuf::from(key),
+        )
+        .await
+    })
+    .await;
+
+    LauncherError::classify(result, LauncherError::LauncherServer)
+}
+
 pub async fn download_mods(
     project_name: String,
     state: &Mutex<GlobalState>,
@@ -553,9 +717,9 @@ pub async fn download_mods(
             .await
             .with_context(|| format!("Не удалось создать папку модов {mods_dir:?}"))?;
 
-        let server_mods: HashSet<&str> = mods
+        let server_mods: HashSet<String> = mods
             .keys()
-            .map(|k| k.strip_prefix("mods/").unwrap_or(k))
+            .map(|k| k.strip_prefix("mods/").unwrap_or(k).to_string())
             .collect();
 
         let download_step = StepHandle::start(
@@ -574,10 +738,30 @@ pub async fn download_mods(
         .await
         .context("Не удалось синхронизировать моды с сервером")?;
 
+        let config = state.lock().await.project_config.clone();
+        let cache_dir = launcher_path(Some(&project_name))?.join("optional-mods-cache");
+        let optional_protected = match sync_optional_mods(
+            &ctx,
+            &config,
+            &mods_dir,
+            &cache_dir,
+            &server_mods,
+        )
+        .await
+        {
+            Ok(protected) => protected,
+            Err(e) => {
+                log_err!(
+                    "[optional-mods] Синк необязательных модов не удался, запуск продолжается: {e:#}"
+                );
+                HashSet::new()
+            }
+        };
+
         let clean_step = StepHandle::start("mods.clean", "Очистка лишних модов");
         step_try!(
             clean_step,
-            cleanup_extra_mods(&mods_dir, &server_mods).await
+            cleanup_extra_mods(&mods_dir, &server_mods, &optional_protected).await
         );
         clean_step.finish(false);
         Ok(report)
@@ -587,7 +771,11 @@ pub async fn download_mods(
     LauncherError::classify(result, LauncherError::LauncherServer)
 }
 
-async fn cleanup_extra_mods(mods_dir: &Path, server_mods: &HashSet<&str>) -> Result<()> {
+async fn cleanup_extra_mods(
+    mods_dir: &Path,
+    server_mods: &HashSet<String>,
+    protected: &HashSet<String>,
+) -> Result<()> {
     if server_mods.is_empty() {
         log_info!(
             "[mods] Сервер передал пустой список модов — очистка лишних файлов пропущена, \
@@ -630,6 +818,13 @@ async fn cleanup_extra_mods(mods_dir: &Path, server_mods: &HashSet<&str>) -> Res
         if server_mods.contains(name.as_ref()) {
             continue;
         }
+        if protected.contains(name.as_ref()) {
+            log_info!(
+                "[mods] Мод защищён от очистки (включённый необязательный): {}",
+                name
+            );
+            continue;
+        }
         log_info!("[mods] Удаление лишнего мода: {}", name);
         tokio::fs::remove_file(entry.path()).await.map_err(|e| {
             log_err!("[mods] Не удалось удалить лишний мод {}: {}", name, e);
@@ -637,6 +832,251 @@ async fn cleanup_extra_mods(mods_dir: &Path, server_mods: &HashSet<&str>) -> Res
         })?;
     }
     Ok(())
+}
+
+enum OptionalAction {
+    ToCache,
+    FromCache,
+    Download,
+}
+
+async fn purge_stale_cache(cache_dir: &Path, server_files: &HashMap<String, String>) {
+    let mut entries = match tokio::fs::read_dir(cache_dir).await {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            log_err!(
+                "[optional-mods] Не удалось открыть папку кеша {:?}: {}",
+                cache_dir,
+                e
+            );
+            return;
+        }
+    };
+    loop {
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break,
+            Err(e) => {
+                log_err!("[optional-mods] Не удалось прочитать папку кеша: {}", e);
+                return;
+            }
+        };
+        let is_file = match entry.file_type().await {
+            Ok(file_type) => file_type.is_file(),
+            Err(e) => {
+                log_err!(
+                    "[optional-mods] Не удалось определить тип записи {:?}: {}",
+                    entry.path(),
+                    e
+                );
+                continue;
+            }
+        };
+        if !is_file {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if server_files.contains_key(&name) {
+            continue;
+        }
+        log_info!("[optional-mods] Удаление осиротевшего файла кеша: {}", name);
+        if let Err(e) = tokio::fs::remove_file(entry.path()).await {
+            log_err!(
+                "[optional-mods] Не удалось удалить осиротевший файл кеша {}: {}",
+                name,
+                e
+            );
+        }
+    }
+}
+
+async fn apply_optional_action(
+    ctx: &ApiContext,
+    mods_dir: &Path,
+    cache_dir: &Path,
+    name: &str,
+    hash: &str,
+    action: &OptionalAction,
+) -> Result<()> {
+    let mods_path = mods_dir.join(name);
+    let cache_path = cache_dir.join(name);
+    match action {
+        OptionalAction::ToCache => {
+            tokio::fs::create_dir_all(cache_dir)
+                .await
+                .with_context(|| {
+                    format!("Не удалось создать папку кеша необязательных модов {cache_dir:?}")
+                })?;
+            if cache_path.exists() {
+                tokio::fs::remove_file(&cache_path).await.with_context(|| {
+                    format!(
+                        "Не удалось удалить старую копию кеша {}",
+                        cache_path.display()
+                    )
+                })?;
+            }
+            tokio::fs::rename(&mods_path, &cache_path)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Не удалось переместить выключенный мод {} в кеш",
+                        mods_path.display()
+                    )
+                })?;
+            log_info!("[optional-mods] Выключенный мод перемещён в кеш: {}", name);
+        }
+        OptionalAction::FromCache => {
+            if mods_path.exists() {
+                tokio::fs::remove_file(&mods_path).await.with_context(|| {
+                    format!("Не удалось удалить устаревший мод {}", mods_path.display())
+                })?;
+            }
+            tokio::fs::rename(&cache_path, &mods_path)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Не удалось переместить включённый мод из кеша {}",
+                        cache_path.display()
+                    )
+                })?;
+            log_info!("[optional-mods] Включённый мод перемещён из кеша: {}", name);
+        }
+        OptionalAction::Download => {
+            let key = format!("optional-mods/{name}");
+            log_info!("[optional-mods] Докачка необязательного мода: {}", name);
+            download_and_verify(&ctx.client, &mods_path, &key, &ctx.server_url, Some(hash))
+                .await
+                .with_context(|| format!("Не удалось скачать необязательный мод {name}"))?;
+            log_info!("[optional-mods] Необязательный мод скачан: {}", name);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn sync_optional_mods(
+    ctx: &ApiContext,
+    project: &ProjectConfig,
+    mods_dir: &Path,
+    cache_dir: &Path,
+    mandatory_names: &HashSet<String>,
+) -> Result<HashSet<String>> {
+    let list = fetch_hash_map(
+        &ctx.client,
+        &ctx.server_url,
+        &project.project_name,
+        &OPTIONAL_MODS_SOURCE,
+    )
+    .await?;
+
+    if list.is_empty() {
+        log_info!(
+            "[optional-mods] Сервер не передал необязательных модов — синк пропущен, локальные данные не тронуты"
+        );
+        return Ok(HashSet::new());
+    }
+
+    let mut server_files: HashMap<String, String> = HashMap::new();
+    for (key, hash) in &list {
+        if !is_safe_relative_path(key) {
+            log_err!(
+                "[optional-mods] Отклонён небезопасный путь от сервера: {}",
+                key
+            );
+            continue;
+        }
+        let Some(name) = key.strip_prefix("optional-mods/") else {
+            log_err!(
+                "[optional-mods] Неожиданный ключ списка без префикса optional-mods/: {}",
+                key
+            );
+            continue;
+        };
+        server_files.insert(name.to_string(), hash.clone());
+    }
+
+    if server_files.is_empty() {
+        log_err!(
+            "[optional-mods] Сервер передал список без валидных необязательных модов — синк пропущен, локальные данные не тронуты"
+        );
+        return Ok(HashSet::new());
+    }
+
+    let enabled: HashSet<String> = project
+        .optional_mods
+        .iter()
+        .filter(|key| list.contains_key(*key))
+        .filter_map(|key| key.strip_prefix("optional-mods/"))
+        .filter(|name| server_files.contains_key(*name))
+        .map(str::to_string)
+        .collect();
+    let protected: HashSet<String> = enabled.difference(mandatory_names).cloned().collect();
+
+    purge_stale_cache(cache_dir, &server_files).await;
+
+    let mut actions: Vec<(String, String, OptionalAction)> = Vec::new();
+    for (name, hash) in &server_files {
+        if mandatory_names.contains(name) {
+            log_info!(
+                "[optional-mods] Необязательный мод {} совпадает по имени с обязательным — пропущен без перемещений и докачки",
+                name
+            );
+            continue;
+        }
+        let mods_path = mods_dir.join(name);
+        let cache_path = cache_dir.join(name);
+        if enabled.contains(name) {
+            let mods_fresh = mods_path.exists()
+                && matches!(file_sha1(&mods_path).await, Ok(actual) if actual == *hash);
+            if mods_fresh {
+                continue;
+            }
+            let cache_fresh = cache_path.exists()
+                && matches!(file_sha1(&cache_path).await, Ok(actual) if actual == *hash);
+            let action = if cache_fresh {
+                OptionalAction::FromCache
+            } else {
+                OptionalAction::Download
+            };
+            actions.push((name.clone(), hash.clone(), action));
+        } else if mods_path.exists() {
+            actions.push((name.clone(), hash.clone(), OptionalAction::ToCache));
+        }
+    }
+
+    let step = StepHandle::start(
+        OPTIONAL_MODS_SOURCE.download_step_id,
+        OPTIONAL_MODS_SOURCE.download_step_label,
+    );
+    log_info!(
+        "{} Запланировано операций: {}",
+        OPTIONAL_MODS_SOURCE.log_prefix,
+        actions.len()
+    );
+    step.set_total(actions.len() as u64);
+
+    let mut errors: Vec<String> = Vec::new();
+    for (name, hash, action) in &actions {
+        if let Err(e) = apply_optional_action(ctx, mods_dir, cache_dir, name, hash, action).await {
+            log_err!("{} {}", OPTIONAL_MODS_SOURCE.log_prefix, e);
+            errors.push(format!("{name}: {e:#}"));
+        }
+        step.inc();
+    }
+
+    if errors.is_empty() {
+        step.finish(actions.is_empty());
+    } else {
+        let summary = format!(
+            "Не удалось синхронизировать необязательные моды: {} из {}, первая причина: {}",
+            errors.len(),
+            actions.len(),
+            errors[0]
+        );
+        log_err!("{} {}", OPTIONAL_MODS_SOURCE.log_prefix, summary);
+        step.fail(summary.clone());
+    }
+    Ok(protected)
 }
 
 #[cfg(test)]
@@ -649,6 +1089,7 @@ mod mock_server_tests {
         rotation_payload, seed_online_project, sha1_hex, step_event_id, LauncherDirGuard, MockEnv,
     };
     use crate::utils::http::http_client;
+    use crate::utils::step_events::StepEvent;
     use mockito::{Matcher, Server};
     use serde_json::json;
 
@@ -684,6 +1125,25 @@ mod mock_server_tests {
             .with_body(json!(body).to_string())
             .create_async()
             .await;
+    }
+
+    async fn mock_sync_page(
+        server: &mut Server,
+        offset: usize,
+        body: serde_json::Value,
+        total: Option<&str>,
+    ) -> mockito::Mock {
+        let mut mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Regex(format!(
+                "offset={offset}&limit={LIST_PAGE_SIZE}"
+            )))
+            .with_status(200)
+            .with_body(body.to_string());
+        if let Some(total) = total {
+            mock = mock.with_header("x-total-count", total);
+        }
+        mock.create_async().await
     }
 
     fn seed_mods_dir(dir: &LauncherDirGuard, files: &[(&str, &[u8])]) -> PathBuf {
@@ -813,6 +1273,32 @@ mod mock_server_tests {
         assert!(result.is_err());
     }
 
+    #[tokio::test]
+    async fn sync_rejects_empty_and_curdir_paths_from_server() {
+        let dir = LauncherDirGuard::acquire("files_unsafe_empty").await;
+        let server = Server::new_async().await;
+        let ctx = api_context(&server).await;
+
+        for key in ["", ".", "./"] {
+            let list = HashMap::from([(key.to_string(), "hash".to_string())]);
+            let step = StepHandle::start("files.download", "Скачивание файлов");
+            let result = sync_server_files(
+                &ctx,
+                &list,
+                &dir.project_dir("Cordelia"),
+                step,
+                &FILES_SOURCE,
+                |key: &str| PathBuf::from(key),
+            )
+            .await;
+
+            assert!(
+                result.is_err(),
+                "путь {key:?} не должен приниматься: он указывает на саму папку проекта"
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn mods_clean_failure_fails_clean_step() {
@@ -869,7 +1355,7 @@ mod mock_server_tests {
         let dir = LauncherDirGuard::acquire("mods_clean_empty_list").await;
         let mods_dir = seed_mods_dir(&dir, &[("a.jar", b"alpha"), ("b.jar", b"beta")]);
 
-        cleanup_extra_mods(&mods_dir, &HashSet::new())
+        cleanup_extra_mods(&mods_dir, &HashSet::new(), &HashSet::new())
             .await
             .expect("очистка с пустым списком сервера");
 
@@ -884,9 +1370,13 @@ mod mock_server_tests {
         let dir = LauncherDirGuard::acquire("mods_clean_nonempty_list").await;
         let mods_dir = seed_mods_dir(&dir, &[("a.jar", b"alpha"), ("extra.jar", b"stale")]);
 
-        cleanup_extra_mods(&mods_dir, &HashSet::from(["a.jar"]))
-            .await
-            .expect("очистка с непустым списком сервера");
+        cleanup_extra_mods(
+            &mods_dir,
+            &HashSet::from(["a.jar".to_string()]),
+            &HashSet::new(),
+        )
+        .await
+        .expect("очистка с непустым списком сервера");
 
         assert!(
             mods_dir.join("a.jar").exists(),
@@ -1037,6 +1527,448 @@ mod mock_server_tests {
         list_mock.assert_async().await;
         changed_mock.assert_async().await;
         intact_mock.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_merges_all_pages_by_total_count() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-a"}),
+            Some("2"),
+        )
+        .await;
+        let second = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/b.json": "hash-b"}),
+            Some("2"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("список обязательных файлов");
+
+        assert_eq!(list.len(), 2, "страницы должны склеиться: {list:?}");
+        assert_eq!(
+            list.get("configs/a.json").map(String::as_str),
+            Some("hash-a")
+        );
+        assert_eq!(
+            list.get("configs/b.json").map(String::as_str),
+            Some("hash-b")
+        );
+        first.assert_async().await;
+        second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_stops_on_short_page_without_total_count() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(&mut server, 0, json!({"configs/a.json": "hash-a"}), None).await;
+        let no_second = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Regex("offset=1&".to_string()))
+            .expect(0)
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("список обязательных файлов");
+
+        assert_eq!(list.len(), 1);
+        first.assert_async().await;
+        no_second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_fails_on_repeated_page() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-a"}),
+            Some("5"),
+        )
+        .await;
+        let repeated = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/a.json": "hash-a"}),
+            Some("5"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let error = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect_err("повтор страницы не должен зацикливать синхронизацию");
+
+        assert!(
+            error.to_string().contains("повторяет страницу"),
+            "ошибка должна называть причину: {error}"
+        );
+        first.assert_async().await;
+        repeated.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_retries_after_401_with_rotated_token() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_auth_retry").await;
+
+        let fresh = b"fresh config".to_vec();
+
+        let expired_list = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .match_header("authorization", "Bearer access-stale")
+            .with_status(401)
+            .with_body("expired")
+            .create_async()
+            .await;
+        let refresh_mock = server
+            .mock("POST", "/v1/common/auth/refresh")
+            .match_body(Matcher::PartialJsonString(
+                json!({"refresh_token": "tok-old"}).to_string(),
+            ))
+            .with_status(200)
+            .with_body(rotation_payload("access-2", "tok-new"))
+            .create_async()
+            .await;
+        let rotated_list = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .match_header("authorization", "Bearer access-2")
+            .with_status(200)
+            .with_body(json!({"configs/settings.json": sha1_hex(&fresh)}).to_string())
+            .create_async()
+            .await;
+        let download_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_header("authorization", "Bearer access-2")
+            .with_status(200)
+            .with_body(fresh.clone())
+            .create_async()
+            .await;
+
+        seed_online_project("Cordelia", &server.url()).await;
+        std::fs::create_dir_all(dir.project_dir("Cordelia").join("configs")).unwrap();
+        storage::save_fallback("Cordelia", "tester", "refresh_token", "tok-old")
+            .expect("сохранение refresh-токена");
+
+        let state = state_with_server(&server.url(), "access-stale");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("синхронизация после ротации токена");
+
+        assert_eq!(report.downloaded, 1);
+        assert_eq!(
+            std::fs::read(dir.project_dir("Cordelia").join("configs/settings.json")).unwrap(),
+            fresh
+        );
+        assert_eq!(
+            state
+                .lock()
+                .await
+                .session
+                .as_ref()
+                .expect("сессия")
+                .access_token,
+            "access-2",
+            "токен сессии должен обновиться после ротации"
+        );
+
+        expired_list.assert_async().await;
+        refresh_mock.assert_async().await;
+        rotated_list.assert_async().await;
+        download_mock.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_tolerates_unavailable_endpoint() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(404)
+            .with_body("not found")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("недоступный эндпоинт не должен быть ошибкой");
+
+        assert!(
+            list.is_empty(),
+            "без эндпоинта синхронизировать нечего: {list:?}"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_skips_on_server_error() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(500)
+            .with_body("boom")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("ошибка списка синка не должна ломать запуск");
+
+        assert!(
+            list.is_empty(),
+            "при ошибке сервера синхронизация пропускается: {list:?}"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_accepts_changed_hash_of_known_key() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-1"}),
+            Some("2"),
+        )
+        .await;
+        let second = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/a.json": "hash-2"}),
+            Some("2"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("обновлённый хеш известного ключа не является повтором страницы");
+
+        assert_eq!(
+            list.get("configs/a.json").map(String::as_str),
+            Some("hash-2")
+        );
+        first.assert_async().await;
+        second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_propagates_unauthorized() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(401)
+            .with_body("expired")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let error = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect_err("401 должен пробрасываться для восстановления сессии");
+
+        assert!(
+            matches!(
+                error.downcast_ref::<LauncherError>(),
+                Some(LauncherError::HttpStatus { status: 401, .. })
+            ),
+            "ожидается HttpStatus 401: {error}"
+        );
+        assert_failed("sync.list");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_updates_changed_and_keeps_extra_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync").await;
+
+        let fresh = b"fresh config".to_vec();
+        let intact = b"intact config".to_vec();
+
+        let list_mock = mock_sync_page(
+            &mut server,
+            0,
+            json!({
+                "configs/a.json": sha1_hex(&fresh),
+                "configs/b.json": sha1_hex(&intact),
+            }),
+            None,
+        )
+        .await;
+
+        let changed_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_body(Matcher::PartialJsonString(
+                json!({"url": "configs/a.json"}).to_string(),
+            ))
+            .with_status(200)
+            .with_body(fresh.clone())
+            .create_async()
+            .await;
+        let intact_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_body(Matcher::PartialJsonString(
+                json!({"url": "configs/b.json"}).to_string(),
+            ))
+            .expect(0)
+            .with_status(200)
+            .with_body(intact.clone())
+            .create_async()
+            .await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/a.json"), b"stale").unwrap();
+        std::fs::write(base.join("configs/b.json"), &intact).unwrap();
+        std::fs::write(base.join("configs/user-notes.txt"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("синхронизация обязательных файлов");
+
+        assert_eq!(report.total, 2);
+        assert_eq!(report.downloaded, 1);
+        assert_eq!(
+            std::fs::read(base.join("configs/a.json")).unwrap(),
+            fresh,
+            "изменившийся файл должен перекачаться"
+        );
+        assert_eq!(
+            std::fs::read(base.join("configs/b.json")).unwrap(),
+            intact,
+            "совпадающий по хешу файл не перезаписывается"
+        );
+        assert_eq!(
+            std::fs::read(base.join("configs/user-notes.txt")).unwrap(),
+            b"mine",
+            "файл пользователя вне списка сервера не трогается"
+        );
+        changed_mock.assert_async().await;
+        intact_mock.assert_async().await;
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_missing_endpoint_keeps_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_404").await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(404)
+            .with_body("not found")
+            .create_async()
+            .await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("недоступный эндпоинт не должен ломать запуск");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine",
+            "без ответа сервера пользовательские файлы не удаляются"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_empty_list_keeps_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_empty").await;
+        let list_mock = mock_sync_page(&mut server, 0, json!({}), Some("0")).await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("пустой список синхронизации");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine",
+            "пустой список не означает очистку папок"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_offline_profile_skips_sync() {
+        let dir = LauncherDirGuard::acquire("mandatory_sync_offline").await;
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = Mutex::new(GlobalState {
+            project_config: ProjectConfig {
+                project_name: "Cordelia".to_string(),
+                online: false,
+                ..ProjectConfig::default()
+            },
+            ..GlobalState::default()
+        });
+
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("одиночный профиль");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine"
+        );
     }
 
     #[tokio::test]
@@ -1350,6 +2282,523 @@ mod mock_server_tests {
 
         let dest = dir.project_dir("Cordelia").join("mods/a.jar");
         assert_eq!(std::fs::read(&dest).unwrap(), b"any bytes");
+    }
+
+    async fn mock_optional_list(server: &mut Server, mods: &[(&str, &str)]) {
+        let body: HashMap<&str, &str> = mods.iter().copied().collect();
+        server
+            .mock("GET", "/v1/launcher/files/optional-mods")
+            .with_status(200)
+            .with_body(json!(body).to_string())
+            .create_async()
+            .await;
+    }
+
+    async fn optional_download_mock(
+        server: &mut Server,
+        key: &str,
+        status: usize,
+        body: &[u8],
+        expect_hits: usize,
+    ) -> mockito::Mock {
+        server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_body(Matcher::PartialJsonString(json!({"url": key}).to_string()))
+            .match_header("authorization", "Bearer test-token")
+            .expect(expect_hits)
+            .with_status(status)
+            .with_body(body)
+            .create_async()
+            .await
+    }
+
+    fn seed_cache_dir(dir: &LauncherDirGuard, files: &[(&str, &[u8])]) -> PathBuf {
+        let cache_dir = dir.project_dir("Cordelia").join("optional-mods-cache");
+        std::fs::create_dir_all(&cache_dir).expect("создание папки кеша");
+        for (name, content) in files {
+            std::fs::write(cache_dir.join(name), content).expect("запись тестового кеша");
+        }
+        cache_dir
+    }
+
+    fn state_with_optional(
+        server_url: &str,
+        access_token: &str,
+        selection: &[&str],
+    ) -> Mutex<GlobalState> {
+        Mutex::new(GlobalState {
+            project_config: ProjectConfig {
+                project_name: "Cordelia".to_string(),
+                server_url: Some(server_url.to_string()),
+                optional_mods: selection.iter().map(|key| key.to_string()).collect(),
+                ..ProjectConfig::default()
+            },
+            session: Some(SessionTokens {
+                access_token: access_token.to_string(),
+                uuid: String::new(),
+                username: "tester".to_string(),
+                project_name: "Cordelia".to_string(),
+            }),
+            ..GlobalState::default()
+        })
+    }
+
+    fn dir_snapshot(dir: &Path) -> HashMap<String, Vec<u8>> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().is_file())
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    std::fs::read(entry.path()).expect("чтение снимка папки"),
+                )
+            })
+            .collect()
+    }
+
+    fn launch_terminals(id: &str) -> Vec<StepEvent> {
+        use crate::utils::step_events::StepChannel;
+
+        crate::utils::step_events::test_capture::captured()
+            .into_iter()
+            .filter(|(channel, event)| {
+                matches!(channel, StepChannel::Launch)
+                    && matches!(event, StepEvent::Finished { .. } | StepEvent::Failed { .. })
+                    && step_event_id(event) == id
+            })
+            .map(|(_, event)| event)
+            .collect()
+    }
+
+    fn assert_finished(id: &str) {
+        let terminals = launch_terminals(id);
+        assert_eq!(
+            terminals.len(),
+            1,
+            "шаг {id} должен завершиться ровно один раз: {terminals:?}"
+        );
+        assert!(
+            matches!(terminals.first(), Some(StepEvent::Finished { .. })),
+            "шаг {id} должен завершиться успехом: {terminals:?}"
+        );
+    }
+
+    fn assert_failed(id: &str) {
+        let terminals = launch_terminals(id);
+        assert_eq!(
+            terminals.len(),
+            1,
+            "шаг {id} должен завершиться ровно один раз: {terminals:?}"
+        );
+        assert!(
+            matches!(terminals.first(), Some(StepEvent::Failed { .. })),
+            "шаг {id} должен завершиться ошибкой: {terminals:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn optional_sync_downloads_enabled_mod_missing_everywhere() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_download").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let opt = b"optional jar".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[("optional-mods/opt.jar", &sha1_hex(&opt))]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 200, &opt, 1).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("base.jar", &base)]);
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/opt.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк необязательных модов при запуске");
+
+        assert_eq!(
+            std::fs::read(mods_dir.join("opt.jar")).expect("файл opt.jar в mods"),
+            opt,
+            "включённый мод должен быть скачан в mods с проверкой sha1"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательный мод должен остаться на месте"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_moves_cached_enabled_mod_without_download() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_cache_hit").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let opt = b"optional jar".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[("optional-mods/opt.jar", &sha1_hex(&opt))]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 200, &opt, 0).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("base.jar", &base)]);
+        let cache_dir = seed_cache_dir(&dir, &[("opt.jar", &opt)]);
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/opt.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк необязательных модов из кеша");
+
+        assert_eq!(
+            std::fs::read(mods_dir.join("opt.jar")).expect("файл opt.jar в mods"),
+            opt,
+            "включённый мод должен перемещаться из кеша в mods без сети"
+        );
+        assert!(
+            !cache_dir.join("opt.jar").exists(),
+            "файл должен исчезнуть из кеша после перемещения"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательный мод должен остаться на месте"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_moves_disabled_mod_from_mods_to_cache() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_disable").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let opt = b"optional jar".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[("optional-mods/opt.jar", &sha1_hex(&opt))]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 200, &opt, 0).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("base.jar", &base), ("opt.jar", &opt)]);
+
+        let state = state_with_optional(&server.url(), "test-token", &[]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк необязательных модов при выключенном выборе");
+
+        assert!(
+            !mods_dir.join("opt.jar").exists(),
+            "выключенный мод должен исчезнуть из mods"
+        );
+        assert_eq!(
+            std::fs::read(
+                dir.project_dir("Cordelia")
+                    .join("optional-mods-cache/opt.jar")
+            )
+            .expect("файл opt.jar в кеше"),
+            opt,
+            "выключенный мод должен переехать в кеш без перекачки"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательные моды не должны быть задеты"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_redownloads_enabled_mod_with_stale_hash() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_stale_hash").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let fresh_opt = b"optional jar v2".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(
+            &mut server,
+            &[("optional-mods/opt.jar", &sha1_hex(&fresh_opt))],
+        )
+        .await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 200, &fresh_opt, 1).await;
+
+        let mods_dir = seed_mods_dir(
+            &dir,
+            &[("base.jar", &base), ("opt.jar", b"optional jar v1")],
+        );
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/opt.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк необязательных модов со сменой хеша");
+
+        assert_eq!(
+            std::fs::read(mods_dir.join("opt.jar")).expect("файл opt.jar в mods"),
+            fresh_opt,
+            "мод со старым хешем должен быть перекачан до версии сервера"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательный мод должен остаться на месте"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_failure_does_not_break_launch_or_cleanup() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_failure").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let opt = b"optional jar".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[("optional-mods/opt.jar", &sha1_hex(&opt))]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 500, b"boom", 1).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("base.jar", &base), ("extra.jar", b"stale")]);
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/opt.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("сбой синка необязательных модов не должен прерывать запуск");
+
+        assert!(
+            !mods_dir.join("opt.jar").exists(),
+            "нескачанный необязательный мод не должен появиться в mods"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательные моды должны остаться на месте при сбое синка"
+        );
+        assert!(
+            !mods_dir.join("extra.jar").exists(),
+            "mods.clean должен отработать несмотря на сбой синка необязательных"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_failed("mods.optional.download");
+        assert_finished("mods.clean");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_empty_list_is_noop() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_empty").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let cached = b"cached optional".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/opt.jar", 200, &cached, 0).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("base.jar", &base)]);
+        let cache_dir = seed_cache_dir(&dir, &[("opt.jar", &cached)]);
+        let mods_before = dir_snapshot(&mods_dir);
+        let cache_before = dir_snapshot(&cache_dir);
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/opt.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк с пустым списком необязательных");
+
+        assert_eq!(
+            dir_snapshot(&mods_dir),
+            mods_before,
+            "пустой список не должен менять содержимое mods байт-в-байт"
+        );
+        assert_eq!(
+            dir_snapshot(&cache_dir),
+            cache_before,
+            "пустой список не должен менять содержимое кеша байт-в-байт"
+        );
+
+        assert_finished("mods.optional.list");
+        assert!(
+            launch_terminals("mods.optional.download").is_empty(),
+            "пустой список не должен открывать шаг синка необязательных: {:?}",
+            launch_terminals("mods.optional.download")
+        );
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_purges_mod_missing_from_nonempty_server_list() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_purge_gone").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let base = b"base jar".to_vec();
+        let keep = b"kept optional".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/base.jar", &sha1_hex(&base))]).await;
+        mock_optional_list(&mut server, &[("optional-mods/keep.jar", &sha1_hex(&keep))]).await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/keep.jar", 200, &keep, 0).await;
+
+        let mods_dir = seed_mods_dir(
+            &dir,
+            &[
+                ("base.jar", &base),
+                ("keep.jar", &keep),
+                ("gone.jar", b"gone"),
+            ],
+        );
+        let cache_dir = seed_cache_dir(&dir, &[("gone.jar", b"gone copy")]);
+
+        let state = state_with_optional(
+            &server.url(),
+            "test-token",
+            &["optional-mods/keep.jar", "optional-mods/gone.jar"],
+        );
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк после исчезновения мода с сервера");
+
+        assert!(
+            !mods_dir.join("gone.jar").exists(),
+            "мод, исчезнувший с сервера, должен исчезнуть из mods"
+        );
+        assert!(
+            !cache_dir.join("gone.jar").exists(),
+            "копия исчезнувшего мода должна быть вычищена из кеша"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("keep.jar")).expect("файл keep.jar в mods"),
+            keep,
+            "включённый мод, оставшийся на сервере, должен остаться в mods"
+        );
+        assert_eq!(
+            std::fs::read(mods_dir.join("base.jar")).expect("файл base.jar в mods"),
+            base,
+            "обязательные моды не должны быть задеты"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_name_conflict_keeps_mandatory_mod() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_name_conflict").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let mandatory = b"mandatory clash".to_vec();
+        let optional = b"optional clash".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/clash.jar", &sha1_hex(&mandatory))]).await;
+        mock_optional_list(
+            &mut server,
+            &[("optional-mods/clash.jar", &sha1_hex(&optional))],
+        )
+        .await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/clash.jar", 200, &optional, 0).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("clash.jar", &mandatory)]);
+
+        let state = state_with_optional(&server.url(), "test-token", &["optional-mods/clash.jar"]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк при конфликте имён с обязательным модом");
+
+        assert_eq!(
+            std::fs::read(mods_dir.join("clash.jar")).expect("файл clash.jar в mods"),
+            mandatory,
+            "обязательный мод должен выиграть конфликт имён: хеш основного списка"
+        );
+        assert!(
+            !dir.project_dir("Cordelia")
+                .join("optional-mods-cache/clash.jar")
+                .exists(),
+            "конфликтный файл не должен прятаться в кеш вместо обязательного"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn optional_sync_name_conflict_keeps_mandatory_mod_when_disabled() {
+        use crate::utils::step_events::test_capture;
+
+        let MockEnv { dir, mut server } = MockEnv::acquire("optional_sync_conflict_disabled").await;
+        let _capture = test_capture::CaptureGuard::new();
+
+        let mandatory = b"mandatory clash".to_vec();
+        let optional = b"optional clash".to_vec();
+
+        mock_mods_list(&mut server, &[("mods/clash.jar", &sha1_hex(&mandatory))]).await;
+        mock_optional_list(
+            &mut server,
+            &[("optional-mods/clash.jar", &sha1_hex(&optional))],
+        )
+        .await;
+        let opt_download =
+            optional_download_mock(&mut server, "optional-mods/clash.jar", 200, &optional, 0).await;
+
+        let mods_dir = seed_mods_dir(&dir, &[("clash.jar", &mandatory)]);
+
+        let state = state_with_optional(&server.url(), "test-token", &[]);
+        download_mods("Cordelia".to_string(), &state)
+            .await
+            .expect("синк при выключенном необязательном моде с конфликтом имён");
+
+        assert_eq!(
+            std::fs::read(mods_dir.join("clash.jar")).expect("файл clash.jar в mods"),
+            mandatory,
+            "выключенный конфликтный необязательный мод не должен перемещать обязательный в кеш"
+        );
+        assert!(
+            !dir.project_dir("Cordelia")
+                .join("optional-mods-cache/clash.jar")
+                .exists(),
+            "обязательный мод не должен оказаться в кеше необязательных"
+        );
+
+        assert_finished("mods.optional.list");
+        assert_finished("mods.optional.download");
+        opt_download.assert_async().await;
     }
 }
 

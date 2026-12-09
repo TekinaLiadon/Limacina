@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { useCoreStore, useGameOptionsStore, useLaunchStore, useNotificationStore, LOADER_LABELS, type ProjectConfig, type StepProgressItem } from '@/05-entities'
-import { getErrorMessage, initializeProject, setInitialized, clearInstallJournal, loadInstallJournal, recordInstallStep, downloadJava, downloadServerFile, downloadMinecraft, downloadServerMods, startMinecraft, exitLauncher } from '@/06-shared/api'
+import { getErrorMessage, initializeProject, setInitialized, clearInstallJournal, loadInstallJournal, recordInstallStep, downloadJava, downloadServerFile, downloadMinecraft, downloadServerMods, downloadServerSync, startMinecraft, exitLauncher } from '@/06-shared/api'
 import { reportError, STEP_IDS, stepPlanItems, type StepPlanItem } from '@/06-shared'
 import { useLaunchStepsStream } from './useLaunchStepsStream'
 
@@ -19,9 +19,16 @@ const SERVER_FILES_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.filesDownload,
 ])
 
+const SYNC_STEPS: StepPlanItem[] = stepPlanItems([
+  STEP_IDS.syncList,
+  STEP_IDS.syncDownload,
+])
+
 const MODS_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.modsList,
   STEP_IDS.modsDownload,
+  STEP_IDS.modsOptionalList,
+  STEP_IDS.modsOptionalDownload,
   STEP_IDS.modsClean,
 ])
 
@@ -56,6 +63,7 @@ function buildInstallSteps(config: ProjectConfig, installMinecraft: StepAction):
   const steps: ActionStep[] = [{ key: 'install.java', plan: JAVA_STEPS, action: downloadJava }]
   if (config.online) {
     steps.push({ key: 'install.files', plan: SERVER_FILES_STEPS, action: downloadServerFile })
+    steps.push({ key: 'install.sync', plan: SYNC_STEPS, action: downloadServerSync })
     if (config.modLoader !== 'vanilla') {
       steps.push({ key: 'install.mods', plan: MODS_STEPS, action: downloadServerMods })
     }
@@ -71,8 +79,11 @@ function buildInstallSteps(config: ProjectConfig, installMinecraft: StepAction):
 
 function buildLaunchPlan(config: ProjectConfig): StepPlanItem[] {
   const plan: StepPlanItem[] = []
-  if (config.online && config.modLoader !== 'vanilla') {
-    plan.push(...MODS_STEPS)
+  if (config.online) {
+    plan.push(...SYNC_STEPS)
+    if (config.modLoader !== 'vanilla') {
+      plan.push(...MODS_STEPS)
+    }
   }
   plan.push(...LAUNCH_STEPS)
   return plan
@@ -80,8 +91,11 @@ function buildLaunchPlan(config: ProjectConfig): StepPlanItem[] {
 
 function buildLaunchActions(config: ProjectConfig): ActionStep[] {
   const steps: ActionStep[] = []
-  if (config.online && config.modLoader !== 'vanilla') {
-    steps.push({ key: null, plan: [], action: downloadServerMods })
+  if (config.online) {
+    steps.push({ key: null, plan: [], action: downloadServerSync })
+    if (config.modLoader !== 'vanilla') {
+      steps.push({ key: null, plan: [], action: downloadServerMods })
+    }
   }
   steps.push({ key: null, plan: [], action: LAUNCH_ACTION })
   return steps

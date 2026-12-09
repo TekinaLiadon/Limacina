@@ -541,6 +541,7 @@ describe('useProjectSettings', () => {
     vi.mocked(getServerConnectUrl).mockResolvedValue('https://example.com/join')
 
     await settings.handleGetConnectUrl()
+    expect(getServerConnectUrl).toHaveBeenCalledWith('proj')
     expect(settings.serverConnectUrl.value).toBe('https://example.com/join')
 
     api.copyToClipboard.mockResolvedValueOnce(undefined)
@@ -568,6 +569,110 @@ describe('useProjectSettings', () => {
     await settings.handleCopyConnectUrl()
 
     expect(api.copyToClipboard).not.toHaveBeenCalled()
+  })
+
+  it('discards the connect url response when the project switches during the request', async () => {
+    const core = useCoreStore()
+    const settings = await loadReady()
+    let release: () => void = () => {}
+    vi.mocked(getServerConnectUrl).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          release = (): void => resolve('https://old.example.com/join')
+        }),
+    )
+
+    const pending = settings.handleGetConnectUrl()
+    core.currentProject = 'beta'
+    release()
+    await pending
+
+    expect(getServerConnectUrl).toHaveBeenCalledTimes(1)
+    expect(getServerConnectUrl).toHaveBeenCalledWith('proj')
+    expect(settings.serverConnectUrl.value).toBe('')
+  })
+
+  it('lands the scoped connect url response when a failed switch leaves the project unchanged', async () => {
+    const settings = await loadReady()
+    let release: () => void = () => {}
+    vi.mocked(getServerConnectUrl).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          release = (): void => resolve('https://proj.example.com/join')
+        }),
+    )
+    let failSwitch: (error: Error) => void = () => {}
+    vi.mocked(loadSettingsProject).mockImplementationOnce(
+      () =>
+        new Promise<ProjectConfig>((_, reject) => {
+          failSwitch = (error): void => reject(error)
+        }),
+    )
+    const { result: switcher } = withSetup(() => useProjectSwitch())
+
+    const pending = settings.handleGetConnectUrl()
+    const switching = switcher.applyProjectSwitch('beta').catch(() => {})
+    await vi.waitFor(() => expect(switcher.isSwitching.value).toBe(true))
+    failSwitch(new Error('switch failed'))
+    await vi.waitFor(() => expect(switcher.isSwitching.value).toBe(false))
+    release()
+    await pending
+    await switching
+
+    expect(getServerConnectUrl).toHaveBeenCalledWith('proj')
+    expect(useCoreStore().currentProject).toBe('proj')
+    expect(settings.serverConnectUrl.value).toBe('https://proj.example.com/join')
+  })
+
+  it('blocks the connect url fetch while the project is switching', async () => {
+    const settings = await loadReady()
+    let release: () => void = () => {}
+    vi.mocked(loadSettingsProject).mockImplementationOnce(
+      () =>
+        new Promise<ProjectConfig>((_, reject) => {
+          release = (): void => reject(new Error('switch failed'))
+        }),
+    )
+    const { result: switcher } = withSetup(() => useProjectSwitch())
+    const switching = switcher.applyProjectSwitch('beta').catch(() => {})
+    await vi.waitFor(() => expect(switcher.isSwitching.value).toBe(true))
+
+    await settings.handleGetConnectUrl()
+    const blockedMessage = useNotificationStore().message
+    const blockedFetches = vi.mocked(getServerConnectUrl).mock.calls.length
+
+    release()
+    await switching
+
+    expect(blockedFetches).toBe(0)
+    expect(blockedMessage).toBe('Дождитесь завершения смены проекта')
+    expect(switcher.isSwitching.value).toBe(false)
+  })
+
+  it('blocks the connect url copy while the project is switching', async () => {
+    const settings = await loadReady()
+    let release: () => void = () => {}
+    vi.mocked(loadSettingsProject).mockImplementationOnce(
+      () =>
+        new Promise<ProjectConfig>((_, reject) => {
+          release = (): void => reject(new Error('switch failed'))
+        }),
+    )
+    const { result: switcher } = withSetup(() => useProjectSwitch())
+    const switching = switcher.applyProjectSwitch('beta').catch(() => {})
+    await vi.waitFor(() => expect(switcher.isSwitching.value).toBe(true))
+
+    settings.serverConnectUrl.value = 'https://example.com/join'
+    await settings.handleCopyConnectUrl()
+    const blockedMessage = useNotificationStore().message
+    const blockedCopies = api.copyToClipboard.mock.calls.length
+
+    release()
+    await switching
+
+    expect(blockedCopies).toBe(0)
+    expect(blockedMessage).toBe('Дождитесь завершения смены проекта')
+    expect(switcher.isSwitching.value).toBe(false)
   })
 
   it('clears the minecraft config after confirmation', async () => {
