@@ -26,6 +26,7 @@ use commands::download::download_java;
 use commands::download::download_minecraft;
 use commands::download::download_server_file;
 use commands::download::download_server_mods;
+use commands::download::download_server_sync;
 use commands::download::fetch_optional_mods;
 use commands::download::get_java_distributions;
 use commands::download::get_java_version;
@@ -254,6 +255,7 @@ pub fn run() {
             refresh_manifests,
             download_server_file,
             download_server_mods,
+            download_server_sync,
             fetch_optional_mods,
             open_mods_folder,
             check_files_integrity,

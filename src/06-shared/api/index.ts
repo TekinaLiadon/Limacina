@@ -261,6 +261,10 @@ export async function downloadServerMods(): Promise<void> {
   return invoke('download_server_mods')
 }
 
+export async function downloadServerSync(): Promise<void> {
+  return invoke('download_server_sync')
+}
+
 export async function fetchOptionalMods(): Promise<OptionalModEntry[]> {
   return invoke<OptionalModEntry[]>('fetch_optional_mods')
 }

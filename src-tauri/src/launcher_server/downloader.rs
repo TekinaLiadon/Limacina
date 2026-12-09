@@ -4,7 +4,7 @@ use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::Client;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex as StdMutex, OnceLock};
 
 use crate::launcher_server::{api_context, with_session_retry};
@@ -18,6 +18,8 @@ use tokio::sync::Mutex;
 
 const MAX_AUTH_CLIENT_CACHE: usize = 16;
 const MAX_LIST_BODY_BYTES: u64 = 16 * 1024 * 1024;
+const LIST_PAGE_SIZE: usize = 200;
+const MAX_LIST_PAGES: usize = 1000;
 
 struct AuthClientCache {
     clients: HashMap<String, Client>,
@@ -245,32 +247,38 @@ const OPTIONAL_MODS_SOURCE: SyncSource = SyncSource {
     offline_note: "",
 };
 
-async fn fetch_hash_map(
+const SYNC_SOURCE: SyncSource = SyncSource {
+    endpoint: "/v1/launcher/files/sync",
+    list_step_id: "sync.list",
+    list_step_label: "Получение списка обязательных файлов",
+    download_step_id: "sync.download",
+    download_step_label: "Синхронизация обязательных файлов",
+    log_prefix: "[sync]",
+    item: "файла",
+    noun: "файлов",
+    offline_note: "синхронизация с сервером не нужна",
+};
+
+async fn fetch_hash_page(
     client: &Client,
-    server_url: &str,
+    url: &str,
     project_name: &str,
     source: &SyncSource,
-) -> Result<HashMap<String, String>> {
-    let list_step = StepHandle::start(source.list_step_id, source.list_step_label);
-    let url = format!("{}{}", server_url, source.endpoint);
+) -> Result<(HashMap<String, String>, Option<u64>)> {
     log_info!(
         "{} Запрос списка {}: {}",
         source.log_prefix,
         source.noun,
         url
     );
-    let response = step_try!(
-        list_step,
-        client.get(&url).send().await.map_err(|e| {
-            LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
-        })
-    );
+    let response = client.get(url).send().await.map_err(|e| {
+        LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
+    })?;
 
     if !response.status().is_success() {
         let status = response.status();
-        let body = read_error_body_text(response, &url).await;
+        let body = read_error_body_text(response, url).await;
         log_err!("{} Сервер вернул {}: {}", source.log_prefix, status, body);
-        list_step.fail(format!("Сервер {} вернул {}", source.noun, status));
         return Err(LauncherError::HttpStatus {
             status: status.as_u16(),
             message: format!(
@@ -281,30 +289,45 @@ async fn fetch_hash_map(
         .into());
     }
 
-    let response_bytes = step_try!(
-        list_step,
-        read_body_capped(response, &url, MAX_LIST_BODY_BYTES).await
-    );
+    let total = response
+        .headers()
+        .get("x-total-count")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok());
+
+    let response_bytes = read_body_capped(response, url, MAX_LIST_BODY_BYTES).await?;
     let response_text = String::from_utf8_lossy(&response_bytes).into_owned();
 
-    let list: HashMap<String, String> = step_try!(
-        list_step,
-        serde_json::from_str(&response_text).map_err(|e| {
-            LauncherError::LauncherServer(format!(
-                "Не удалось распарсить JSON списка {} (проект: {project_name}): {e:#}",
-                source.noun
-            ))
-        })
-    );
+    let list: HashMap<String, String> = serde_json::from_str(&response_text).map_err(|e| {
+        LauncherError::LauncherServer(format!(
+            "Не удалось распарсить JSON списка {} (проект: {project_name}): {e:#}",
+            source.noun
+        ))
+    })?;
 
     for (key, hash) in &list {
         if hash.trim().is_empty() {
             let message = format!("Сервер передал пустой хеш для {key} (проект: {project_name})");
             log_err!("{} {}", source.log_prefix, message);
-            list_step.fail("Сервер передал пустой хеш файла");
             return Err(LauncherError::LauncherServer(message).into());
         }
     }
+
+    Ok((list, total))
+}
+
+async fn fetch_hash_map(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+    source: &SyncSource,
+) -> Result<HashMap<String, String>> {
+    let list_step = StepHandle::start(source.list_step_id, source.list_step_label);
+    let url = format!("{}{}", server_url, source.endpoint);
+    let (list, _) = step_try!(
+        list_step,
+        fetch_hash_page(client, &url, project_name, source).await
+    );
 
     log_info!(
         "{} Получено {}: {}",
@@ -314,6 +337,89 @@ async fn fetch_hash_map(
     );
     list_step.finish(false);
     Ok(list)
+}
+
+async fn fetch_sync_list(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+) -> Result<HashMap<String, String>> {
+    let mut merged: HashMap<String, String> = HashMap::new();
+    let mut offset = 0usize;
+    let mut pages = 0usize;
+    loop {
+        if pages >= MAX_LIST_PAGES {
+            return Err(LauncherError::LauncherServer(
+                "Сервер не завершил пагинацию списка обязательных файлов".to_string(),
+            )
+            .into());
+        }
+        let url = format!(
+            "{}{}?offset={offset}&limit={LIST_PAGE_SIZE}",
+            server_url, SYNC_SOURCE.endpoint
+        );
+        let (page, total) = fetch_hash_page(client, &url, project_name, &SYNC_SOURCE).await?;
+        pages += 1;
+        let page_len = page.len();
+        if !page.is_empty() && page.iter().all(|(key, hash)| merged.get(key) == Some(hash)) {
+            return Err(LauncherError::LauncherServer(
+                "Сервер повторяет страницу списка обязательных файлов".to_string(),
+            )
+            .into());
+        }
+        merged.extend(page);
+        offset += page_len;
+        if merged.len() < offset {
+            log_err!(
+                "{} Страницы перекрываются: уникальных {} из {} записей",
+                SYNC_SOURCE.log_prefix,
+                merged.len(),
+                offset
+            );
+        }
+        if page_len == 0 {
+            break;
+        }
+        match total {
+            Some(total) if offset as u64 >= total => break,
+            Some(_) => {}
+            None if page_len < LIST_PAGE_SIZE => break,
+            None => {}
+        }
+    }
+    Ok(merged)
+}
+
+async fn fetch_sync_files_list(
+    client: &Client,
+    server_url: &str,
+    project_name: &str,
+) -> Result<HashMap<String, String>> {
+    let list_step = StepHandle::start(SYNC_SOURCE.list_step_id, SYNC_SOURCE.list_step_label);
+    match fetch_sync_list(client, server_url, project_name).await {
+        Ok(list) => {
+            log_info!(
+                "{} Получено {}: {}",
+                SYNC_SOURCE.log_prefix,
+                SYNC_SOURCE.noun,
+                list.len()
+            );
+            list_step.finish(false);
+            Ok(list)
+        }
+        Err(e) if super::is_unauthorized_error(&e) => {
+            list_step.fail(e.to_string());
+            Err(e)
+        }
+        Err(e) => {
+            log_err!(
+                "{} Список недоступен, синхронизация пропущена: {e:#}",
+                SYNC_SOURCE.log_prefix
+            );
+            list_step.finish(true);
+            Ok(HashMap::new())
+        }
+    }
 }
 
 pub(crate) async fn fetch_mods_list(
@@ -345,11 +451,11 @@ pub struct FilesSyncReport {
     pub skipped: bool,
 }
 
-async fn fetch_online_list(
+async fn online_api_context(
     project_name: &str,
     state: &Mutex<GlobalState>,
     source: &SyncSource,
-) -> Result<Option<(ApiContext, HashMap<String, String>)>> {
+) -> Result<Option<ApiContext>> {
     let online = state.lock().await.project_config.online;
     if !online {
         log_info!(
@@ -361,7 +467,17 @@ async fn fetch_online_list(
         return Ok(None);
     }
 
-    let ctx = require_api_client(state).await?;
+    Ok(Some(require_api_client(state).await?))
+}
+
+async fn fetch_online_list(
+    project_name: &str,
+    state: &Mutex<GlobalState>,
+    source: &SyncSource,
+) -> Result<Option<(ApiContext, HashMap<String, String>)>> {
+    let Some(ctx) = online_api_context(project_name, state, source).await? else {
+        return Ok(None);
+    };
     let list = fetch_hash_map(&ctx.client, &ctx.server_url, project_name, source).await?;
     Ok(Some((ctx, list)))
 }
@@ -381,7 +497,12 @@ async fn sync_server_files(
     let mut files_to_download: Vec<String> = Vec::new();
 
     for (key, expected_hash) in list {
-        if !is_safe_relative_path(key) {
+        let relative = dest_for(key);
+        if !is_safe_relative_path(key)
+            || !relative
+                .components()
+                .any(|component| matches!(component, Component::Normal(_)))
+        {
             log_err!("{} Отклонён небезопасный путь от сервера: {}", prefix, key);
             step.fail(format!("Сервер передал недопустимый путь: {}", key));
             return Err(LauncherError::InvalidModFilename(format!(
@@ -391,7 +512,7 @@ async fn sync_server_files(
             .into());
         }
 
-        let file_path = base_dir.join(dest_for(key));
+        let file_path = base_dir.join(relative);
         if !file_path.exists() {
             log_info!("{} Отсутствует: {}", prefix, dest_for(key).display());
             files_to_download.push(key.clone());
@@ -536,6 +657,37 @@ pub async fn download_all_files(
             &core,
             download_step,
             &FILES_SOURCE,
+            |key: &str| PathBuf::from(key),
+        )
+        .await
+    })
+    .await;
+
+    LauncherError::classify(result, LauncherError::LauncherServer)
+}
+
+pub async fn download_sync_files(
+    project_name: String,
+    state: &Mutex<GlobalState>,
+) -> Result<FilesSyncReport> {
+    let result = with_session_retry(state, || async {
+        let Some(ctx) = online_api_context(&project_name, state, &SYNC_SOURCE).await? else {
+            return Ok(FilesSyncReport::default());
+        };
+
+        let file_list = fetch_sync_files_list(&ctx.client, &ctx.server_url, &project_name).await?;
+        let core = launcher_path(Some(&project_name))?;
+
+        let download_step = StepHandle::start(
+            SYNC_SOURCE.download_step_id,
+            SYNC_SOURCE.download_step_label,
+        );
+        sync_server_files(
+            &ctx,
+            &file_list,
+            &core,
+            download_step,
+            &SYNC_SOURCE,
             |key: &str| PathBuf::from(key),
         )
         .await
@@ -975,6 +1127,25 @@ mod mock_server_tests {
             .await;
     }
 
+    async fn mock_sync_page(
+        server: &mut Server,
+        offset: usize,
+        body: serde_json::Value,
+        total: Option<&str>,
+    ) -> mockito::Mock {
+        let mut mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Regex(format!(
+                "offset={offset}&limit={LIST_PAGE_SIZE}"
+            )))
+            .with_status(200)
+            .with_body(body.to_string());
+        if let Some(total) = total {
+            mock = mock.with_header("x-total-count", total);
+        }
+        mock.create_async().await
+    }
+
     fn seed_mods_dir(dir: &LauncherDirGuard, files: &[(&str, &[u8])]) -> PathBuf {
         let mods_dir = dir.project_dir("Cordelia").join("mods");
         std::fs::create_dir_all(&mods_dir).expect("создание папки модов");
@@ -1100,6 +1271,32 @@ mod mock_server_tests {
         .await;
 
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn sync_rejects_empty_and_curdir_paths_from_server() {
+        let dir = LauncherDirGuard::acquire("files_unsafe_empty").await;
+        let server = Server::new_async().await;
+        let ctx = api_context(&server).await;
+
+        for key in ["", ".", "./"] {
+            let list = HashMap::from([(key.to_string(), "hash".to_string())]);
+            let step = StepHandle::start("files.download", "Скачивание файлов");
+            let result = sync_server_files(
+                &ctx,
+                &list,
+                &dir.project_dir("Cordelia"),
+                step,
+                &FILES_SOURCE,
+                |key: &str| PathBuf::from(key),
+            )
+            .await;
+
+            assert!(
+                result.is_err(),
+                "путь {key:?} не должен приниматься: он указывает на саму папку проекта"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -1330,6 +1527,448 @@ mod mock_server_tests {
         list_mock.assert_async().await;
         changed_mock.assert_async().await;
         intact_mock.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_merges_all_pages_by_total_count() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-a"}),
+            Some("2"),
+        )
+        .await;
+        let second = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/b.json": "hash-b"}),
+            Some("2"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("список обязательных файлов");
+
+        assert_eq!(list.len(), 2, "страницы должны склеиться: {list:?}");
+        assert_eq!(
+            list.get("configs/a.json").map(String::as_str),
+            Some("hash-a")
+        );
+        assert_eq!(
+            list.get("configs/b.json").map(String::as_str),
+            Some("hash-b")
+        );
+        first.assert_async().await;
+        second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_stops_on_short_page_without_total_count() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(&mut server, 0, json!({"configs/a.json": "hash-a"}), None).await;
+        let no_second = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Regex("offset=1&".to_string()))
+            .expect(0)
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("список обязательных файлов");
+
+        assert_eq!(list.len(), 1);
+        first.assert_async().await;
+        no_second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_fails_on_repeated_page() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-a"}),
+            Some("5"),
+        )
+        .await;
+        let repeated = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/a.json": "hash-a"}),
+            Some("5"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let error = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect_err("повтор страницы не должен зацикливать синхронизацию");
+
+        assert!(
+            error.to_string().contains("повторяет страницу"),
+            "ошибка должна называть причину: {error}"
+        );
+        first.assert_async().await;
+        repeated.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_retries_after_401_with_rotated_token() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_auth_retry").await;
+
+        let fresh = b"fresh config".to_vec();
+
+        let expired_list = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .match_header("authorization", "Bearer access-stale")
+            .with_status(401)
+            .with_body("expired")
+            .create_async()
+            .await;
+        let refresh_mock = server
+            .mock("POST", "/v1/common/auth/refresh")
+            .match_body(Matcher::PartialJsonString(
+                json!({"refresh_token": "tok-old"}).to_string(),
+            ))
+            .with_status(200)
+            .with_body(rotation_payload("access-2", "tok-new"))
+            .create_async()
+            .await;
+        let rotated_list = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .match_header("authorization", "Bearer access-2")
+            .with_status(200)
+            .with_body(json!({"configs/settings.json": sha1_hex(&fresh)}).to_string())
+            .create_async()
+            .await;
+        let download_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_header("authorization", "Bearer access-2")
+            .with_status(200)
+            .with_body(fresh.clone())
+            .create_async()
+            .await;
+
+        seed_online_project("Cordelia", &server.url()).await;
+        std::fs::create_dir_all(dir.project_dir("Cordelia").join("configs")).unwrap();
+        storage::save_fallback("Cordelia", "tester", "refresh_token", "tok-old")
+            .expect("сохранение refresh-токена");
+
+        let state = state_with_server(&server.url(), "access-stale");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("синхронизация после ротации токена");
+
+        assert_eq!(report.downloaded, 1);
+        assert_eq!(
+            std::fs::read(dir.project_dir("Cordelia").join("configs/settings.json")).unwrap(),
+            fresh
+        );
+        assert_eq!(
+            state
+                .lock()
+                .await
+                .session
+                .as_ref()
+                .expect("сессия")
+                .access_token,
+            "access-2",
+            "токен сессии должен обновиться после ротации"
+        );
+
+        expired_list.assert_async().await;
+        refresh_mock.assert_async().await;
+        rotated_list.assert_async().await;
+        download_mock.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_tolerates_unavailable_endpoint() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(404)
+            .with_body("not found")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("недоступный эндпоинт не должен быть ошибкой");
+
+        assert!(
+            list.is_empty(),
+            "без эндпоинта синхронизировать нечего: {list:?}"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_skips_on_server_error() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(500)
+            .with_body("boom")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("ошибка списка синка не должна ломать запуск");
+
+        assert!(
+            list.is_empty(),
+            "при ошибке сервера синхронизация пропускается: {list:?}"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_list_accepts_changed_hash_of_known_key() {
+        let mut server = Server::new_async().await;
+        let first = mock_sync_page(
+            &mut server,
+            0,
+            json!({"configs/a.json": "hash-1"}),
+            Some("2"),
+        )
+        .await;
+        let second = mock_sync_page(
+            &mut server,
+            1,
+            json!({"configs/a.json": "hash-2"}),
+            Some("2"),
+        )
+        .await;
+
+        let ctx = api_context(&server).await;
+        let list = fetch_sync_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect("обновлённый хеш известного ключа не является повтором страницы");
+
+        assert_eq!(
+            list.get("configs/a.json").map(String::as_str),
+            Some("hash-2")
+        );
+        first.assert_async().await;
+        second.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_sync_files_list_propagates_unauthorized() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(401)
+            .with_body("expired")
+            .create_async()
+            .await;
+
+        let ctx = api_context(&server).await;
+        let error = fetch_sync_files_list(&ctx.client, &ctx.server_url, "Cordelia")
+            .await
+            .expect_err("401 должен пробрасываться для восстановления сессии");
+
+        assert!(
+            matches!(
+                error.downcast_ref::<LauncherError>(),
+                Some(LauncherError::HttpStatus { status: 401, .. })
+            ),
+            "ожидается HttpStatus 401: {error}"
+        );
+        assert_failed("sync.list");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_updates_changed_and_keeps_extra_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync").await;
+
+        let fresh = b"fresh config".to_vec();
+        let intact = b"intact config".to_vec();
+
+        let list_mock = mock_sync_page(
+            &mut server,
+            0,
+            json!({
+                "configs/a.json": sha1_hex(&fresh),
+                "configs/b.json": sha1_hex(&intact),
+            }),
+            None,
+        )
+        .await;
+
+        let changed_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_body(Matcher::PartialJsonString(
+                json!({"url": "configs/a.json"}).to_string(),
+            ))
+            .with_status(200)
+            .with_body(fresh.clone())
+            .create_async()
+            .await;
+        let intact_mock = server
+            .mock("POST", "/v1/launcher/files/download")
+            .match_body(Matcher::PartialJsonString(
+                json!({"url": "configs/b.json"}).to_string(),
+            ))
+            .expect(0)
+            .with_status(200)
+            .with_body(intact.clone())
+            .create_async()
+            .await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/a.json"), b"stale").unwrap();
+        std::fs::write(base.join("configs/b.json"), &intact).unwrap();
+        std::fs::write(base.join("configs/user-notes.txt"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("синхронизация обязательных файлов");
+
+        assert_eq!(report.total, 2);
+        assert_eq!(report.downloaded, 1);
+        assert_eq!(
+            std::fs::read(base.join("configs/a.json")).unwrap(),
+            fresh,
+            "изменившийся файл должен перекачаться"
+        );
+        assert_eq!(
+            std::fs::read(base.join("configs/b.json")).unwrap(),
+            intact,
+            "совпадающий по хешу файл не перезаписывается"
+        );
+        assert_eq!(
+            std::fs::read(base.join("configs/user-notes.txt")).unwrap(),
+            b"mine",
+            "файл пользователя вне списка сервера не трогается"
+        );
+        changed_mock.assert_async().await;
+        intact_mock.assert_async().await;
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_missing_endpoint_keeps_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_404").await;
+        let list_mock = server
+            .mock("GET", "/v1/launcher/files/sync")
+            .match_query(Matcher::Any)
+            .with_status(404)
+            .with_body("not found")
+            .create_async()
+            .await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("недоступный эндпоинт не должен ломать запуск");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine",
+            "без ответа сервера пользовательские файлы не удаляются"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_empty_list_keeps_user_files() {
+        use crate::utils::step_events::test_capture;
+
+        let _capture = test_capture::CaptureGuard::new();
+        let MockEnv { dir, mut server } = MockEnv::acquire("mandatory_sync_empty").await;
+        let list_mock = mock_sync_page(&mut server, 0, json!({}), Some("0")).await;
+
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = state_with_server(&server.url(), "test-token");
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("пустой список синхронизации");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine",
+            "пустой список не означает очистку папок"
+        );
+        list_mock.assert_async().await;
+        assert_finished("sync.list");
+        assert_finished("sync.download");
+    }
+
+    #[tokio::test]
+    async fn download_sync_files_offline_profile_skips_sync() {
+        let dir = LauncherDirGuard::acquire("mandatory_sync_offline").await;
+        let base = dir.project_dir("Cordelia");
+        std::fs::create_dir_all(base.join("configs")).unwrap();
+        std::fs::write(base.join("configs/user.json"), b"mine").unwrap();
+
+        let state = Mutex::new(GlobalState {
+            project_config: ProjectConfig {
+                project_name: "Cordelia".to_string(),
+                online: false,
+                ..ProjectConfig::default()
+            },
+            ..GlobalState::default()
+        });
+
+        let report = download_sync_files("Cordelia".to_string(), &state)
+            .await
+            .expect("одиночный профиль");
+
+        assert_eq!(report.total, 0);
+        assert_eq!(
+            std::fs::read(base.join("configs/user.json")).unwrap(),
+            b"mine"
+        );
     }
 
     #[tokio::test]
