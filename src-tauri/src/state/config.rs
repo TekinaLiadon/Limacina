@@ -1,12 +1,13 @@
 use crate::launcher_server::fetch_project_config;
 use crate::log_err;
 use crate::state::dto::GlobalState;
+use crate::state::launcher_config::LauncherConfig;
 use crate::utils::backup_corrupt_file;
 use crate::utils::download_file::write_atomic;
 use crate::utils::errors::LauncherError;
 use crate::{
     state::dto::ProjectConfig,
-    utils::env_info::{launcher_path, normalize_server_url},
+    utils::env_info::{default_server_url, launcher_path, normalize_server_url},
 };
 use anyhow::{Context, Result};
 use tokio::fs::{create_dir_all, read_to_string, remove_file};
@@ -112,7 +113,7 @@ pub async fn load_config(project_name: &str) -> Result<ProjectConfig> {
 pub async fn load_config_or_default(project_name: &str) -> Result<ProjectConfig> {
     match load_config(project_name).await {
         Ok(config) => Ok(config),
-        Err(e) if is_missing_config(&e) => Err(missing_server_url_error(project_name)),
+        Err(e) if is_missing_config(&e) => refetch_project_config(project_name, None).await,
         Err(e) if is_corrupt_config(&e) => recover_corrupt_config(project_name, &e).await,
         Err(e) => Err(e),
     }
@@ -144,6 +145,19 @@ pub(crate) fn is_corrupt_config(e: &anyhow::Error) -> bool {
 
 fn missing_server_url_error(project_name: &str) -> anyhow::Error {
     anyhow::anyhow!("У проекта {project_name} отсутствует server_url для восстановления")
+}
+
+async fn refetch_project_config(
+    project_name: &str,
+    server_url: Option<&str>,
+) -> Result<ProjectConfig> {
+    let Some(server_url) = server_url.map(str::to_string).or_else(default_server_url) else {
+        return Ok(default_project_config(project_name));
+    };
+    let launcher_root = LauncherConfig::resolved_launcher_path()
+        .to_string_lossy()
+        .into_owned();
+    crate::init::init_project_config(&launcher_root, project_name, Some(&server_url)).await
 }
 
 pub(crate) async fn in_memory_project_config(
@@ -231,22 +245,17 @@ pub(crate) async fn recover_project_config(
     if let Some(config) = in_memory_project_config(state, project_name).await {
         return Ok(config);
     }
-    let server_url = salvaged.ok_or_else(|| missing_server_url_error(project_name))?;
-    let fetched = fetch_project_config(&server_url).await?;
-    let repaired = ProjectConfig {
-        project_name: project_name.to_string(),
-        server_url: Some(server_url),
-        ..fetched
-    };
-    repaired.save_config().await?;
-    Ok(repaired)
+    let server_url = salvaged
+        .or_else(default_server_url)
+        .ok_or_else(|| missing_server_url_error(project_name))?;
+    refetch_project_config(project_name, Some(&server_url)).await
 }
 
 async fn repair_empty_mc_version(config: ProjectConfig) -> Result<ProjectConfig> {
     if !config.online || !config.mc_version.trim().is_empty() {
         return Ok(config);
     }
-    let server_url = config.server_url.as_deref().ok_or_else(|| {
+    let server_url = config.resolved_server_url().ok_or_else(|| {
         anyhow::anyhow!(
             "У онлайн-проекта {} отсутствует server_url",
             config.project_name
@@ -256,7 +265,7 @@ async fn repair_empty_mc_version(config: ProjectConfig) -> Result<ProjectConfig>
         "[config] В конфиге проекта {} пустая версия Minecraft, запрашиваем конфиг с сервера",
         config.project_name
     );
-    let fetched = fetch_project_config(server_url).await?;
+    let fetched = fetch_project_config(&server_url).await?;
     let toml_path = config_file_path(&config.project_name)?;
     remove_file(&toml_path).await.ok();
     let repaired = ProjectConfig {
@@ -483,6 +492,9 @@ mod tests {
             "битый файл сохранён в бэкап"
         );
 
+        if super::default_server_url().is_some() {
+            return;
+        }
         let repeat_error = load_config_or_default("Broken").await.expect_err(
             "повторный вызов после бэкапа не должен отдавать дефолт после явной ошибки",
         );
@@ -494,13 +506,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_config_load_fails_without_silent_default() {
+    async fn missing_config_load_falls_back_to_default_without_server() {
+        if super::default_server_url().is_some() {
+            return;
+        }
         let guard = LauncherDirGuard::acquire("config_load_missing_explicit").await;
 
-        let error = load_config_or_default("Ghost")
+        let config = load_config_or_default("Ghost")
             .await
-            .expect_err("отсутствующий конфиг не должен молча становиться онлайн-дефолтом");
-        assert_missing_server_url_message(&error, "Ghost");
+            .expect("без сервера отсутствующий конфиг отдаётся дефолтом");
+        assert_eq!(config.project_name, "Ghost");
+        assert!(config.server_url.is_none());
         assert!(
             !guard
                 .root()
@@ -508,7 +524,7 @@ mod tests {
                 .join("config")
                 .join("Ghost.toml")
                 .exists(),
-            "никакой toml не должен записываться при неудачной загрузке"
+            "toml не должен записываться, если сервер неизвестен"
         );
     }
 
@@ -627,7 +643,9 @@ mod tests {
 }
 #[cfg(test)]
 mod recovery_tests {
-    use crate::state::config::{load_config, load_config_or_default, load_repaired_project_config};
+    use crate::state::config::{
+        load_config, load_config_or_default, load_repaired_project_config, refetch_project_config,
+    };
     use crate::state::dto::{GlobalState, ModLoader, ProjectConfig};
     use crate::test_support::{LauncherDirGuard, MockEnv};
     use std::path::PathBuf;
@@ -973,6 +991,35 @@ mod recovery_tests {
     }
 
     #[tokio::test]
+    async fn refetch_project_config_restores_missing_toml_from_server() {
+        let MockEnv {
+            dir: _guard,
+            mut server,
+        } = MockEnv::acquire("config_refetch_restore").await;
+        let mock = server
+            .mock("GET", "/v1/launcher/config")
+            .with_status(200)
+            .with_body(server_config_body())
+            .expect(1)
+            .create_async()
+            .await;
+
+        let config = refetch_project_config("Solo", Some(&server.url()))
+            .await
+            .expect("конфиг должен восстановиться с сервера");
+
+        assert_eq!(config.project_name, "Solo");
+        assert_eq!(config.server_url.as_deref(), Some(server.url().as_str()));
+        assert_eq!(config.mc_version, "1.20.1");
+        let disk = load_config("Solo")
+            .await
+            .expect("восстановленный конфиг должен персиститься");
+        assert_eq!(disk.project_name, "Solo");
+        assert_eq!(disk.server_url.as_deref(), Some(server.url().as_str()));
+        mock.assert_async().await;
+    }
+
+    #[tokio::test]
     async fn recover_corrupt_cold_start_preserves_server_url() {
         let MockEnv {
             dir: guard,
@@ -1010,6 +1057,9 @@ mod recovery_tests {
 
     #[tokio::test]
     async fn recover_corrupt_without_server_url_fails_clean() {
+        if crate::utils::env_info::default_server_url().is_some() {
+            return;
+        }
         let guard = LauncherDirGuard::acquire("config_recover_no_url").await;
         write_broken_toml(&guard, "Solo", None);
         let state = Mutex::new(GlobalState::default());
