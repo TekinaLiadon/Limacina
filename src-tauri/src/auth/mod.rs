@@ -209,10 +209,11 @@ pub async fn invalidate(server_url: &str, refresh_token: &str) -> Result<()> {
     };
 
     let result = async {
-        let response = with_launcher_id(client.post(&url).json(&body))
-            .send()
-            .await
-            .context("Не удалось подключиться к серверу авторизации")?;
+        let response = crate::utils::http::send_launcher_server(with_launcher_id(
+            client.post(&url).json(&body),
+        ))
+        .await
+        .context("Не удалось подключиться к серверу авторизации")?;
 
         if !response.status().is_success() {
             let status = response.status();

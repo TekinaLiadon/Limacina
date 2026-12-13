@@ -52,21 +52,20 @@ pub async fn get_launcher_versions() -> Result<Vec<UpdateRelease>> {
 async fn fetch_releases(server_url: &str) -> Result<Vec<UpdateRelease>> {
     let url = format!("{server_url}/v1/launcher/update/releases");
 
-    let resp = with_launcher_id(crate::utils::http::http_client().get(&url))
-        .send()
-        .await
-        .map_err(|_| {
-            LauncherError::Update("Не удалось подключиться к серверу обновлений".to_string())
-        })?
-        .error_for_status()
-        .map_err(|e| {
-            LauncherError::Update(format!(
-                "Сервер вернул ошибку при получении списка версий: {}",
-                e.status()
-                    .map(|status| status.as_str().to_string())
-                    .unwrap_or_else(|| "нет ответа".to_string())
-            ))
-        })?;
+    let resp = crate::utils::http::send_launcher_server(with_launcher_id(
+        crate::utils::http::http_client().get(&url),
+    ))
+    .await
+    .map_err(|_| LauncherError::Update("Не удалось подключиться к серверу обновлений".to_string()))?
+    .error_for_status()
+    .map_err(|e| {
+        LauncherError::Update(format!(
+            "Сервер вернул ошибку при получении списка версий: {}",
+            e.status()
+                .map(|status| status.as_str().to_string())
+                .unwrap_or_else(|| "нет ответа".to_string())
+        ))
+    })?;
 
     let data: ReleasesResponse = resp
         .json()

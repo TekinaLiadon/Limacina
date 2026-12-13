@@ -217,9 +217,11 @@ async fn fetch_optional_mods_inner(state: &Mutex<GlobalState>) -> Result<Vec<Opt
     };
     let url = format!("{server_url}/v1/launcher/files/optional-mods");
     log_info!("[optional-mods] Запрос списка необязательных модов: {url}");
-    let response = http_client().get(&url).send().await.with_context(|| {
-        format!("Не удалось отправить запрос списка необязательных модов на {url}")
-    })?;
+    let response = crate::utils::http::send_launcher_server(http_client().get(&url))
+        .await
+        .with_context(|| {
+            format!("Не удалось отправить запрос списка необязательных модов на {url}")
+        })?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();

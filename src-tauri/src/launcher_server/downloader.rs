@@ -145,16 +145,17 @@ async fn download_file(
         url: url.to_string(),
     };
 
-    let response = client
-        .post(format!("{}/v1/launcher/files/download", server_url))
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| {
-            LauncherError::LauncherServer(format!(
-                "Не удалось отправить запрос на сервер для файла {url}: {e:#}"
-            ))
-        })?;
+    let response = crate::utils::http::send_launcher_server(
+        client
+            .post(format!("{}/v1/launcher/files/download", server_url))
+            .json(&body),
+    )
+    .await
+    .map_err(|e| {
+        LauncherError::LauncherServer(format!(
+            "Не удалось отправить запрос на сервер для файла {url}: {e:#}"
+        ))
+    })?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -271,9 +272,11 @@ async fn fetch_hash_page(
         source.noun,
         url
     );
-    let response = client.get(url).send().await.map_err(|e| {
-        LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
-    })?;
+    let response = crate::utils::http::send_launcher_server(client.get(url))
+        .await
+        .map_err(|e| {
+            LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
+        })?;
 
     if !response.status().is_success() {
         let status = response.status();
