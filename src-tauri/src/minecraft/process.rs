@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter};
 
-use crate::utils::env_info::available_cpu_cores;
+use crate::utils::env_info::{available_cpu_cores, get_current_os};
 use crate::utils::errors::LauncherError;
 use crate::utils::get_classpath_separator;
 use crate::utils::hex;
@@ -223,6 +223,13 @@ pub(crate) fn validate_jvm_args(jvm_args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cds_paths_supported_for(os: &str, game_dir: &Path, classpath: &[String]) -> bool {
+    if os != "windows" {
+        return true;
+    }
+    game_dir.to_string_lossy().is_ascii() && classpath.iter().all(|entry| entry.is_ascii())
+}
+
 fn cds_archive_path(
     java_major: Option<u32>,
     game_dir: &Path,
@@ -231,6 +238,12 @@ fn cds_archive_path(
 ) -> Option<PathBuf> {
     let major = java_major?;
     if major < CDS_MIN_JAVA_MAJOR {
+        return None;
+    }
+    if !cds_paths_supported_for(get_current_os(), game_dir, classpath) {
+        log_info!(
+            "CDS-ускорение отключено: в путях проекта есть символы вне ASCII, а дамп архива на Windows на них падает"
+        );
         return None;
     }
     let cache_dir = game_dir.join(CDS_CACHE_DIR);
@@ -1431,7 +1444,9 @@ mod jvm_args_guard_tests {
 
 #[cfg(test)]
 mod cds_args_tests {
-    use super::{cds_archive_path, finalize_jvm_args, DISABLE_ATTACH_FLAG};
+    use super::{
+        cds_archive_path, cds_paths_supported_for, finalize_jvm_args, DISABLE_ATTACH_FLAG,
+    };
     use crate::test_support::TempDir;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
@@ -1477,6 +1492,50 @@ mod cds_args_tests {
             None,
             "неизвестная мажорная версия Java — CDS-флаги не добавляются"
         );
+    }
+
+    #[test]
+    fn cds_disabled_on_windows_for_non_ascii_paths() {
+        let dir = TempDir::new("cds_non_ascii");
+        let classpath = vec![jar_entry(&dir.0, "a.jar", "one")];
+
+        assert!(
+            cds_paths_supported_for("windows", &dir.0, &classpath),
+            "ASCII-пути не мешают CDS на Windows"
+        );
+
+        let cyrillic_game_dir = dir.0.join("Давид");
+        assert!(
+            !cds_paths_supported_for("windows", &cyrillic_game_dir, &classpath),
+            "не-ASCII в каталоге игры отключает CDS на Windows: дамп архива падает на os::stat"
+        );
+
+        let cyrillic_entry = dir.0.join("Давид").join("a.jar");
+        assert!(
+            !cds_paths_supported_for(
+                "windows",
+                &dir.0,
+                &[cyrillic_entry.to_string_lossy().into_owned()]
+            ),
+            "не-ASCII в любой записи classpath отключает CDS на Windows"
+        );
+    }
+
+    #[test]
+    fn cds_stays_enabled_for_non_ascii_paths_outside_windows() {
+        let dir = TempDir::new("cds_non_ascii_posix");
+        let cyrillic_game_dir = dir.0.join("Давид");
+        let cyrillic_entry = cyrillic_game_dir.join("a.jar");
+
+        assert!(
+            cds_paths_supported_for(
+                "linux",
+                &cyrillic_game_dir,
+                &[cyrillic_entry.to_string_lossy().into_owned()]
+            ),
+            "на Linux не-ASCII пути не ломают динамический дамп архивов"
+        );
+        assert!(cds_paths_supported_for("osx", &cyrillic_game_dir, &[]));
     }
 
     #[test]

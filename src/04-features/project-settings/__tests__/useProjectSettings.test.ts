@@ -530,7 +530,7 @@ describe('useProjectSettings', () => {
     const settings = await loadReady()
 
     core.totalMemoryMb = 16384
-    expect(settings.maxMemoryLimit.value).toBe(14336)
+    expect(settings.maxMemoryLimit.value).toBe(16384)
 
     core.totalMemoryMb = 0
     expect(settings.maxMemoryLimit.value).toBe(512)

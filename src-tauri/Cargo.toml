@@ -1,6 +1,6 @@
 [package]
 name = "Limacina"
-version = "0.8.3"
+version = "0.8.4"
 description = "Limacina — Minecraft launcher"
 authors = ["Tekina"]
 license = "MIT"

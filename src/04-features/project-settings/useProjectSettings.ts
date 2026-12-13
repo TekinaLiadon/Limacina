@@ -16,7 +16,6 @@ import { loadProjectConfig } from './loadProjectConfig'
 import { splitJvmArgs, validateJvmArgs } from './jvmPresets'
 
 const MIN_MEMORY_LIMIT_MB = 512
-const OS_MEMORY_RESERVE_MB = 2048
 
 export function useProjectSettings(): {
   config: ComputedRef<ProjectSettingsForm>
@@ -58,7 +57,7 @@ export function useProjectSettings(): {
   const isDirty = computed((): boolean => store.isDirty)
 
   const maxMemoryLimit = computed((): number => {
-    return Math.max(MIN_MEMORY_LIMIT_MB, coreStore.totalMemoryMb - OS_MEMORY_RESERVE_MB)
+    return Math.max(MIN_MEMORY_LIMIT_MB, coreStore.totalMemoryMb)
   })
 
   const availableCpuCores = ref<number>(0)
