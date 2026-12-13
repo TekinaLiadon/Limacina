@@ -42,6 +42,18 @@ pub(crate) fn with_launcher_id(request: reqwest::RequestBuilder) -> reqwest::Req
     }
 }
 
+pub(crate) async fn send_launcher_server(
+    request: reqwest::RequestBuilder,
+) -> std::result::Result<reqwest::Response, reqwest::Error> {
+    crate::utils::launcher_rate_limit::acquire().await;
+    let response = request.send().await?;
+    crate::utils::launcher_rate_limit::register_server_throttle(
+        response.status().as_u16(),
+        response.headers(),
+    );
+    Ok(response)
+}
+
 const ERROR_BODY_LIMIT: usize = 256;
 const ERROR_BODY_READ_LIMIT: u64 = 64 * 1024;
 
@@ -112,8 +124,7 @@ pub(crate) async fn request_json<T: DeserializeOwned>(
     connect_context: &str,
     parse_context: &str,
 ) -> Result<T> {
-    let response = request
-        .send()
+    let response = send_launcher_server(request)
         .await
         .map_err(|e| LauncherError::Http(format!("{connect_context}: {e:#}")))?;
     let response = require_success(response).await?;
@@ -126,10 +137,72 @@ pub(crate) async fn request_json<T: DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{bounded_error_body, http_client, read_body_capped, request_json, require_success};
+    use super::{
+        bounded_error_body, http_client, read_body_capped, request_json, require_success,
+        send_launcher_server,
+    };
     use crate::utils::errors::LauncherError;
     use mockito::Server;
     use serde::Deserialize;
+
+    #[tokio::test]
+    async fn launcher_server_429_registers_retry_after_pause() {
+        let _guard = crate::test_support::lock_launcher_rate_limit_tests().await;
+        crate::utils::launcher_rate_limit::clear_pause_for_tests();
+
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/files/list")
+            .with_status(429)
+            .with_header("retry-after", "2")
+            .with_body("rate limited")
+            .create_async()
+            .await;
+
+        let response = send_launcher_server(
+            http_client().get(format!("{}/v1/launcher/files/list", server.url())),
+        )
+        .await
+        .expect("ответ с 429 получен");
+        assert_eq!(response.status().as_u16(), 429);
+
+        let paused = crate::utils::launcher_rate_limit::paused_seconds_for_tests();
+        crate::utils::launcher_rate_limit::clear_pause_for_tests();
+
+        assert!(
+            matches!(paused, Some(seconds) if (1..=2).contains(&seconds)),
+            "429 с Retry-After обязан приостановить следующие запросы: {paused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn launcher_server_non_429_does_not_pause() {
+        let _guard = crate::test_support::lock_launcher_rate_limit_tests().await;
+        crate::utils::launcher_rate_limit::clear_pause_for_tests();
+
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/files/list")
+            .with_status(500)
+            .with_header("retry-after", "30")
+            .with_body("boom")
+            .create_async()
+            .await;
+
+        let response = send_launcher_server(
+            http_client().get(format!("{}/v1/launcher/files/list", server.url())),
+        )
+        .await
+        .expect("ответ получен");
+        assert_eq!(response.status().as_u16(), 500);
+
+        let paused = crate::utils::launcher_rate_limit::paused_seconds_for_tests();
+
+        assert_eq!(
+            paused, None,
+            "не-429 ответ не должен вводить паузу: {paused:?}"
+        );
+    }
 
     #[derive(Debug, Deserialize, PartialEq)]
     struct Payload {

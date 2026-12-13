@@ -13,6 +13,7 @@ pub mod install_manifest;
 pub mod integrity;
 pub mod ipc_headers;
 pub mod java;
+pub mod launcher_rate_limit;
 pub mod logger_utils;
 pub mod semaphore;
 pub mod step_events;

@@ -238,6 +238,21 @@ pub async fn lock_bandwidth_tests() -> tokio::sync::MutexGuard<'static, ()> {
     BANDWIDTH_TEST_LOCK.lock().await
 }
 
+pub static LAUNCHER_RATE_LIMIT_TEST_LOCK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
+
+pub async fn lock_launcher_rate_limit_tests() -> tokio::sync::MutexGuard<'static, ()> {
+    LAUNCHER_RATE_LIMIT_TEST_LOCK.lock().await
+}
+
+pub static LAUNCHER_RATE_LIMIT_SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn lock_launcher_rate_limit_tests_blocking() -> std::sync::MutexGuard<'static, ()> {
+    LAUNCHER_RATE_LIMIT_SYNC_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 pub struct MockEnv {
     pub dir: LauncherDirGuard,
     pub server: mockito::ServerGuard,

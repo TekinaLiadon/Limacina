@@ -156,6 +156,14 @@ async fn probe_launcher_server(server_url: &str, timeout: Duration) -> bool {
         }
     };
     let status = response.status();
+    crate::utils::launcher_rate_limit::register_server_throttle(
+        status.as_u16(),
+        response.headers(),
+    );
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        log_info!("Сервер лаунчера ограничил частоту запросов, проба считается доступной");
+        return true;
+    }
     if !status.is_success() {
         log_info!("Сервер лаунчера недоступен: HTTP {}", status.as_u16());
         return false;

@@ -37,12 +37,13 @@ async fn api_get_json<T: serde::de::DeserializeOwned>(url: &str, token: &str) ->
 async fn api_delete(url: &str, token: &str) -> Result<()> {
     let client = crate::utils::http::http_client();
     let response = require_success(
-        with_launcher_id(client.delete(url).bearer_auth(token))
-            .send()
-            .await
-            .map_err(|e| {
-                LauncherError::LauncherServer(format!("Не удалось подключиться к серверу: {e:#}"))
-            })?,
+        crate::utils::http::send_launcher_server(with_launcher_id(
+            client.delete(url).bearer_auth(token),
+        ))
+        .await
+        .map_err(|e| {
+            LauncherError::LauncherServer(format!("Не удалось подключиться к серверу: {e:#}"))
+        })?,
     )
     .await?;
 
@@ -70,10 +71,11 @@ async fn upload_multipart(
 
     let client = crate::utils::http::http_client();
     let response = require_success(
-        with_launcher_id(client.post(url).bearer_auth(token).multipart(form))
-            .send()
-            .await
-            .map_err(|e| LauncherError::LauncherServer(format!("{send_context}: {e:#}")))?,
+        crate::utils::http::send_launcher_server(with_launcher_id(
+            client.post(url).bearer_auth(token).multipart(form),
+        ))
+        .await
+        .map_err(|e| LauncherError::LauncherServer(format!("{send_context}: {e:#}")))?,
     )
     .await?;
 
@@ -177,13 +179,12 @@ pub async fn set_active_skin(state: &Mutex<GlobalState>, id: i64) -> Result<()> 
 
         let client = crate::utils::http::http_client();
         let response = require_success(
-            with_launcher_id(
+            crate::utils::http::send_launcher_server(with_launcher_id(
                 client
                     .patch(&url)
                     .bearer_auth(&token)
                     .json(&serde_json::json!({ "id": id })),
-            )
-            .send()
+            ))
             .await
             .map_err(|e| {
                 LauncherError::LauncherServer(format!("Не удалось подключиться к серверу: {e:#}"))

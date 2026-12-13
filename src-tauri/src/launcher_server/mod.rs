@@ -13,10 +13,11 @@ use crate::utils::http::{http_client, read_error_body_text, with_launcher_id};
 
 pub(crate) async fn fetch_project_config(base_url: &str) -> Result<ProjectConfig> {
     let response = LauncherError::classify(
-        with_launcher_id(http_client().get(format!("{base_url}/v1/launcher/config")))
-            .send()
-            .await
-            .with_context(|| format!("Не удалось подключиться к {}", base_url)),
+        crate::utils::http::send_launcher_server(with_launcher_id(
+            http_client().get(format!("{base_url}/v1/launcher/config")),
+        ))
+        .await
+        .with_context(|| format!("Не удалось подключиться к {}", base_url)),
         LauncherError::LauncherServer,
     )?;
 
