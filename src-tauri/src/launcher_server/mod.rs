@@ -254,6 +254,7 @@ mod fetch_project_config_tests {
 
     #[tokio::test]
     async fn parses_server_config_with_launcher_id_header() {
+        crate::utils::install_id::override_install_id_for_tests("test-install-id");
         let mut server = Server::new_async().await;
         server
             .mock("GET", "/v1/launcher/config")
@@ -270,6 +271,58 @@ mod fetch_project_config_tests {
         assert_eq!(config.project_name, "TestProj");
         assert_eq!(config.mc_version, "1.20.1");
         assert_eq!(config.min_memory, "-Xms512M");
+        assert_eq!(config.sync_folders, vec!["mods".to_string()]);
+        assert!(config.additive_folders.is_empty());
+    }
+
+    #[tokio::test]
+    async fn parses_server_sync_folders_and_keeps_explicit_empty_list() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/config")
+            .with_status(200)
+            .with_body(
+                r#"{"projectName":"TestProj","mcVersion":"1.20.1","modLoader":"fabric",
+                    "loaderVersion":null,"javaPath":null,"jvmArgs":[],
+                    "minMemory":"-Xms512M","maxMemory":"-Xmx4G",
+                    "syncFolders":["mods","configs"],
+                    "additiveFolders":["configs","resourcepacks"]}"#,
+            )
+            .create_async()
+            .await;
+        let config = fetch_project_config(&server.url())
+            .await
+            .expect("syncFolders из конфига сервера");
+        assert_eq!(
+            config.sync_folders,
+            vec!["mods".to_string(), "configs".to_string()]
+        );
+        assert_eq!(
+            config.additive_folders,
+            vec!["configs".to_string(), "resourcepacks".to_string()]
+        );
+        assert_eq!(
+            config.normalized_additive_folders(),
+            vec!["resourcepacks".to_string()],
+            "папка из syncFolders исключается из additiveFolders"
+        );
+
+        let mut empty_server = Server::new_async().await;
+        empty_server
+            .mock("GET", "/v1/launcher/config")
+            .with_status(200)
+            .with_body(
+                r#"{"projectName":"TestProj","mcVersion":"1.20.1","modLoader":"fabric",
+                    "loaderVersion":null,"javaPath":null,"jvmArgs":[],
+                    "minMemory":"-Xms512M","maxMemory":"-Xmx4G","syncFolders":[]}"#,
+            )
+            .create_async()
+            .await;
+        let empty = fetch_project_config(&empty_server.url())
+            .await
+            .expect("пустой syncFolders");
+        assert!(empty.sync_folders.is_empty());
+        assert!(empty.additive_folders.is_empty());
     }
 
     #[tokio::test]

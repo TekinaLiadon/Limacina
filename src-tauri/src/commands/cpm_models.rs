@@ -53,6 +53,12 @@ pub fn extract_cpm_project_path(mut args: impl Iterator<Item = String>) -> Optio
 }
 
 pub fn store_cpm_project_path(path: Option<String>) {
+    if let Some(path) = path.as_deref() {
+        if let Err(e) = crate::utils::path_access::approve_selected_file(std::path::Path::new(path))
+        {
+            log_err!("Не удалось одобрить путь проекта CPM {path}: {e:#}");
+        }
+    }
     let mut pending = pending_cpm_project()
         .lock()
         .unwrap_or_else(|e| e.into_inner());
@@ -69,7 +75,7 @@ pub async fn take_cpm_project_path() -> CommandResult<Option<String>> {
 
 #[tauri::command]
 pub async fn read_cpm_project_file(path: String) -> CommandResult<tauri::ipc::Response> {
-    let bytes = CPM_PROJECT_READ.read(&path).await?;
+    let bytes = CPM_PROJECT_READ.read_selected(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -95,6 +101,7 @@ async fn read_manifest(project_name: &str) -> Result<CpmModelManifest> {
     Ok(manifest)
 }
 
+#[cfg(test)]
 pub(crate) async fn formats_by_server_id(
     project_name: &str,
 ) -> Result<std::collections::HashMap<i64, ModelFormat>> {
@@ -106,6 +113,21 @@ pub(crate) async fn formats_by_server_id(
         }
     }
     Ok(formats)
+}
+
+pub(crate) async fn model_state_by_server_id(
+    project_name: &str,
+) -> Result<std::collections::HashMap<i64, (ModelFormat, bool)>> {
+    let manifest = read_manifest(project_name).await?;
+    let selected = read_selected_model(project_name).await?;
+    let mut states = std::collections::HashMap::new();
+    for entry in manifest.models {
+        if let Some(id) = entry.id {
+            let active = selected.as_deref() == Some(entry.file.as_str());
+            states.insert(id, (entry.format.unwrap_or_default(), active));
+        }
+    }
+    Ok(states)
 }
 
 async fn save_manifest(project_name: &str, manifest: &CpmModelManifest) -> Result<()> {
@@ -1603,5 +1625,22 @@ mod tests {
 
         let error = decode_percent_header("a%+5", "Model-Name").unwrap_err();
         assert!(error.to_string().contains("Model-Name"), "ошибка: {error}");
+    }
+
+    #[tokio::test]
+    async fn read_cpm_project_file_rejects_unapproved_path() {
+        let dir = crate::test_support::TempDir::new("read_cpm_unapproved");
+        let path = dir.0.join("model.cpmproject");
+        std::fs::write(&path, b"data").expect("файл-заглушка");
+
+        let error = read_cpm_project_file(path.to_string_lossy().into_owned())
+            .await
+            .err()
+            .expect("путь вне разрешённых каталогов должен отклоняться");
+
+        assert_eq!(
+            error.code, "invalid_input",
+            "ожидается InvalidInput: {error:?}"
+        );
     }
 }

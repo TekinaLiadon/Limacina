@@ -1,27 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCoreStore } from '../coreStore'
-import type { LauncherConfig, ProjectConfig } from '../types'
-import { makeProjectConfig as projectConfigFixture } from '@/test-support/fixtures'
+import type { LauncherConfig, ProjectConfig } from '@/06-shared'
+import { makeLauncherConfig, makeProjectConfig as projectConfigFixture } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
-const makeConfig = (projectNames: string[], currentProject: string | null): LauncherConfig => ({
+const CORE_CONFIG: Partial<LauncherConfig> = {
   launcherPath: '/launcher',
-  installId: null,
-  discordActivity: false,
   keepOldConfigs: false,
-  downloadSpeedLimit: null,
   autoUpdate: true,
   systemNotifications: false,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
   minimizeToTray: false,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames,
-  currentProject,
-  projects: {},
-})
+}
 
 const makeProjectConfig = (overrides: Partial<ProjectConfig> = {}): ProjectConfig =>
   projectConfigFixture({
@@ -65,7 +55,7 @@ describe('useCoreStore', () => {
 
   it('setLauncherConfig stores the config and marks it present', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     expect(store.hasLauncherConfig).toBe(true)
     expect(store.launcherConfig?.theme).toBe('default-dark')
     expectInvariant(store)
@@ -73,41 +63,41 @@ describe('useCoreStore', () => {
 
   it('setLauncherConfig prefers the saved project and mirrors the list', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Beta'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Beta' }))
     expect(store.projects).toEqual(['Alpha', 'Beta'])
     expect(store.currentProject).toBe('Beta')
   })
 
   it('setLauncherConfig falls back to the first project when the saved one is missing', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Removed'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Removed' }))
     expect(store.currentProject).toBe('Alpha')
   })
 
   it('setLauncherConfig falls back to the first project when nothing is saved', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], null))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: null }))
     expect(store.currentProject).toBe('Alpha')
   })
 
   it('setLauncherConfig keeps the current project empty without projects', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig([], null))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: [], currentProject: null }))
     expect(store.projects).toEqual([])
     expect(store.currentProject).toBe('')
   })
 
   it('setLauncherConfig clears the stale current project when the list becomes empty', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
-    store.setLauncherConfig(makeConfig([], null))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: [], currentProject: null }))
     expect(store.projects).toEqual([])
     expect(store.currentProject).toBe('')
   })
 
   it('setLauncherConfig(null) drops the config and resets the projection', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     store.setLauncherConfig(null)
     expect(store.hasLauncherConfig).toBe(false)
     expect(store.launcherConfig).toBeNull()
@@ -118,7 +108,7 @@ describe('useCoreStore', () => {
 
   it('copies the project list instead of sharing the config array', () => {
     const store = useCoreStore()
-    const config = makeConfig(['Alpha'], null)
+    const config = makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: null })
     store.setLauncherConfig(config)
     config.projectNames.push('Injected')
     expect(store.projects).toEqual(['Alpha'])
@@ -126,9 +116,9 @@ describe('useCoreStore', () => {
 
   it('applySavedLauncherConfig keeps the live project scope and takes the saved fields', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Beta'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Beta' }))
 
-    store.applySavedLauncherConfig({ ...makeConfig(['Alpha'], 'Alpha'), theme: 'lime-dark' })
+    store.applySavedLauncherConfig({ ...makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }), theme: 'lime-dark' })
 
     expect(store.launcherConfig?.theme).toBe('lime-dark')
     expect(store.launcherConfig?.projectNames).toEqual(['Alpha', 'Beta'])
@@ -140,10 +130,10 @@ describe('useCoreStore', () => {
 
   it('applySavedLauncherConfig keeps a freshly added project that the response predates', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     store.addProject('Beta', makeProjectConfig({ projectName: 'Beta' }))
 
-    store.applySavedLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.applySavedLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
 
     expect(store.projects).toEqual(['Alpha', 'Beta'])
     expect(store.currentProject).toBe('Beta')
@@ -153,7 +143,7 @@ describe('useCoreStore', () => {
   it('applySavedLauncherConfig establishes the scope when no config exists yet', () => {
     const store = useCoreStore()
 
-    store.applySavedLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.applySavedLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
 
     expect(store.launcherConfig?.projectNames).toEqual(['Alpha'])
     expect(store.projects).toEqual(['Alpha'])
@@ -163,10 +153,10 @@ describe('useCoreStore', () => {
 
   it('applySavedLauncherConfig does not resurrect projects after the list became empty', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
-    store.setLauncherConfig(makeConfig([], null))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: [], currentProject: null }))
 
-    store.applySavedLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.applySavedLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
 
     expect(store.launcherConfig?.projectNames).toEqual([])
     expect(store.launcherConfig?.currentProject).toBeNull()
@@ -177,7 +167,7 @@ describe('useCoreStore', () => {
 
   it('patchLauncherConfig replaces only the given fields and keeps the project scope', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Beta'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Beta' }))
 
     store.patchLauncherConfig({ theme: 'lime-dark', debugMode: true })
 
@@ -202,7 +192,7 @@ describe('useCoreStore', () => {
 
   it('patchLauncherConfig keeps a value written by another save between patches', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
 
     store.patchLauncherConfig({ theme: 'lime-dark' })
     store.patchLauncherConfig({ debugMode: true })
@@ -214,7 +204,7 @@ describe('useCoreStore', () => {
 
   it('applyProjectSwitch updates the current project, its config and the launcher config', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Alpha' }))
     const beta = makeProjectConfig({ projectName: 'Beta' })
     store.applyProjectSwitch('Beta', beta)
     expect(store.currentProject).toBe('Beta')
@@ -223,18 +213,20 @@ describe('useCoreStore', () => {
     expectInvariant(store)
   })
 
-  it('applyProjectSwitch works without a launcher config', () => {
+  it('applyProjectSwitch without a launcher config keeps the scope empty and caches the config under its name', () => {
     const store = useCoreStore()
     const beta = makeProjectConfig({ projectName: 'Beta' })
     store.applyProjectSwitch('Beta', beta)
     expect(store.launcherConfig).toBeNull()
-    expect(store.currentProject).toBe('Beta')
-    expect(store.projectConfig).toStrictEqual(beta)
+    expect(store.projects).toEqual([])
+    expect(store.currentProject).toBe('')
+    expect(store.projectConfig).toBeNull()
+    expect(store.hasProjectConfig('Beta')).toBe(true)
   })
 
   it('addProject appends the project, mirrors it into the launcher config and switches to it', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     const beta = makeProjectConfig({ projectName: 'Beta' })
     store.addProject('Beta', beta)
     expect(store.projects).toEqual(['Alpha', 'Beta'])
@@ -247,29 +239,34 @@ describe('useCoreStore', () => {
 
   it('addProject does not duplicate an existing project', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     store.addProject('Alpha', makeProjectConfig({ projectName: 'Alpha' }))
     expect(store.projects).toEqual(['Alpha'])
     expect(store.launcherConfig?.projectNames).toEqual(['Alpha'])
     expectInvariant(store)
   })
 
-  it('addProject works without a launcher config', () => {
+  it('addProject without a launcher config caches the config and keeps the scope empty', () => {
     const store = useCoreStore()
     const alpha = makeProjectConfig({ projectName: 'Alpha' })
     store.addProject('Alpha', alpha)
     expect(store.launcherConfig).toBeNull()
-    expect(store.projects).toEqual(['Alpha'])
-    expect(store.currentProject).toBe('Alpha')
-    expect(store.projectConfig).toStrictEqual(alpha)
+    expect(store.projects).toEqual([])
+    expect(store.currentProject).toBe('')
+    expect(store.projectConfig).toBeNull()
+    expect(store.hasProjectConfig('Alpha')).toBe(true)
   })
 
-  it('setProjectConfig replaces the project config', () => {
+  it('setProjectConfig replaces the current project config and dropProjectConfig clears it', () => {
     const store = useCoreStore()
+    setProjectScope(store, 'Alpha')
     store.setProjectConfig(makeProjectConfig({ online: true }))
     expect(store.isOnlineProject).toBe(true)
-    store.setProjectConfig(null)
+    store.setProjectConfig(makeProjectConfig({ online: false }))
+    expect(store.isOfflineProject).toBe(true)
+    store.dropProjectConfig('Alpha')
     expect(store.projectConfig).toBeNull()
+    expect(store.isOfflineProject).toBe(false)
     expect(store.isOnlineProject).toBe(false)
   })
 
@@ -284,6 +281,7 @@ describe('useCoreStore', () => {
 
   it('isOfflineProject and isOnlineProject reflect only the project config', () => {
     const store = useCoreStore()
+    setProjectScope(store, 'Alpha')
     expect(store.isOfflineProject).toBe(false)
     expect(store.isOnlineProject).toBe(false)
 
@@ -295,7 +293,7 @@ describe('useCoreStore', () => {
     expect(store.isOnlineProject).toBe(false)
     expect(store.isOfflineProject).toBe(true)
 
-    store.setProjectConfig(null)
+    store.dropProjectConfig('Alpha')
     expect(store.isOnlineProject).toBe(false)
     expect(store.isOfflineProject).toBe(false)
   })
@@ -318,10 +316,10 @@ describe('useCoreStore', () => {
     const store = useCoreStore()
     expect(store.hasProjects).toBe(false)
 
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     expect(store.hasProjects).toBe(true)
 
-    store.setLauncherConfig(makeConfig([], null))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: [], currentProject: null }))
     expect(store.hasProjects).toBe(false)
 
     store.addProject('Beta', makeProjectConfig({ projectName: 'Beta' }))
@@ -338,13 +336,13 @@ describe('useCoreStore', () => {
     store.offlineBuild = true
     expect(store.needsOfflineSetup).toBe(true)
 
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     expect(store.needsOfflineSetup).toBe(false)
   })
 
   it('keeps the projection in sync across mixed store updates', () => {
     const store = useCoreStore()
-    store.setLauncherConfig(makeConfig(['Alpha', 'Beta'], 'Beta'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha', 'Beta'], currentProject: 'Beta' }))
     expectInvariant(store)
 
     store.applyProjectSwitch('Alpha', makeProjectConfig({ projectName: 'Alpha' }))
@@ -353,10 +351,77 @@ describe('useCoreStore', () => {
     store.addProject('Gamma', makeProjectConfig({ projectName: 'Gamma' }))
     expectInvariant(store)
 
-    store.setLauncherConfig(makeConfig(['Alpha'], 'Alpha'))
+    store.setLauncherConfig(makeLauncherConfig({ ...CORE_CONFIG, projectNames: ['Alpha'], currentProject: 'Alpha' }))
     expectInvariant(store)
 
     store.setLauncherConfig(null)
     expectInvariant(store)
+  })
+
+  it('keys the project config by project name and exposes only the current project config', () => {
+    const store = useCoreStore()
+    setProjectScope(store, 'Alpha', ['Alpha', 'Beta'])
+    const alpha = makeProjectConfig({ projectName: 'Alpha', online: true })
+    const beta = makeProjectConfig({ projectName: 'Beta', online: false })
+
+    store.setProjectConfig(alpha)
+    expect(store.projectConfig).toStrictEqual(alpha)
+    expect(store.isOnlineProject).toBe(true)
+
+    setProjectScope(store, 'Beta', ['Alpha', 'Beta'])
+    expect(store.projectConfig).toBeNull()
+    expect(store.isOnlineProject).toBe(false)
+
+    store.setProjectConfig(beta)
+    expect(store.projectConfig).toStrictEqual(beta)
+    expect(store.isOfflineProject).toBe(true)
+
+    setProjectScope(store, 'Alpha', ['Alpha', 'Beta'])
+    expect(store.projectConfig).toStrictEqual(alpha)
+    expect(store.isOnlineProject).toBe(true)
+  })
+
+  it('stores a late project config under its own project without touching the current one', () => {
+    const store = useCoreStore()
+    setProjectScope(store, 'Beta', ['Alpha', 'Beta'])
+    const beta = makeProjectConfig({ projectName: 'Beta', online: false })
+    store.setProjectConfig(beta)
+
+    const alpha = makeProjectConfig({ projectName: 'Alpha', online: true })
+    store.setProjectConfig(alpha)
+
+    expect(store.projectConfig).toStrictEqual(beta)
+    expect(store.hasProjectConfig('Alpha')).toBe(true)
+
+    setProjectScope(store, 'Alpha', ['Alpha', 'Beta'])
+    expect(store.projectConfig).toStrictEqual(alpha)
+    expect(store.hasProjectConfig('Beta')).toBe(true)
+  })
+
+  it('dropProjectConfig removes only the requested project', () => {
+    const store = useCoreStore()
+    setProjectScope(store, 'Alpha', ['Alpha', 'Beta'])
+    const alpha = makeProjectConfig({ projectName: 'Alpha' })
+    const beta = makeProjectConfig({ projectName: 'Beta' })
+    store.setProjectConfig(alpha)
+    store.setProjectConfig(beta)
+
+    store.dropProjectConfig('Alpha')
+
+    expect(store.hasProjectConfig('Alpha')).toBe(false)
+    expect(store.projectConfig).toBeNull()
+    expect(store.hasProjectConfig('Beta')).toBe(true)
+
+    setProjectScope(store, 'Beta', ['Alpha', 'Beta'])
+    expect(store.projectConfig).toStrictEqual(beta)
+  })
+
+  it('reports a missing project config as null without a current project', () => {
+    const store = useCoreStore()
+    store.setProjectConfig(makeProjectConfig({ projectName: 'Alpha' }))
+
+    expect(store.currentProject).toBe('')
+    expect(store.projectConfig).toBeNull()
+    expect(store.hasProjectConfig('Alpha')).toBe(true)
   })
 })

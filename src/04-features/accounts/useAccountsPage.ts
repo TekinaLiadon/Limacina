@@ -1,16 +1,45 @@
-import { computed } from 'vue'
-import { useCoreStore, useNotificationStore, useAccountsStore, useLaunchStore, useServerStore, AUTH_LOGIN_TAB } from '@/05-entities'
+import { computed, ref } from 'vue'
+import {
+  useCoreStore,
+  useNotificationStore,
+  useAccountsStore,
+  useLaunchStore,
+  useServerStore,
+  AUTH_LOGIN_TAB,
+} from '@/05-entities'
 import { useAccounts } from '@/04-features/accounts/useAccounts'
 import { resyncGameSession } from '@/04-features/game-session/useGameSession'
 import { useGameLaunch } from '@/04-features/game-launch/useGameLaunch'
 import { useLaunchStepsStream } from '@/04-features/game-launch/useLaunchStepsStream'
 import { isIntegrityCheckRunning } from '@/04-features/integrity-check/useIntegrityCheck'
 import { useProjectSwitch } from '@/04-features/project-switch/useProjectSwitch'
-import { deleteAccount, getErrorMessage, getGameState } from '@/06-shared/api'
-import { captureProjectScope, reportError, storeBinding, useAsyncAction } from '@/06-shared'
-import { finalizeSession } from './finalizeSession'
+import { useReadiness, type ReadinessNodes } from '@/04-features/readiness/useReadiness'
+import { cancelLaunch, deleteAccount, getErrorMessage, getGameState } from '@/06-shared/api'
+import {
+  buildReadiness,
+  captureProjectScope,
+  copyToClipboard,
+  reportError,
+  storeBinding,
+  stripAnsi,
+  useAsyncAction,
+  type Readiness,
+  type ReadinessInput,
+  type ReadinessNode,
+} from '@/06-shared'
 
-export function useAccountsPage() {
+import { finalizeSession } from './finalizeSession'
+import { useBannerCharacter, type BannerCharacterSource } from './useBannerCharacter'
+
+type ReadinessUiState = ReadinessInput['server']
+
+export interface AccountsPageOptions {
+  withCharacter?: boolean
+  withReadiness?: boolean
+  autoInit?: boolean | undefined
+}
+
+export function useAccountsPage(options: AccountsPageOptions = {}) {
   const coreStore = useCoreStore()
   const notificationStore = useNotificationStore()
   const store = useAccountsStore()
@@ -24,7 +53,7 @@ export function useAccountsPage() {
     selectedUsername,
     handleSelect,
     loadAccounts,
-  } = useAccounts()
+  } = useAccounts({ autoInit: options.autoInit })
 
   const {
     launchSteps,
@@ -38,6 +67,44 @@ export function useAccountsPage() {
   const isServerOffline = computed((): boolean =>
     coreStore.isServerBuild && coreStore.isOnlineProject && serverStore.isServerReachable === false
   )
+
+  const readinessApi = options.withReadiness === false ? null : useReadiness()
+  const readinessNodes = readinessApi?.nodes ?? ref<ReadinessNodes | null>(null)
+  const isReadinessChecking = readinessApi?.isChecking ?? ref<boolean>(false)
+  const readinessErrorMessage = readinessApi?.errorMessage ?? ref<string>('')
+
+  const readinessNodeState = (node: ReadinessNode | undefined): ReadinessUiState => {
+    if (isReadinessChecking.value) return 'checking'
+    if (node !== undefined) return node.state
+    return readinessErrorMessage.value !== '' ? 'error' : 'checking'
+  }
+
+  const readinessServerState = computed((): ReadinessUiState => {
+    if (!coreStore.isServerBuild || coreStore.isOfflineProject) return 'not_needed'
+    if (isServerOffline.value) return 'not_ready'
+    if (serverStore.isServerReachable === true) return 'ready'
+    return 'checking'
+  })
+
+  const readinessModsState = computed((): ReadinessUiState => {
+    const isModlessSingleProfile = coreStore.isOfflineProject && coreStore.projectConfig?.modLoader === 'vanilla'
+    if (isModlessSingleProfile) return 'not_needed'
+    return readinessNodeState(readinessNodes.value?.mods)
+  })
+
+  const readiness = computed((): Readiness => buildReadiness({
+    server: readinessServerState.value,
+    java: readinessNodeState(readinessNodes.value?.java),
+    files: readinessNodeState(readinessNodes.value?.files),
+    mods: readinessModsState.value,
+    reasons: {
+      server: isServerOffline.value ? 'Сервер недоступен' : '',
+      java: readinessNodes.value?.java.reason ?? readinessErrorMessage.value,
+      files: readinessNodes.value?.files.reason ?? readinessErrorMessage.value,
+      mods: readinessNodes.value?.mods.reason ?? readinessErrorMessage.value,
+    },
+    players: serverStore.serverStatus?.online ?? null,
+  }))
 
   const handleLaunch = async (): Promise<void> => {
     if (launch.isLaunching) return
@@ -116,8 +183,6 @@ export function useAccountsPage() {
     resetLaunchSteps()
     launch.cancelLaunch()
     store.closeAuthForm()
-    store.selectedUsername = ''
-    await finalizeSession()
   }
 
   const goToAccounts = async (): Promise<void> => {
@@ -128,9 +193,19 @@ export function useAccountsPage() {
     }
     if (launch.isLaunching && !launch.launchInterrupted) {
       launch.setCancelPending(true)
+      try {
+        await cancelLaunch()
+      } catch (e: unknown) {
+        reportError('Не удалось отменить запуск', e)
+      }
       return
     }
     if (launch.isLaunching || launch.launchInterrupted) {
+      try {
+        await cancelLaunch()
+      } catch (e: unknown) {
+        reportError('Не удалось отменить запуск', e)
+      }
       await finalizeCancel()
       return
     }
@@ -139,11 +214,26 @@ export function useAccountsPage() {
 
   const activeSubTab = storeBinding(store, 'activeSubTab')
   const loginError = computed((): string => launch.loginError)
-  const sceneUsername = computed((): string => {
-    if (store.session?.username) return store.session.username
-    if (store.selectedUsername) return store.selectedUsername
-    return logins.value[0] ?? ''
-  })
+
+  const copyError = async (): Promise<void> => {
+    const message = stripAnsi(errorMessage.value || launch.loginError)
+    if (message === '') return
+    try {
+      await copyToClipboard(message)
+      notificationStore.show('Ошибка скопирована')
+    } catch (e: unknown) {
+      reportError('Не удалось скопировать ошибку', e)
+      notificationStore.show('Не удалось скопировать ошибку')
+    }
+  }
+
+  const sceneUsername = computed((): string => store.currentUsername)
+
+  const character = options.withCharacter
+    ? useBannerCharacter(sceneUsername, computed((): boolean => coreStore.isOfflineProject))
+    : null
+  const characterSource = character?.source ?? ref<BannerCharacterSource | null>(null)
+  const isCharacterLoading = character?.isLoading ?? ref<boolean>(false)
 
   const deleteAccountAction = useAsyncAction((e: unknown): void => {
     reportError('Не удалось удалить аккаунт', e)
@@ -151,7 +241,7 @@ export function useAccountsPage() {
   })
 
   const handleDeleteAccount = async (username: string): Promise<void> => {
-    const confirmed = await notificationStore.confirm(`Вы хотите удалить аккаунт ${username}?`)
+    const confirmed = await notificationStore.confirm(`Вы хотите удалить аккаунт ${username}?`, { tone: 'danger' })
     if (!confirmed) return
 
     const scope = captureProjectScope((): string => coreStore.currentProject)
@@ -182,7 +272,11 @@ export function useAccountsPage() {
     activeProgress,
     launchInterrupted,
     loginError,
+    copyError,
     sceneUsername,
+    characterSource,
+    isCharacterLoading,
+    readiness,
     isCancelPending,
     isServerOffline,
     sessionViewDismissed,

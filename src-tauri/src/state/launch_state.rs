@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::Result;
 
@@ -6,6 +6,7 @@ use crate::utils::errors::LauncherError;
 
 static LAUNCH_STEP_OWNER: AtomicU64 = AtomicU64::new(0);
 static LAUNCH_STEP_COUNTER: AtomicU64 = AtomicU64::new(0);
+static LAUNCH_CANCEL: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug)]
 pub struct LaunchStepGuard {
@@ -14,8 +15,12 @@ pub struct LaunchStepGuard {
 
 impl Drop for LaunchStepGuard {
     fn drop(&mut self) {
-        let _ =
-            LAUNCH_STEP_OWNER.compare_exchange(self.token, 0, Ordering::SeqCst, Ordering::SeqCst);
+        if LAUNCH_STEP_OWNER
+            .compare_exchange(self.token, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            LAUNCH_CANCEL.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -31,6 +36,33 @@ pub fn launch_in_progress() -> bool {
     LAUNCH_STEP_OWNER.load(Ordering::SeqCst) != 0
 }
 
+pub fn clear_launch_cancel() {
+    LAUNCH_CANCEL.store(false, Ordering::SeqCst);
+}
+
+pub fn request_launch_cancel() -> bool {
+    if !launch_in_progress() {
+        return false;
+    }
+    LAUNCH_CANCEL.store(true, Ordering::SeqCst);
+    true
+}
+
+pub fn is_launch_cancelled() -> bool {
+    LAUNCH_CANCEL.load(Ordering::SeqCst)
+}
+
+pub async fn wait_until_cancelled(cancel: Option<&AtomicBool>) {
+    loop {
+        let cancelled =
+            is_launch_cancelled() || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+        if cancelled {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn lock_launch_step_tests() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -42,12 +74,16 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
-    use super::{launch_in_progress, lock_launch_step_tests, try_acquire_launch_step};
+    use super::{
+        is_launch_cancelled, launch_in_progress, lock_launch_step_tests, request_launch_cancel,
+        try_acquire_launch_step,
+    };
     use crate::utils::errors::LauncherError;
 
     #[cfg(test)]
     fn reset_for_tests() {
         super::LAUNCH_STEP_OWNER.store(0, Ordering::SeqCst);
+        super::LAUNCH_CANCEL.store(false, Ordering::SeqCst);
     }
 
     #[test]
@@ -133,5 +169,43 @@ mod tests {
 
         drop(fresh);
         assert!(!launch_in_progress());
+    }
+
+    #[test]
+    fn cancel_flag_is_set_only_while_a_step_owns_the_launch() {
+        let _guard = lock_launch_step_tests();
+        reset_for_tests();
+
+        assert!(!request_launch_cancel());
+        assert!(!is_launch_cancelled());
+
+        let step = try_acquire_launch_step().expect("захват шага запуска");
+        assert!(request_launch_cancel());
+        assert!(is_launch_cancelled());
+
+        drop(step);
+        assert!(
+            !is_launch_cancelled(),
+            "после завершения шага флаг отмены должен сбрасываться"
+        );
+    }
+
+    #[test]
+    fn stale_guard_drop_keeps_cancel_flag_of_current_owner() {
+        let _guard = lock_launch_step_tests();
+        reset_for_tests();
+
+        let stale = try_acquire_launch_step().expect("первый захват");
+        reset_for_tests();
+        let fresh = try_acquire_launch_step().expect("второй захват");
+        assert!(request_launch_cancel());
+        drop(stale);
+
+        assert!(
+            is_launch_cancelled(),
+            "устаревший гард не должен сбрасывать отмену активного шага"
+        );
+        drop(fresh);
+        assert!(!is_launch_cancelled());
     }
 }

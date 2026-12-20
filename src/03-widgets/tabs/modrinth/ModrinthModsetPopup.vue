@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button, Checkbox, PopupShell, formatCount } from '@/06-shared'
-import type {
-  ModrinthExportMod,
-  ModrinthExportReport,
-  ModrinthImportPreview,
-  ModrinthImportReport,
-  ModrinthInstalledMod,
-  ModrinthModsetEntry,
-  ModrinthModsetStatus,
-  ModrinthRemovalFailure,
-} from '@/05-entities'
+import {
+  Button,
+  Checkbox,
+  PopupShell,
+  formatCount,
+  type ModrinthExportMod,
+  type ModrinthExportReport,
+  type ModrinthImportPreview,
+  type ModrinthImportReport,
+  type ModrinthInstalledMod,
+  type ModrinthModsetEntry,
+  type ModrinthModsetStatus,
+  type ModrinthRemovalFailure,
+} from '@/06-shared'
+
 import { MOD_FORMS, type ModrinthModsetView } from '@/04-features'
 
 const props = defineProps<{
@@ -44,6 +48,17 @@ const title = computed((): string => {
   if (props.view === 'export') return 'Сохранить набор'
   if (props.view === 'import-preview') return 'Импорт набора'
   return 'Отчёт импорта'
+})
+
+const subtitle = computed((): string => {
+  if (props.view === 'export') return 'В файл попадут установленные моды и их версии'
+  if (props.view === 'import-preview') return 'Проверьте состав перед установкой'
+  return ''
+})
+
+const panelClass = computed((): string => {
+  const suffix = props.view === 'export' ? 'export' : 'import'
+  return `modrinth-modset-popup modrinth-modset-popup--${suffix}`
 })
 
 const showCleanupOption = computed((): boolean => props.view === 'import-preview')
@@ -105,13 +120,18 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
 </script>
 
 <template>
-  <PopupShell :visible="props.visible" aria-label="Набор модов" panel-class="modrinth-modset-popup" @close="emit('close')">
-    <h3 class="modrinth-modset-popup__title">{{ title }}</h3>
+  <PopupShell :visible="props.visible" aria-label="Набор модов" :panel-class="panelClass" @close="emit('close')">
+    <div class="modrinth-modset-popup__head">
+      <h3 class="modrinth-modset-popup__title">{{ title }}</h3>
+      <p v-if="subtitle" class="modrinth-modset-popup__subtitle">{{ subtitle }}</p>
+    </div>
 
     <div v-if="props.view === 'export'" class="modrinth-modset-popup__list">
       <div v-for="(mod, index) in exportMods" :key="entryKey(mod, index)" class="modrinth-modset-popup__row">
-        <span class="modrinth-modset-popup__name">{{ entryName(mod) }}</span>
-        <span class="modrinth-modset-popup__version">{{ entryVersion(mod) }}</span>
+        <div class="modrinth-modset-popup__row-head">
+          <span class="modrinth-modset-popup__name">{{ entryName(mod) }}</span>
+          <span class="modrinth-modset-popup__version">{{ entryVersion(mod) }}</span>
+        </div>
       </div>
 
       <div v-if="unresolved.length > 0" class="modrinth-modset-popup__unresolved">
@@ -197,27 +217,63 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
 @use '@/01-app/assets/mixins';
 
 .modrinth-modset-popup {
-  @include mixins.popup-card-column;
+  @include mixins.popup-card-column(none, min(560px, calc(100vw - var(--space-32))), auto);
 
-  &__title {
-    margin: 0;
-    font-size: var(--text-heading-sm);
-    line-height: var(--leading-heading);
-    overflow-wrap: anywhere;
+  max-height: min(512px, calc(100vh - var(--space-32)));
+
+  &--export {
+    height: min(360px, calc(100vh - var(--space-32)));
   }
 
-  &__list {
+  &--import {
+    height: min(512px, calc(100vh - var(--space-32)));
+  }
+
+  &__head {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    flex-shrink: 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-heading-sm);
+    line-height: var(--leading-heading);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  &__subtitle {
+    @include mixins.caption-hint(left);
+
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+  }
+
+  &__list {
+    @include mixins.subtle-card-column(var(--space-4) var(--space-16));
+
+    display: flex;
+    flex-direction: column;
+    gap: 0;
     flex: 1 1 0;
     height: 0;
     overflow-y: auto;
-    padding-right: var(--space-4);
+    padding-right: 0;
   }
 
   &__row {
-    @include mixins.subtle-card-column;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-8) 0;
+  }
+
+  &__row + &__row {
+    border-top: 1px solid var(--border-subtle);
   }
 
   &__row-head {
@@ -261,6 +317,9 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
 
   &__unresolved {
     @include mixins.subtle-card-column;
+
+    margin-top: var(--space-8);
+    flex-shrink: 0;
   }
 
   &__unresolved-title {
@@ -268,26 +327,29 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
     font-size: var(--text-subheading);
   }
 
-  &__unresolved-row {
+  &__unresolved-row,
+  &__removed-row,
+  &__cleanup-warning {
     margin: 0;
     font-size: var(--text-caption);
     line-height: var(--leading-body);
-    color: var(--login-text-secondary);
     overflow-wrap: anywhere;
+  }
+
+  &__unresolved-row,
+  &__removed-row {
+    color: var(--login-text-secondary);
   }
 
   &__cleanup {
     @include mixins.subtle-card-column;
 
+    margin-top: var(--space-12);
     flex-shrink: 0;
   }
 
   &__cleanup-warning {
-    margin: 0;
-    font-size: var(--text-caption);
-    line-height: var(--leading-body);
     color: var(--error);
-    overflow-wrap: anywhere;
   }
 
   &__removed {
@@ -299,14 +361,6 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
   &__removed-title {
     margin: 0;
     font-size: var(--text-subheading);
-  }
-
-  &__removed-row {
-    margin: 0;
-    font-size: var(--text-caption);
-    line-height: var(--leading-body);
-    color: var(--login-text-secondary);
-    overflow-wrap: anywhere;
   }
 
   &__error {

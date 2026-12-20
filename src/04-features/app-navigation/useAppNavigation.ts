@@ -12,12 +12,6 @@ export function useAppNavigation(): { isDebugTabVisible: ComputedRef<boolean> } 
 
   startOfflineSetupRedirect()
 
-  watch((): boolean => coreStore.isOfflineProject, (offline) => {
-    if (!offline && route.name === 'Mods') {
-      void router.push({ name: 'Accounts' })
-    }
-  }, { immediate: true })
-
   watch(isDebugTabVisible, (visible: boolean): void => {
     if (!visible && route.name === 'Debug') {
       void router.push({ name: 'Accounts' })

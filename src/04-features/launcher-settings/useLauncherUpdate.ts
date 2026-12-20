@@ -1,7 +1,12 @@
 import { computed, onMounted, ref, type ComputedRef, type Ref } from 'vue'
-import { useCoreStore, useNotificationStore, type UpdateInfo } from '@/05-entities'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { applyUpdateCmd, getErrorMessage, getLauncherVersions } from '@/06-shared/api'
-import { reportError, runScopedAction, useAsyncRaceGuard } from '@/06-shared'
+import {
+  reportError,
+  runScopedAction,
+  useAsyncRaceGuard,
+  type UpdateInfo,
+} from '@/06-shared'
 
 const isVersionNewer = (target: string, current: string): boolean => {
   const targetParts = target.split(/[+-]/)
@@ -46,6 +51,7 @@ export function useLauncherUpdate(): {
     return (
       isLoading.value ||
       isApplying.value ||
+      versions.value.length === 0 ||
       !selectedVersion.value ||
       selectedVersion.value === currentVersion.value
     )
@@ -77,7 +83,7 @@ export function useLauncherUpdate(): {
 
   const handleApplyVersion = async (): Promise<void> => {
     const target = selectedVersion.value
-    if (!target || target === currentVersion.value || isApplying.value) return
+    if (!target || target === currentVersion.value || isApplying.value || versions.value.length === 0) return
 
     const action = isVersionNewer(target, currentVersion.value) ? 'Обновить' : 'Откатить'
     const confirmed = await notification.confirm(

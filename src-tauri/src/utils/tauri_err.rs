@@ -197,7 +197,7 @@ mod tests {
     fn command_error_redacts_registered_project_url() {
         remember_server_url("http://10.9.8.7:3000");
         let error = anyhow::Error::new(LauncherError::LauncherServer(
-            "Не удалось отправить запрос на http://10.9.8.7:3000/v1/launcher/files/mods: tcp connect error"
+            "Не удалось отправить запрос на http://10.9.8.7:3000/v1/launcher/files/sync: tcp connect error"
                 .to_string(),
         ));
         let command = CommandError::from(error);
@@ -209,7 +209,7 @@ mod tests {
         assert!(
             command
                 .message
-                .contains("<адрес сервера>/v1/launcher/files/mods"),
+                .contains("<адрес сервера>/v1/launcher/files/sync"),
             "адрес должен заменяться заглушкой: {}",
             command.message
         );

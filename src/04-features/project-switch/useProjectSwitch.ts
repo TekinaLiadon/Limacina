@@ -6,7 +6,6 @@ import {
   useNotificationStore,
   useProjectSettingsStore,
   useSettingsDirtyStore,
-  projectSettingsFormFromConfig,
 } from '@/05-entities'
 import { authLogins, getErrorMessage, loadSettingsProject, saveCurrentProject } from '@/06-shared/api'
 import { reportError, runScopedAction, type DropdownOption } from '@/06-shared'
@@ -67,9 +66,8 @@ export function useProjectSwitch() {
       await finalizeSession()
 
       coreStore.applyProjectSwitch(projectName, projectConfig)
-      projectSettingsStore.adoptLoaded(projectName, projectSettingsFormFromConfig(projectConfig))
       resetAccountsState()
-      accountsStore.logins = logins
+      accountsStore.setLogins(projectName, logins)
     } finally {
       if (ownsGuard) isProjectSwitching.value = false
     }

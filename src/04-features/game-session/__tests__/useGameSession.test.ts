@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useLaunchStore, type GameExitInfo } from '@/05-entities'
+import { useLaunchStore } from '@/05-entities'
+import type { GameExitInfo } from '@/06-shared'
+import { makeGameExitInfo } from '@/test-support/fixtures'
 
 const api = vi.hoisted(() => ({
   getGameState: vi.fn(),
@@ -52,14 +54,6 @@ describe('useGameSession', () => {
     return useGameSession()
   }
 
-  const exitInfo = (username: string): GameExitInfo => ({
-    success: true,
-    code: 0,
-    reason: null,
-    username,
-    killedByLauncher: false,
-  })
-
   it('hydrates the running usernames from the game state command', async () => {
     api.getGameState.mockResolvedValue(['alice', 'bob'])
     const session = await loadSession()
@@ -104,11 +98,11 @@ describe('useGameSession', () => {
     const session = await loadSession()
     await session.startGameSessionSync()
 
-    emitExit?.(exitInfo('alice'))
+    emitExit?.(makeGameExitInfo({ username: 'alice', success: true, code: 0 }))
 
     expect(useLaunchStore().gameUsernames).toEqual(['bob'])
 
-    emitExit?.(exitInfo('bob'))
+    emitExit?.(makeGameExitInfo({ username: 'bob', success: true, code: 0 }))
 
     expect(useLaunchStore().gameUsernames).toEqual([])
   })
@@ -118,7 +112,7 @@ describe('useGameSession', () => {
     const session = await loadSession()
     await session.startGameSessionSync()
 
-    emitExit?.(exitInfo('carol'))
+    emitExit?.(makeGameExitInfo({ username: 'carol', success: true, code: 0 }))
 
     expect(useLaunchStore().gameUsernames).toEqual(['alice'])
   })
@@ -155,7 +149,7 @@ describe('useGameSession', () => {
     const pending = session.startGameSessionSync()
     await vi.waitFor(() => expect(api.getGameState).toHaveBeenCalledTimes(1))
 
-    emitExit?.(exitInfo('alice'))
+    emitExit?.(makeGameExitInfo({ username: 'alice', success: true, code: 0 }))
     resolveState(['bob'])
     await pending
 
@@ -346,7 +340,7 @@ describe('useGameSession', () => {
     const pending = session.resyncGameSession()
     await vi.waitFor(() => expect(api.getGameState).toHaveBeenCalledTimes(2))
 
-    emitExit?.(exitInfo('alice'))
+    emitExit?.(makeGameExitInfo({ username: 'alice', success: true, code: 0 }))
     resolveState(['alice', 'bob'])
     await pending
 

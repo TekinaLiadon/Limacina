@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import shigureAnim from '@/01-app/assets/shigure-ui-smol.webp'
+import { shigureAnimUrl } from '@/06-shared'
 
 defineProps<{
   visible: boolean
@@ -14,7 +14,7 @@ defineProps<{
         class="theme-switch-overlay__girl"
         :class="`theme-switch-overlay__girl--${direction}`"
       >
-        <img :src="shigureAnim" alt="" class="theme-switch-overlay__girl-anim">
+        <img :src="shigureAnimUrl" alt="" class="theme-switch-overlay__girl-anim">
       </div>
     </div>
   </Transition>

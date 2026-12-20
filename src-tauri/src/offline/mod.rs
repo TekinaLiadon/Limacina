@@ -165,7 +165,13 @@ async fn ensure_authlib_jar_from(game_dir: &Path, latest_url: &str) -> Result<Pa
     let _ = fs::remove_file(&staging_path).await;
     download_file(&latest.download_url, &staging_path)
         .await
-        .context("Не удалось скачать authlib-injector.jar")?;
+        .map_err(|e| {
+            if LauncherError::is_cancelled_error(&e) {
+                e
+            } else {
+                e.context("Не удалось скачать authlib-injector.jar")
+            }
+        })?;
 
     let expected_sha = latest.checksums.sha256.clone();
     let actual_sha = file_sha256(&staging_path)

@@ -1,58 +1,66 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { SegmentedControl } from '@/06-shared'
+import SettingsRow from './SettingsRow.vue'
+import SettingsSection from './SettingsSection.vue'
 import { SUBTABS_ARIA_LABEL } from './model-tab/copy'
 import { MODEL_SUB_TABS, type ModelSubTab } from './model-tab/subTabs'
 import ModelTabCpm from './model-tab/ModelTabCpm.vue'
 import ModelTabBbmodel from './model-tab/ModelTabBbmodel.vue'
 import ModelTabFigura from './model-tab/ModelTabFigura.vue'
 
+const props = withDefaults(defineProps<{
+  active?: boolean
+}>(), { active: true })
+
 const activeSubTab = ref<ModelSubTab>('cpm')
 </script>
 
 <template>
-  <div class="model-tab">
-    <div class="model-tab__modes" role="group" :aria-label="SUBTABS_ARIA_LABEL">
-      <button
-        v-for="subTab in MODEL_SUB_TABS"
-        :key="subTab.value"
-        type="button"
-        class="model-tab__mode-btn"
-        :class="{ 'model-tab__mode-btn--active': activeSubTab === subTab.value }"
-        :aria-pressed="activeSubTab === subTab.value"
-        :title="subTab.title"
-        @click="activeSubTab = subTab.value"
-      >
-        {{ subTab.label }}
-      </button>
-    </div>
+  <SettingsSection title="Модель">
+    <div class="model-tab">
+      <SettingsRow :label="SUBTABS_ARIA_LABEL">
+        <template #default="{ labelId }">
+          <div class="model-tab__format-control">
+            <SegmentedControl
+              class="model-tab__formats"
+              :aria-labelledby="labelId"
+              :options="MODEL_SUB_TABS"
+              :model-value="activeSubTab"
+              @update:model-value="activeSubTab = $event"
+            />
+          </div>
+        </template>
+      </SettingsRow>
 
-    <ModelTabCpm v-if="activeSubTab === 'cpm'" />
-    <ModelTabBbmodel v-if="activeSubTab === 'bbmodel'" />
-    <ModelTabFigura v-if="activeSubTab === 'figura'" />
-  </div>
+      <div class="model-tab__panels">
+        <ModelTabCpm v-show="activeSubTab === 'cpm'" :active="props.active && activeSubTab === 'cpm'" />
+        <ModelTabBbmodel v-show="activeSubTab === 'bbmodel'" :active="props.active && activeSubTab === 'bbmodel'" />
+        <ModelTabFigura v-show="activeSubTab === 'figura'" :active="props.active && activeSubTab === 'figura'" />
+      </div>
+    </div>
+  </SettingsSection>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
+@use '@/01-app/assets/breakpoints';
 
 .model-tab {
   display: flex;
   flex-direction: column;
   gap: var(--element-gap);
 
-  &__modes {
+  &__format-control {
     display: flex;
-    justify-content: center;
-    gap: var(--space-4);
+    justify-content: flex-end;
+    width: 100%;
   }
 
-  &__mode-btn {
-    @include mixins.mode-toggle-button;
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
+  &__panels {
+    display: flex;
+    flex-direction: column;
+    gap: var(--element-gap);
   }
 
   &__panel {
@@ -61,18 +69,43 @@ const activeSubTab = ref<ModelSubTab>('cpm')
     gap: var(--element-gap);
   }
 
+  &__viewer {
+    position: relative;
+    width: calc(var(--space-48) * 5);
+
+    .viewer-3d {
+      height: calc(var(--space-48) * 5 + var(--space-20));
+    }
+
+    .figura-viewer,
+    .figura-viewer__stage {
+      height: 100%;
+    }
+
+    .cpm-viewer__canvas,
+    .figura-viewer__canvas {
+      height: 100%;
+    }
+  }
+
   &__viewer-empty {
     @include mixins.caption-hint;
   }
 
-  &__playback {
+  &__animation-card {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--element-gap);
   }
 
   &__layer-panel {
     width: 100%;
+  }
+
+  @include breakpoints.media-under-sm {
+    &__format-control {
+      justify-content: flex-start;
+    }
   }
 }
 </style>

@@ -1,4 +1,4 @@
-import type { GameOptions } from '@/05-entities'
+import type { GameOptions } from '@/06-shared'
 
 export type OptionsPatch = <K extends keyof GameOptions>(key: K, value: GameOptions[K]) => void
 

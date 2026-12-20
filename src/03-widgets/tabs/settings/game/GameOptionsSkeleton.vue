@@ -21,9 +21,17 @@ withDefaults(defineProps<{
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
+@use '@/01-app/assets/breakpoints';
 
 .game-options-skeleton {
-  @include mixins.settings-fields-grid;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-24);
+  align-items: start;
+  width: 100%;
+
+  @include breakpoints.media-under-sm {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

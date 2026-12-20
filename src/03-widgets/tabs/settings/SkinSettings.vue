@@ -1,9 +1,24 @@
 <script setup lang="ts">
-import { Button, Preloader } from '@/06-shared'
+import { computed, onMounted, ref } from 'vue'
+import {
+  Button,
+  Icon,
+  SegmentedControl,
+  Skeleton,
+  type SegmentedOption,
+  type SkinModelMode,
+  type UserContentItem,
+} from '@/06-shared'
 import { useOfflineSkinSettings } from '@/04-features'
+
+import SettingsSection from './SettingsSection.vue'
 import SkinViewer from './SkinViewer.vue'
-import UserContentViewer from './UserContentViewer.vue'
+import UserContentList from './UserContentList.vue'
 import Viewer3D from './Viewer3D.vue'
+
+const props = withDefaults(defineProps<{
+  active?: boolean
+}>(), { active: true })
 
 const {
   skinUrl,
@@ -26,105 +41,222 @@ const {
   handleDelete,
   handleCopyUrl,
   resetSkin,
-} = useOfflineSkinSettings()
+} = useOfflineSkinSettings({ active: (): boolean => props.active })
 
-const modelModes: { value: typeof modelMode.value; label: string }[] = [
+const modelModes: SegmentedOption<SkinModelMode>[] = [
   { value: 'classic', label: 'Классик' },
   { value: 'slim', label: 'Слим' },
 ]
+
+const hasMounted = ref<boolean>(false)
+const isLoading = computed((): boolean => !hasMounted.value || isSkinLoading.value)
+
+onMounted((): void => {
+  hasMounted.value = true
+})
+
+const handleActivateItem = (item: UserContentItem): Promise<void> =>
+  item.id === null || item.id === undefined ? Promise.resolve() : handleActivate(item.id)
 </script>
 
 <template>
-  <UserContentViewer
-    :is-drag-over="isDragOver"
-    :is-offline="isOffline"
-    offline-notice="Локальный профиль: скин сохраняется на этом компьютере и применяется при запуске игры"
-    :error-message="errorMessage"
-    :has-content="hasSkin"
-    :select-label="hasSkin ? 'Заменить скин' : 'Загрузить скин'"
-    server-action-label="Сохранить"
-    :offline-action-label="null"
-    :is-server-action-busy="isUploading"
-    :is-offline-action-busy="false"
-    reset-label="Сбросить скин"
-    format-hint="Формат: .png, не более 512 КБ"
-    list-title="Загруженные скины"
-    :items="uploadedSkins"
-    :is-list-loading="isListLoading"
-    :list-error="listError"
-    @select="selectSkin"
-    @server-action="handleUpload"
-    @reset="resetSkin"
-    @copy="handleCopyUrl"
-    @delete="handleDelete"
-    @retry="loadList"
-  >
-    <div v-if="isSkinLoading" class="skin-settings__loading">
-      <Preloader local text="Загрузка скина..." />
-    </div>
+  <SettingsSection title="Скин">
+    <div class="skin-settings" :class="{ 'skin-settings--drag-over': isDragOver }">
+      <div v-if="isDragOver" class="skin-settings__drop-overlay">Отпустите файл</div>
 
-    <template v-else>
-      <div v-if="hasSkin" class="skin-settings__model-mode" role="group" aria-label="Модель скина">
-        <button
-          v-for="mode in modelModes"
-          :key="mode.value"
-          type="button"
-          class="skin-settings__mode-btn"
-          :class="{ 'skin-settings__mode-btn--active': modelMode === mode.value }"
-          :aria-pressed="modelMode === mode.value"
-          @click="modelMode = mode.value"
-        >
-          {{ mode.label }}
-        </button>
+      <div class="skin-settings__body">
+        <div class="skin-settings__viewer">
+          <div
+            v-if="isLoading"
+            class="skin-settings__viewer-loading"
+            role="status"
+          >
+            <span>Загрузка скина...</span>
+          </div>
+          <div v-else-if="props.active" role="group" aria-label="Просмотр скина">
+            <Viewer3D :empty="!hasSkin" fullscreen-label="Просмотр скина">
+              <SkinViewer
+                v-if="hasSkin"
+                :skin-url="skinUrl"
+                :slim="modelMode === 'slim'"
+                @load-error="setTextureError"
+              />
+              <span v-else class="skin-settings__viewer-empty">Скин не выбран</span>
+            </Viewer3D>
+          </div>
+        </div>
+
+        <div class="skin-settings__side">
+          <div v-if="isLoading" class="skin-settings__rows" aria-hidden="true">
+            <Skeleton v-for="index in 3" :key="index" variant="line" height="var(--control-height-lg)" />
+          </div>
+          <template v-else>
+            <p v-if="isOffline" class="skin-settings__notice">
+              Локальный профиль: скин сохраняется на этом компьютере и применяется при запуске игры
+            </p>
+            <span v-if="!isOffline" class="skin-settings__list-title">Загруженные скины</span>
+
+            <div class="skin-settings__actions">
+              <Button class="btn-primary skin-settings__action" @click="selectSkin">
+                <Icon type="upload" class="btn__icon" />
+                Загрузить скин
+              </Button>
+              <Button
+                v-if="!isOffline"
+                class="btn-secondary skin-settings__action"
+                :is-loading="isUploading"
+                :is-disabled="isUploading"
+                @click="handleUpload"
+              >
+                <Icon type="download" class="btn__icon" />
+                Сохранить
+              </Button>
+              <Button
+                class="btn-quiet skin-settings__action"
+                :is-loading="isMutating"
+                :is-disabled="isMutating"
+                @click="resetSkin"
+              >
+                <Icon type="refresh" class="btn__icon" />
+                Сбросить скин
+              </Button>
+            </div>
+
+            <p v-if="errorMessage" class="skin-settings__error" role="alert">{{ errorMessage }}</p>
+
+            <UserContentList
+              v-if="!isOffline"
+              title=""
+              :show-title="false"
+              :items="uploadedSkins"
+              :is-loading="isListLoading"
+              :error="listError"
+              empty-title="Загруженных скинов пока нет"
+              empty-hint="Загрузите первый скин кнопкой выше, он появится в этом списке"
+              active-label="Активен"
+              delete-label="Удалить скин"
+              :is-mutating="isMutating"
+              @activate="handleActivateItem"
+              @copy="handleCopyUrl"
+              @delete="handleDelete"
+              @retry="loadList"
+            />
+
+            <div v-if="listError === ''" class="skin-settings__model">
+              <SegmentedControl
+                class="skin-settings__model-mode"
+                aria-label="Модель рук"
+                :options="modelModes"
+                :model-value="modelMode"
+                @update:model-value="modelMode = $event"
+              />
+              <span class="skin-settings__model-label">Модель рук</span>
+            </div>
+          </template>
+        </div>
       </div>
-      <Viewer3D>
-        <SkinViewer :skin-url="skinUrl" :slim="modelMode === 'slim'" @load-error="setTextureError" />
-      </Viewer3D>
-    </template>
-
-    <template #item-actions="{ item }">
-      <Button
-        v-if="item.id != null && item.active !== true"
-        class="btn-primary"
-        :is-loading="isMutating"
-        :is-disabled="isMutating"
-        @click="handleActivate(item.id!)"
-      >
-        Активировать
-      </Button>
-      <span v-else-if="item.active === true" class="skin-settings__active-badge">Активен</span>
-    </template>
-  </UserContentViewer>
+    </div>
+  </SettingsSection>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
+@use '@/01-app/assets/breakpoints';
 
 .skin-settings {
-  &__loading {
-    position: relative;
+  position: relative;
+
+  &__drop-overlay {
+    @include mixins.drop-overlay;
+  }
+
+  &__body {
+    display: grid;
+    grid-template-columns: var(--settings-column-width) minmax(0, 1fr);
+    gap: var(--space-20);
+    align-items: start;
+  }
+
+  &__viewer {
+    width: 100%;
+  }
+
+  &__viewer-loading {
+    @include mixins.subtle-card;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
     height: var(--viewer-height);
-    overflow: hidden;
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-    box-shadow: var(--elevation-inset);
+    color: var(--login-text-muted);
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+  }
+
+  &__viewer-empty {
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+    color: var(--login-text-muted);
+  }
+
+  &__side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+
+  &__list-title {
+    font-family: var(--font-display);
+    font-size: var(--text-heading-xs);
+    line-height: var(--leading-heading-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--login-text-primary);
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  &__rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+
+  &__notice {
+    @include mixins.notice(accent);
+
+    margin: 0;
+  }
+
+  &__error {
+    @include mixins.error-box;
+
+    margin: 0;
+  }
+
+  &__model {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
   }
 
   &__model-mode {
-    display: flex;
-    justify-content: center;
-    gap: var(--space-4);
+    align-self: flex-start;
   }
 
-  &__mode-btn {
-    @include mixins.mode-toggle-button;
+  &__model-label {
+    @include mixins.caption-hint(left);
   }
 
-  &__active-badge {
-    @include mixins.badge(var(--accent-text));
-
-    background: var(--accent-active-bg);
-    font-weight: var(--weight-medium);
+  @include breakpoints.media-under-md {
+    &__body {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 </style>

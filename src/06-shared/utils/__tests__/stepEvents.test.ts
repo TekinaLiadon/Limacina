@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import {
+  array,
+  assert,
+  boolean,
+  constantFrom,
+  integer,
+  property,
+  record,
+  string,
+  uniqueArray,
+} from 'fast-check'
 import { applyStepEvent, computeStepProgress, createStepItem, type StepProgressItem } from '../stepEvents'
+import { STEP_IDS, stepPlanItems, type StepId } from '../stepIds'
 import type { StepEvent } from '../../types'
 
 const pendingStep = (key: string): StepProgressItem => ({
@@ -25,6 +37,57 @@ const stepById = (steps: StepProgressItem[], key: string): StepProgressItem => {
 }
 
 const emit = (steps: StepProgressItem[], event: StepEvent): void => applyStepEvent(steps, event)
+
+type EventSpecKind = 'started' | 'progress' | 'detail' | 'finished' | 'failed'
+
+interface EventSpec {
+  kind: EventSpecKind
+  keyOffset: number
+  current: number
+  total: number
+  text: string
+  skipped: boolean
+}
+
+const STEP_KEY = uniqueArray(constantFrom<StepId>(...Object.values(STEP_IDS)), {
+  maxLength: 8,
+})
+const EVENT_SPECS = array(
+  record({
+    kind: constantFrom<EventSpecKind>('started', 'progress', 'detail', 'finished', 'failed'),
+    keyOffset: integer({ min: -1, max: 7 }),
+    current: integer({ min: 0, max: 100 }),
+    total: integer({ min: 0, max: 100 }),
+    text: string({ maxLength: 8 }),
+    skipped: boolean(),
+  }),
+  { maxLength: 30 },
+)
+
+const eventKey = (keys: readonly StepId[], offset: number): string => {
+  if (offset >= 0 && offset < keys.length) {
+    const key = keys[offset]
+    if (key !== undefined) return key
+  }
+  return `unknown-${Math.abs(offset)}`
+}
+
+const buildEvent = (spec: EventSpec, keys: readonly StepId[]): StepEvent => {
+  const id = eventKey(keys, spec.keyOffset)
+  if (spec.kind === 'started') return { type: 'started', id, label: spec.text }
+  if (spec.kind === 'progress') {
+    return { type: 'progress', id, current: spec.current, total: spec.total }
+  }
+  if (spec.kind === 'detail') return { type: 'detail', id, text: spec.text }
+  if (spec.kind === 'finished') return { type: 'finished', id, skipped: spec.skipped }
+  return { type: 'failed', id, message: spec.text }
+}
+
+const pendingPlan = (keys: readonly StepId[]): StepProgressItem[] =>
+  stepPlanItems(keys).map((item) => ({
+    ...createStepItem(item.key, item.label, 0),
+    status: 'pending' as const,
+  }))
 
 describe('createStepItem', () => {
   it('creates an active step with zeroed progress', () => {
@@ -136,6 +199,52 @@ describe('applyStepEvent', () => {
     emit(steps, { type: 'detail', id: 'a', text: 'leftover' })
     emit(steps, { type: 'failed', id: 'a', message: 'boom' })
     expect(stepById(steps, 'a')).toMatchObject({ status: 'error', error: 'boom', detail: '' })
+  })
+})
+
+describe('stepEvents: свойства плана шагов', () => {
+  it('произвольные события не теряют, не дублируют и не переставляют шаги плана', () => {
+    assert(
+      property(STEP_KEY, EVENT_SPECS, (keys, specs) => {
+        const steps = pendingPlan(keys)
+        const initialKeys = steps.map((step) => step.key)
+        for (const spec of specs) {
+          applyStepEvent(steps, buildEvent(spec, keys))
+          const trackedKeys = steps.filter((step) => !step.untracked).map((step) => step.key)
+          expect(trackedKeys).toEqual(initialKeys)
+          expect(steps.slice(0, initialKeys.length).map((step) => step.key)).toEqual(initialKeys)
+          expect(new Set(steps.map((step) => step.key)).size).toBe(steps.length)
+          const progress = computeStepProgress(steps)
+          expect(progress).toBeGreaterThanOrEqual(0)
+          expect(progress).toBeLessThanOrEqual(100)
+        }
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('последовательный проход по плану завершает все шаги без потерь и дублей', () => {
+    assert(
+      property(STEP_KEY, (keys) => {
+        const steps = pendingPlan(keys)
+        keys.forEach((key, index) => {
+          applyStepEvent(steps, { type: 'started', id: key, label: `Шаг ${index + 1}` })
+          applyStepEvent(steps, {
+            type: 'progress',
+            id: key,
+            current: index + 1,
+            total: keys.length,
+          })
+          applyStepEvent(steps, { type: 'detail', id: key, text: 'файл' })
+          applyStepEvent(steps, { type: 'finished', id: key, skipped: false })
+        })
+        expect(steps.map((step) => step.key)).toEqual(keys)
+        expect(steps).toHaveLength(keys.length)
+        expect(steps.every((step) => step.status === 'done')).toBe(true)
+        expect(computeStepProgress(steps)).toBe(keys.length === 0 ? 0 : 100)
+      }),
+      { numRuns: 100 },
+    )
   })
 })
 

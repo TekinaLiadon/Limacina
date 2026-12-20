@@ -10,14 +10,12 @@ const props = withDefaults(defineProps<{
 
 <template>
   <div class="preloader" :class="{ 'preloader--local': props.local }" role="status" aria-live="polite">
-    <img src="./svg/preloader.svg" alt="" />
+    <span class="preloader__spinner" aria-hidden="true" />
     <div class="preloader__text">{{ props.text }}</div>
   </div>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
 .preloader {
   position: fixed;
   inset: 0;
@@ -29,23 +27,37 @@ const props = withDefaults(defineProps<{
   flex-direction: column;
   justify-content: center;
   align-items: center;
-
-  img {
-    max-width: var(--preloader-max-width);
-    width: 100%;
-    height: auto;
-  }
+  gap: var(--space-20);
 
   &--local {
     position: absolute;
     background: var(--login-bg-form);
   }
 
-  &__text {
-    @include mixins.eyebrow($line-height: null);
+  &__spinner {
+    width: var(--preloader-size);
+    height: var(--preloader-size);
+    border: var(--preloader-thickness) solid var(--border-strong);
+    border-top-color: var(--login-accent);
+    border-radius: var(--radius-circle);
+    animation: preloader-spin var(--duration-spin) linear infinite;
+  }
 
-    margin-top: var(--space-20);
-    font-family: var(--font-eyebrow);
+  &__text {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-muted);
+  }
+}
+
+:root[data-animations='off'] .preloader__spinner {
+  animation: none;
+}
+
+@keyframes preloader-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 </style>

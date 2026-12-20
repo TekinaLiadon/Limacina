@@ -2,9 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { useNotificationStore, type ModrinthInstalledMod, type ModrinthSearchHit } from '@/05-entities'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
+import type {
+  ModrinthInstalledMod,
+  ModrinthSearchHit,
+} from '@/06-shared'
 import { ModrinthProjectPopup } from '@/03-widgets'
 import type { ModrinthModsetView } from '@/04-features'
+import { stubMatchMedia } from '@/test-support/dom'
+import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig } from '@/test-support/projectScope'
 import Mods from '../Mods.vue'
 
 const query = ref('')
@@ -117,7 +124,7 @@ vi.mock('@/04-features', async (importOriginal) => {
   }
 })
 
-const makeHit = (id: string): ModrinthSearchHit => ({
+const makeHit = (id: string, overrides: Partial<ModrinthSearchHit> = {}): ModrinthSearchHit => ({
   project_id: id,
   project_type: 'mod',
   slug: id,
@@ -134,6 +141,7 @@ const makeHit = (id: string): ModrinthSearchHit => ({
   license: null,
   client_side: null,
   server_side: null,
+  ...overrides,
 })
 
 const makeInstalled = (id: string): ModrinthInstalledMod => ({
@@ -146,42 +154,91 @@ const makeInstalled = (id: string): ModrinthInstalledMod => ({
   sha1: '0'.repeat(40),
 })
 
-const mountMods = () =>
-  mount(Mods, {
+const createPiniaFor = (options: { online?: boolean; mcVersion?: string } = {}) => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const core = useCoreStore()
+  seedProjectConfig(core, makeProjectConfig({
+    online: options.online ?? false,
+    mcVersion: options.mcVersion ?? '1.21.4',
+  }))
+  return pinia
+}
+
+const mountMods = (options: { online?: boolean; mcVersion?: string } = {}) => {
+  const pinia = createPiniaFor(options)
+  return mount(Mods, {
     global: {
-      plugins: [createPinia()],
+      plugins: [pinia],
       stubs: { ModrinthProjectPopup: true, ModrinthModsetPopup: true },
     },
   })
+}
 
-const mountModsWithPopup = () =>
-  mount(Mods, {
+const mountModsWithPopup = () => {
+  const pinia = createPiniaFor()
+  return mount(Mods, {
     global: {
-      plugins: [createPinia()],
+      plugins: [pinia],
       stubs: { ModrinthProjectPopup: true, teleport: true },
     },
   })
+}
 
 const viewTab = (wrapper: ReturnType<typeof mountMods>, label: string) =>
   wrapper.findAll('[role="tab"]').find((tab) => tab.text().startsWith(label))
 
+const buttonByText = (wrapper: ReturnType<typeof mountMods>, label: string) =>
+  wrapper.findAll('button').find((button) => button.text().trim() === label)
+
+const normalizedText = (wrapper: ReturnType<typeof mountMods>): string =>
+  wrapper.text().replace(/\s+/g, ' ').trim()
+
+const deepestWithText = (root: Element, text: string): Element | undefined => {
+  const matches = Array.from(root.querySelectorAll('*'))
+    .filter((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === text)
+  return matches[matches.length - 1]
+}
+
+const precedes = (left: Element, right: Element): boolean =>
+  Boolean(left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING)
+
 describe('Mods', () => {
   beforeEach((): void => {
     setActivePinia(createPinia())
-    hits.value = [makeHit('sodium')]
-    total.value = 1
-    installed.value = [makeInstalled('sodium')]
+    query.value = ''
     sort.value = 'relevance'
     categories.value = []
-    activeHit.value = null
+    hits.value = [makeHit('sodium')]
+    total.value = 1
+    totalPages.value = 1
+    currentPage.value = 1
+    versionNumbers.value = { sodium: '1.0.0' }
+    searchVersionsFailed.value = false
+    isSearching.value = false
     searchError.value = ''
+    installed.value = [makeInstalled('sodium')]
+    isLoadingInstalled.value = false
+    updates.value = {}
+    isCheckingUpdates.value = false
+    installingId.value = null
+    isOpeningFolder.value = false
     actionError.value = ''
     installedError.value = ''
+    activeHit.value = null
+    isPopupVisible.value = false
+    popupDetails.value = null
+    isPopupLoading.value = false
+    popupError.value = ''
     search.mockClear()
     loadPage.mockClear()
     loadInstalled.mockClear()
+    checkForUpdates.mockClear()
+    install.mockClear()
     uninstall.mockClear()
+    openFolder.mockClear()
     openDetails.mockClear()
+    closeDetails.mockClear()
     openExport.mockClear()
     openImport.mockClear()
     confirmModset.mockClear()
@@ -189,21 +246,232 @@ describe('Mods', () => {
     isExporting.value = false
     modsetPopupVisible.value = false
     modsetView.value = null
+    modsetExportReport.value = null
+    modsetImportPreview.value = null
+    modsetImportReport.value = null
     modsetIsBusy.value = false
     modsetError.value = ''
-    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
+    modsetRemoveMissing.value = true
+    modsetExtraMods.value = []
+    stubMatchMedia()
   })
 
-  it('opens on the catalog and loads both lists', () => {
-    const wrapper = mountMods()
+  it('TC-1: opens on the catalog with title, profile hint, view switcher and both lists loaded', () => {
+    const wrapper = mountMods({ online: false, mcVersion: '1.21.4' })
+
+    const title = wrapper.findAll('h2').find((heading) => heading.text() === 'Моды')
+    expect(title).toBeDefined()
+    expect(normalizedText(wrapper)).toContain(
+      'Моды Modrinth для одиночного профиля (Minecraft 1.21.4). Требуемые зависимости устанавливаются автоматически.',
+    )
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]?.text()).toContain('Каталог')
+    expect(tabs[0]?.attributes('aria-selected')).toBe('true')
+    expect(tabs[1]?.text()).toContain('Установленные')
+    expect(tabs[1]?.text().trim().endsWith('1')).toBe(true)
+    expect(tabs[1]?.attributes('aria-selected')).toBe('false')
 
     expect(loadInstalled).toHaveBeenCalledTimes(1)
-    expect(search).toHaveBeenCalledWith(0)
-    expect(wrapper.get('.mods-page__hint').text()).toBe(
-      'Моды Modrinth для одиночного профиля. Требуемые зависимости устанавливаются автоматически.',
-    )
+    const catalogRequested = search.mock.calls.some((call) => call[0] === 0)
+      || loadPage.mock.calls.some((call) => call[0] === 1)
+    expect(catalogRequested).toBe(true)
     expect(wrapper.find('.modrinth-search').exists()).toBe(true)
     expect(wrapper.find('.modrinth-installed').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('TC-2: builds the catalog panel per frame in order', () => {
+    total.value = 128
+    const wrapper = mountMods({ online: false, mcVersion: '1.21.4' })
+    const root = wrapper.element
+
+    const field = root.querySelector('input[placeholder="Поиск модов Modrinth"]')
+    const findButton = deepestWithText(root, 'Найти')
+    const sortControl = deepestWithText(root, 'Сортировка: По популярности')
+    const categoryControl = deepestWithText(root, 'Категории')
+    const found = deepestWithText(root, 'Найдено: 128')
+
+    expect(field).not.toBeNull()
+    expect(findButton).toBeDefined()
+    expect(sortControl).toBeDefined()
+    expect(categoryControl).toBeDefined()
+    expect(found).toBeDefined()
+
+    if (field === null || !findButton || !sortControl || !categoryControl || !found) return
+    expect(precedes(field, findButton)).toBe(true)
+    expect(precedes(findButton, sortControl)).toBe(true)
+    expect(precedes(sortControl, categoryControl)).toBe(true)
+    expect(precedes(categoryControl, found)).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('TC-3: updates the query and searches the first page on Enter and on the search button', async () => {
+    const wrapper = mountMods()
+    const input = wrapper.get('input[placeholder="Поиск модов Modrinth"]')
+
+    await input.setValue('sodium')
+    expect(query.value).toBe('sodium')
+
+    loadPage.mockClear()
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(loadPage).toHaveBeenCalledWith(1)
+
+    await buttonByText(wrapper, 'Найти')?.trigger('click')
+    expect(loadPage).toHaveBeenCalledTimes(2)
+    expect(loadPage).toHaveBeenLastCalledWith(1)
+
+    wrapper.unmount()
+  })
+
+  it('TC-5: routes pagination clicks to loadPage', async () => {
+    total.value = 60
+    totalPages.value = 3
+    currentPage.value = 1
+    const wrapper = mountMods()
+
+    const pageTwo = buttonByText(wrapper, '2')
+    expect(pageTwo).toBeDefined()
+    await pageTwo?.trigger('click')
+
+    expect(loadPage).toHaveBeenCalledWith(2)
+
+    wrapper.unmount()
+  })
+
+  it('TC-12: shows only the server notice for a server project without modrinth calls', () => {
+    const wrapper = mountMods({ online: true, mcVersion: '1.21.4' })
+    const text = normalizedText(wrapper)
+
+    expect(wrapper.findAll('h2').some((heading) => heading.text() === 'Моды')).toBe(true)
+    expect(text).toContain('Моды серверного профиля приходят с сервера при запуске.')
+    expect(text).toContain('Моды серверного профиля')
+    expect(text).toContain(
+      'Список модов приходит с сервера при запуске. Каталог Modrinth для серверного профиля пока недоступен',
+    )
+
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('.modrinth-search').exists()).toBe(false)
+    expect(wrapper.find('.modrinth-installed').exists()).toBe(false)
+    expect(buttonByText(wrapper, 'Найти')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Открыть папку модов')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Проверить обновления')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Сохранить набор')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Импортировать набор')).toBeUndefined()
+
+    for (const action of [search, loadPage, loadInstalled, checkForUpdates, install, uninstall, openFolder, openDetails, closeDetails]) {
+      expect(action).not.toHaveBeenCalled()
+    }
+
+    for (const name of ['ModrinthProjectPopup', 'ModrinthModsetPopup']) {
+      const popup = wrapper.findComponent({ name })
+      if (popup.exists()) expect(popup.props('visible')).not.toBe(true)
+    }
+
+    wrapper.unmount()
+  })
+
+  it('TC-14: keeps the search and sort panel while the catalog loads skeletons', () => {
+    isSearching.value = true
+    hits.value = []
+    const wrapper = mountMods()
+
+    expect(wrapper.find('input[placeholder="Поиск модов Modrinth"]').exists()).toBe(true)
+    expect(buttonByText(wrapper, 'Найти')).toBeDefined()
+    expect(deepestWithText(wrapper.element, 'Сортировка: По популярности')).toBeDefined()
+    expect(deepestWithText(wrapper.element, 'Категории')).toBeDefined()
+    expect(wrapper.findAll('.modrinth-row')).toHaveLength(6)
+    expect(deepestWithText(wrapper.element, 'Ничего не найдено')).toBeUndefined()
+
+    wrapper.unmount()
+  })
+
+  it('TC-15: search error banner retries the current page', async () => {
+    searchError.value = 'Не удалось выполнить поиск Modrinth'
+    currentPage.value = 2
+    hits.value = []
+    const wrapper = mountMods()
+
+    const alert = wrapper.findAll('[role="alert"]').find((node) => node.text().includes(searchError.value))
+    expect(alert).toBeDefined()
+    const retry = buttonByText(wrapper, 'Повторить')
+    expect(retry).toBeDefined()
+
+    loadPage.mockClear()
+    await retry?.trigger('click')
+
+    expect(loadPage).toHaveBeenCalledWith(2)
+
+    wrapper.unmount()
+  })
+
+  it('TC-15: action error banner sits above the catalog without a retry button', () => {
+    actionError.value = 'Не удалось установить мод'
+    const wrapper = mountMods()
+
+    const alert = wrapper.findAll('[role="alert"]').find((node) => node.text().includes(actionError.value))
+    expect(alert).toBeDefined()
+    expect(buttonByText(wrapper, 'Повторить')).toBeUndefined()
+    expect(wrapper.findAll('.modrinth-row')).toHaveLength(1)
+    expect(normalizedText(wrapper)).toContain('sodium')
+
+    wrapper.unmount()
+  })
+
+  it('TC-15: prints the same loader error from two sources only once', () => {
+    const message = 'моды Modrinth требуют загрузчик модов: выберите Fabric, Forge или NeoForge для профиля'
+    searchError.value = message
+    installedError.value = message
+
+    const wrapper = mountMods()
+
+    const alerts = wrapper.findAll('[role="alert"]').filter((node) => node.text().includes(message))
+    expect(alerts).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('TC-16: returns to the catalog from the empty installed state', async () => {
+    installed.value = []
+    const wrapper = mountMods()
+    await viewTab(wrapper, 'Установленные')?.trigger('click')
+    await nextTick()
+
+    expect(normalizedText(wrapper)).toContain('Пока ничего не установлено')
+    expect(normalizedText(wrapper)).toContain('Найдите моды в каталоге и установите первые')
+
+    const openCatalog = buttonByText(wrapper, 'Открыть каталог')
+    expect(openCatalog).toBeDefined()
+    await openCatalog?.trigger('click')
+
+    expect(viewTab(wrapper, 'Каталог')?.attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('input[placeholder="Поиск модов Modrinth"]').exists()).toBe(true)
+    expect(wrapper.find('.modrinth-installed').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('TC-19: switches to the server view and back on project change', async () => {
+    const wrapper = mountMods({ online: false })
+    const core = useCoreStore()
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(true)
+
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'server', online: true, mcVersion: '1.21.4' }))
+    await nextTick()
+
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(normalizedText(wrapper)).toContain('Моды серверного профиля приходят с сервера при запуске.')
+
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'single', online: false, mcVersion: '1.21.4' }))
+    await nextTick()
+
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(true)
+    expect(wrapper.find('input[placeholder="Поиск модов Modrinth"]').exists()).toBe(true)
 
     wrapper.unmount()
   })
@@ -222,31 +490,6 @@ describe('Mods', () => {
     wrapper.unmount()
   })
 
-  it('shows the profile loader error from both requests as a single line', () => {
-    const message = 'моды Modrinth требуют загрузчик модов: выберите Fabric, Forge или NeoForge для профиля'
-    searchError.value = message
-    installedError.value = message
-
-    const wrapper = mountMods()
-
-    const errors = wrapper.findAll('.modrinth-catalog__error').map((node) => node.text())
-    expect(errors).toEqual([message])
-
-    wrapper.unmount()
-  })
-
-  it('asks for the first page again through the feature action', async () => {
-    const wrapper = mountMods()
-    loadPage.mockClear()
-
-    await wrapper.get('.modrinth-search input').setValue('sodium')
-    await wrapper.get('.modrinth-search .btn-primary').trigger('click')
-
-    expect(loadPage).toHaveBeenCalledWith(1)
-
-    wrapper.unmount()
-  })
-
   it('retries the installed list load from the error row without leaving the page', async () => {
     installedError.value = 'Не удалось загрузить список установленных модов'
     installed.value = []
@@ -258,7 +501,7 @@ describe('Mods', () => {
     expect(wrapper.find('.load-error-row').exists()).toBe(true)
 
     loadInstalled.mockClear()
-    const retry = wrapper.findAll('button').find((node) => node.text() === 'Повторить')
+    const retry = buttonByText(wrapper, 'Повторить')
     expect(retry).toBeDefined()
     await retry?.trigger('click')
 
@@ -270,7 +513,9 @@ describe('Mods', () => {
   it('opens the details popup for the catalog row', async () => {
     const wrapper = mountMods()
 
-    await wrapper.get('.modrinth-row .btn-secondary').trigger('click')
+    const details = buttonByText(wrapper, 'Подробнее')
+    expect(details).toBeDefined()
+    await details?.trigger('click')
 
     expect(openDetails).toHaveBeenCalledWith(hits.value[0])
 
@@ -297,12 +542,14 @@ describe('Mods', () => {
     const notificationStore = useNotificationStore()
     const confirm = vi.spyOn(notificationStore, 'confirm').mockResolvedValue(false)
 
-    await wrapper.get('.modrinth-row .btn-danger').trigger('click')
-    expect(confirm).toHaveBeenCalledWith('Удалить этот мод из профиля?')
+    const remove = buttonByText(wrapper, 'Удалить')
+    expect(remove).toBeDefined()
+    await remove?.trigger('click')
+    expect(confirm).toHaveBeenCalledWith('Удалить этот мод из профиля?', { tone: 'danger' })
     expect(uninstall).not.toHaveBeenCalled()
 
     confirm.mockResolvedValue(true)
-    await wrapper.get('.modrinth-row .btn-danger').trigger('click')
+    await remove?.trigger('click')
     expect(uninstall).toHaveBeenCalledWith('sodium')
 
     wrapper.unmount()
@@ -312,11 +559,11 @@ describe('Mods', () => {
     const wrapper = mountMods()
     await viewTab(wrapper, 'Установленные')?.trigger('click')
 
-    const saveButton = wrapper.findAll('button').find((button) => button.text() === 'Сохранить набор')
+    const saveButton = buttonByText(wrapper, 'Сохранить набор')
     await saveButton?.trigger('click')
     expect(openExport).toHaveBeenCalledTimes(1)
 
-    const importButton = wrapper.findAll('button').find((button) => button.text() === 'Импортировать набор')
+    const importButton = buttonByText(wrapper, 'Импортировать набор')
     await importButton?.trigger('click')
     expect(openImport).toHaveBeenCalledTimes(1)
 
@@ -333,8 +580,8 @@ describe('Mods', () => {
     isExporting.value = true
     await nextTick()
 
-    const saveButton = wrapper.findAll('button').find((button) => button.text() === 'Сохранить набор')
-    const importButton = wrapper.findAll('button').find((button) => button.text() === 'Импортировать набор')
+    const saveButton = buttonByText(wrapper, 'Сохранить набор')
+    const importButton = buttonByText(wrapper, 'Импортировать набор')
     expect(saveButton?.attributes('disabled')).toBeDefined()
     expect(importButton?.attributes('disabled')).toBeDefined()
 

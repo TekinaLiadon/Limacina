@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import { Checkbox, Dropdown, Input, type DropdownOption } from '@/06-shared'
 import ProfileFormShell from './ProfileFormShell.vue'
 import type { OfflineProfileForm as OfflineForm } from '@/05-entities'
@@ -24,6 +25,10 @@ const emit = defineEmits<{
   submit: []
   back: []
 }>()
+
+const mcVersionLabelId = useId()
+const loaderLabelId = useId()
+const loaderVersionLabelId = useId()
 </script>
 
 <template>
@@ -38,65 +43,102 @@ const emit = defineEmits<{
     @submit="emit('submit')"
     @back="emit('back')"
   >
-    <Input
-      :model-value="form.name"
-      @update:model-value="emit('update:form', { ...form, name: $event })"
-      :options="{ label: 'Название профиля', placeholder: 'Например, Sandbox' }"
-    />
-
-    <div class="offline-profile__field">
-      <span class="offline-profile__label">Версия Minecraft</span>
-      <Dropdown
-        :options="mcVersionOptions"
-        :model-value="form.mcVersion"
-        @update:model-value="emit('update:form', { ...form, mcVersion: $event })"
-        :max-visible="6"
-        :disabled="isLoadingMcVersions || mcVersionOptions.length === 0"
+    <div class="offline-profile">
+      <Input
+        :model-value="form.name"
+        @update:model-value="emit('update:form', { ...form, name: $event })"
+        label="Название профиля"
+        placeholder="Например, Sandbox"
       />
+
+      <div class="offline-profile__field">
+        <span :id="mcVersionLabelId" class="offline-profile__label">Версия Minecraft</span>
+        <Dropdown
+          :aria-labelledby="mcVersionLabelId"
+          :options="mcVersionOptions"
+          :model-value="form.mcVersion"
+          @update:model-value="emit('update:form', { ...form, mcVersion: $event })"
+          :max-visible="6"
+          :disabled="isLoadingMcVersions || mcVersionOptions.length === 0"
+        />
+        <p
+          v-if="mcVersionsError"
+          class="offline-profile__error"
+          role="status"
+          aria-live="polite"
+        >{{ mcVersionsError }}</p>
+      </div>
+
       <Checkbox
+        class="offline-profile__snapshots"
         :model-value="form.includeSnapshots"
         @update:model-value="emit('update:form', { ...form, includeSnapshots: $event })"
         label="Показывать снапшоты"
       />
-      <p v-if="mcVersionsError" class="profile-form__error">{{ mcVersionsError }}</p>
-    </div>
 
-    <div class="offline-profile__field">
-      <span class="offline-profile__label">Загрузчик модов</span>
-      <Dropdown
-        :options="loaderOptions"
-        :model-value="form.modLoader"
-        @update:model-value="emit('update:form', { ...form, modLoader: $event as OfflineForm['modLoader'] })"
-        :max-visible="4"
-      />
-    </div>
+      <div class="offline-profile__field">
+        <span :id="loaderLabelId" class="offline-profile__label">Загрузчик модов</span>
+        <Dropdown
+          :aria-labelledby="loaderLabelId"
+          :options="loaderOptions"
+          :model-value="form.modLoader"
+          @update:model-value="emit('update:form', { ...form, modLoader: $event as OfflineForm['modLoader'] })"
+          :max-visible="4"
+        />
+      </div>
 
-    <div v-if="needsLoaderVersion" class="offline-profile__field">
-      <span class="offline-profile__label">Версия загрузчика</span>
-      <Dropdown
-        :options="loaderVersionOptions"
-        :model-value="form.loaderVersion"
-        @update:model-value="emit('update:form', { ...form, loaderVersion: $event })"
-        :max-visible="6"
-        :disabled="isLoadingLoaderVersions || loaderVersionOptions.length === 0"
-      />
-      <p v-if="loaderVersionsError" class="profile-form__error">{{ loaderVersionsError }}</p>
+      <div v-if="needsLoaderVersion" class="offline-profile__field">
+        <span :id="loaderVersionLabelId" class="offline-profile__label">Версия загрузчика</span>
+        <Dropdown
+          :aria-labelledby="loaderVersionLabelId"
+          :options="loaderVersionOptions"
+          :model-value="form.loaderVersion"
+          @update:model-value="emit('update:form', { ...form, loaderVersion: $event })"
+          :max-visible="6"
+          :disabled="isLoadingLoaderVersions || loaderVersionOptions.length === 0"
+        />
+        <p
+          v-if="loaderVersionsError"
+          class="offline-profile__error"
+          role="status"
+          aria-live="polite"
+        >{{ loaderVersionsError }}</p>
+      </div>
     </div>
   </ProfileFormShell>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
-.offline-profile__field {
+.offline-profile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-}
+  gap: var(--space-12);
 
-.offline-profile__label {
-  @include mixins.eyebrow;
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
 
-  text-align: left;
+  &__label {
+    font-size: var(--text-button);
+    line-height: var(--leading-button);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-secondary);
+    text-align: left;
+  }
+
+  &__error {
+    margin: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--error);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  &__snapshots {
+    align-self: flex-start;
+  }
 }
 </style>

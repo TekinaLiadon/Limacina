@@ -14,11 +14,12 @@ import {
   useAccountsStore,
   useCoreStore,
   useNotificationStore,
-  type SkinModelMode,
 } from '@/05-entities'
+import type { SkinModelMode } from '@/06-shared'
 import { useOfflineSkinSettings } from '../useOfflineSkinSettings'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -59,7 +60,7 @@ describe('useOfflineSkinSettings', () => {
     createImageBitmapMock.mockClear()
     createObjectURLMock.mockClear()
     revokeObjectURLMock.mockClear()
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
   })
 
   afterEach(() => {
@@ -72,7 +73,7 @@ describe('useOfflineSkinSettings', () => {
   }
 
   const goOffline = (): void => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    useCoreStore().setProjectConfig(makeProjectConfig({ online: false }))
   }
 
   it('loads the offline skin with the stored model', async () => {
@@ -279,12 +280,12 @@ describe('useOfflineSkinSettings', () => {
     await nextTick()
     expect(saveOfflineSkin).toHaveBeenCalledTimes(1)
 
-    useCoreStore().currentProject = 'other'
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ projectName: 'other', online: false }))
     releaseFirst()
     await flushPromises()
 
     expect(saveOfflineSkin).toHaveBeenCalledTimes(2)
-    expect(saveOfflineSkin).toHaveBeenLastCalledWith('proj', expect.any(Uint8Array), 'classic')
+    expect(saveOfflineSkin).toHaveBeenLastCalledWith('proj', new Uint8Array([9, 9]), 'classic')
   })
 
   it('deletes the offline skin of the confirmed project when it switches mid-dialog', async () => {
@@ -296,7 +297,7 @@ describe('useOfflineSkinSettings', () => {
     await vi.waitFor(() => expect(skins.skinUrl.value).not.toBe(''))
 
     const confirmed = skins.resetSkin()
-    useCoreStore().currentProject = 'other'
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ projectName: 'other', online: false }))
     useNotificationStore().resolvePopup(true)
     await confirmed
 
@@ -327,15 +328,13 @@ describe('useOfflineSkinSettings', () => {
 
   it('reloads the offline skin when the project switches to an offline project', async () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'proj', online: true }))
     vi.mocked(listSkins).mockResolvedValue([])
-    core.currentProject = 'proj'
     const skins = setupSkins()
     await vi.waitFor(() => expect(skins.isSkinLoading.value).toBe(false))
     expect(skins.hasSkin.value).toBe(false)
 
-    core.projectConfig = makeProjectConfig({ online: false })
-    core.currentProject = 'offline-proj'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'offline-proj', online: false }))
     useAccountsStore().clearSessionState()
     vi.mocked(getOfflineSkin).mockResolvedValue(new Uint8Array([9, 9]))
     vi.mocked(getOfflineSkinModel).mockResolvedValue('classic')
@@ -361,7 +360,7 @@ describe('useOfflineSkinSettings', () => {
 
     await vi.waitFor(() => expect(getOfflineSkin).toHaveBeenCalledTimes(1))
 
-    core.currentProject = 'other'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'other', online: false }))
     await vi.waitFor(() => expect(skins.skinUrl.value).toBe('blob:second'))
 
     releaseFirst(new Uint8Array([1, 2, 3]))
@@ -390,7 +389,7 @@ describe('useOfflineSkinSettings', () => {
 
     await vi.waitFor(() => expect(getOfflineSkin).toHaveBeenCalledTimes(1))
 
-    core.currentProject = 'other'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'other', online: false }))
     await vi.waitFor(() => expect(skins.skinUrl.value).toBe('blob:second'))
 
     rejectFirst(new Error('disk gone'))
@@ -419,7 +418,7 @@ describe('useOfflineSkinSettings', () => {
     await vi.waitFor(() => expect(getOfflineSkinModel).toHaveBeenCalled())
 
     releaseModel('classic')
-    core.currentProject = 'other'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'other', online: false }))
     await flushPromises()
 
     expect(skins.skinUrl.value).toBe('')

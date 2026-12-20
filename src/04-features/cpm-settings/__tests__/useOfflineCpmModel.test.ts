@@ -6,6 +6,7 @@ import { savePlayerModel } from '@/06-shared/api'
 import { useCoreStore, useNotificationStore, type CPMData } from '@/05-entities'
 import { useOfflineCpmModel } from '../useOfflineCpmModel'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const exporter = vi.hoisted(() => ({
   cpmProjectToBytes: vi.fn(),
@@ -71,7 +72,7 @@ describe('useOfflineCpmModel', () => {
   it('saves the model into the game as raw bytes', async () => {
     vi.mocked(savePlayerModel).mockResolvedValue(undefined)
     exporter.cpmProjectToBytes.mockResolvedValue(new Uint8Array([1, 2, 3]))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const { offline } = setupOffline(new Uint8Array(8), makeCpmData('default'))
 
     await offline.handleSaveModelOffline()
@@ -95,7 +96,7 @@ describe('useOfflineCpmModel', () => {
   it('saves a bbmodel model through the config exporter', async () => {
     vi.mocked(savePlayerModel).mockResolvedValue(undefined)
     exporter.cpmConfigToBytes.mockReturnValue(new Uint8Array([5, 6]))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const data = makeCpmData('default')
     const { offline } = setupOffline(new Uint8Array(8), data, new Uint8Array([1, 2, 3]))
 
@@ -115,7 +116,7 @@ describe('useOfflineCpmModel', () => {
   it('passes the slim flag from the opened model', async () => {
     vi.mocked(savePlayerModel).mockResolvedValue(undefined)
     exporter.cpmProjectToBytes.mockResolvedValue(new Uint8Array([1]))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const { offline } = setupOffline(new Uint8Array(4), makeCpmData('slim'))
 
     await offline.handleSaveModelOffline()
@@ -126,7 +127,7 @@ describe('useOfflineCpmModel', () => {
   it('passes the bbmodel format from the composable option', async () => {
     vi.mocked(savePlayerModel).mockResolvedValue(undefined)
     exporter.cpmProjectToBytes.mockResolvedValue(new Uint8Array([1]))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const { offline } = setupOffline(new Uint8Array(4), makeCpmData('default'), null, 'bbmodel')
 
     await offline.handleSaveModelOffline()
@@ -164,11 +165,11 @@ describe('useOfflineCpmModel', () => {
         }),
     )
     const { offline } = setupOffline(new Uint8Array(8), makeCpmData('default'))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
 
     const saving = offline.handleSaveModelOffline()
     await flushPromises()
-    useCoreStore().currentProject = 'other'
+    setProjectScope(useCoreStore(), 'other')
     releaseBytes(new Uint8Array([1, 2, 3]))
     await saving
 
@@ -187,11 +188,11 @@ describe('useOfflineCpmModel', () => {
     )
     exporter.cpmProjectToBytes.mockResolvedValue(new Uint8Array([1]))
     const { offline } = setupOffline(new Uint8Array(4), makeCpmData('default'))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
 
     const saving = offline.handleSaveModelOffline()
     await flushPromises()
-    useCoreStore().currentProject = 'other'
+    setProjectScope(useCoreStore(), 'other')
     releaseSave()
     await saving
 

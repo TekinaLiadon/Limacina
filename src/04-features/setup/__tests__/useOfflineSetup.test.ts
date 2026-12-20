@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { useCoreStore, type LauncherConfig } from '@/05-entities'
+import { useCoreStore } from '@/05-entities'
+import { makeLauncherConfig } from '@/test-support/fixtures'
 import { withSetup } from '@/test-support/withSetup'
 
 const router = vi.hoisted(() => ({
@@ -14,26 +15,6 @@ vi.mock('vue-router', () => ({
   useRouter: (): unknown => router,
   useRoute: (): unknown => router.currentRoute,
 }))
-
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
 
 describe('useOfflineSetup', () => {
   beforeEach(async () => {

@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref, type VNode } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import App from '../App.vue'
-import { useCoreStore } from '@/05-entities'
+import { PushNotification } from '@/06-shared'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 
 const currentRoute = { name: 'Accounts' }
 const startConsoleStream = vi.fn()
@@ -76,9 +77,13 @@ const mountApp = () =>
     },
   })
 
-const findLayout = (wrapper: ReturnType<typeof mountApp>) => wrapper.findComponent(AppLayoutStub)
+type AppWrapper = ReturnType<typeof mountApp>
 
-describe('App', () => {
+const findLayout = (wrapper: AppWrapper) => wrapper.findComponent(AppLayoutStub)
+
+const notification = (wrapper: AppWrapper) => wrapper.findComponent(PushNotification)
+
+describe('App layers', () => {
   it('shows only the preloader while the launcher is starting', () => {
     const wrapper = mountApp()
 
@@ -89,7 +94,7 @@ describe('App', () => {
     wrapper.unmount()
   })
 
-  it('shows the startup error above the layout', async () => {
+  it('shows the startup error above the layout', () => {
     useCoreStore().isLoading = false
     startupError.value = 'Не удалось получить данные лаунчера'
     const wrapper = mountApp()
@@ -100,7 +105,7 @@ describe('App', () => {
     wrapper.unmount()
   })
 
-  it('renders the layout for regular routes and the bare route view for fullscreen routes', () => {
+  it('TC-30: renders the shell on regular routes and only the route view on Setup', () => {
     useCoreStore().isLoading = false
     const layout = mountApp()
 
@@ -116,15 +121,51 @@ describe('App', () => {
     fullscreen.unmount()
   })
 
-  it('passes the debug flag to the layout and shows the launcher version', async () => {
+  it('passes the debug flag to the layout', async () => {
     useCoreStore().isLoading = false
-    useCoreStore().version = '0.6.4'
     isDebugTabVisible.value = true
     const wrapper = mountApp()
 
     await nextTick()
     expect(findLayout(wrapper).props('showDebug')).toBe(true)
-    expect(wrapper.find('.app__version').text()).toBe('v0.6.4')
+
+    wrapper.unmount()
+  })
+
+  it('keeps no fixed version block, the version lives in the titlebar', () => {
+    useCoreStore().isLoading = false
+    useCoreStore().version = '0.9.0'
+    const wrapper = mountApp()
+
+    expect(wrapper.find('.app__version').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+})
+
+describe('notification tone (TC-48)', () => {
+  it('TC-48: passes the tone of the notification store to PushNotification', async () => {
+    useCoreStore().isLoading = false
+    const wrapper = mountApp()
+
+    useNotificationStore().show('Аккаунт удалён', 3000, 'error')
+    await nextTick()
+
+    expect(notification(wrapper).props('tone')).toBe('error')
+    expect(notification(wrapper).props('message')).toBe('Аккаунт удалён')
+
+    wrapper.unmount()
+  })
+
+  it('TC-48: without a tone keeps the neutral notification and the store text', async () => {
+    useCoreStore().isLoading = false
+    const wrapper = mountApp()
+
+    useNotificationStore().show('Проект сохранён')
+    await nextTick()
+
+    expect(notification(wrapper).props('tone')).toBe('neutral')
+    expect(notification(wrapper).props('message')).toBe('Проект сохранён')
 
     wrapper.unmount()
   })

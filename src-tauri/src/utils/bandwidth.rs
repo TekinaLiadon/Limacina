@@ -66,11 +66,7 @@ pub async fn acquire(bytes: u64) {
 
         bucket.tokens -= bytes as f64;
 
-        if bucket.tokens < 0.0 {
-            ((0.0 - bucket.tokens) / bucket.rate_bytes_per_sec as f64).max(0.001)
-        } else {
-            0.0
-        }
+        wait_secs_for(bucket.rate_bytes_per_sec, bucket.tokens)
     };
 
     if wait_secs > 0.0 {
@@ -78,10 +74,19 @@ pub async fn acquire(bytes: u64) {
     }
 }
 
+fn wait_secs_for(rate_bytes_per_sec: u64, tokens: f64) -> f64 {
+    if tokens >= 0.0 {
+        return 0.0;
+    }
+    ((0.0 - tokens) / rate_bytes_per_sec as f64).max(0.001)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::lock_bandwidth_tests;
+    use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
 
     async fn lock_with_limit(kbps: Option<u64>) -> tokio::sync::MutexGuard<'static, ()> {
         let guard = lock_bandwidth_tests().await;
@@ -167,5 +172,71 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
 
         set_limit(None);
+    }
+
+    #[test]
+    fn prop_bandwidth_limit_boundaries_do_not_panic() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let _guard = runtime.block_on(lock_bandwidth_tests());
+        let mut runner = TestRunner::new(ProptestConfig {
+            cases: 128,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        });
+        let strategy = prop_oneof![Just(0u64), Just(1u64), Just(u64::MAX), any::<u64>(),];
+        runner
+            .run(&strategy, |kbps| {
+                set_limit(None);
+                set_limit(Some(kbps));
+                futures::executor::block_on(acquire(0));
+                futures::executor::block_on(acquire(1));
+                set_limit(None);
+                Ok(())
+            })
+            .expect("property bandwidth limit boundaries");
+    }
+
+    #[test]
+    fn prop_wait_secs_boundaries() {
+        let mut runner = TestRunner::new(ProptestConfig {
+            cases: 256,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        });
+        let strategy = (1u64..=u64::MAX, 0u64..=u64::MAX, 0u64..=1024);
+        runner
+            .run(&strategy, |(rate, debt, extra)| {
+                prop_assert_eq!(wait_secs_for(rate, 0.0), 0.0);
+                prop_assert_eq!(wait_secs_for(rate, debt as f64), 0.0);
+                let tokens = -(debt as f64);
+                let wait = wait_secs_for(rate, tokens);
+                if debt == 0 {
+                    prop_assert_eq!(wait, 0.0);
+                } else {
+                    let raw = debt as f64 / rate as f64;
+                    let expected = raw.max(0.001);
+                    prop_assert!(wait >= 0.001, "ожидание меньше 1 мс");
+                    prop_assert!(wait >= raw, "ожидание меньше долга/скорость");
+                    prop_assert!(
+                        wait <= expected * (1.0 + 1e-12) + 1e-15,
+                        "ожидание {} превышает ожидаемое {}",
+                        wait,
+                        expected
+                    );
+                    let wait_more = wait_secs_for(rate, -(debt.saturating_add(extra) as f64));
+                    prop_assert!(
+                        wait_more >= wait,
+                        "больший долг {} уменьшил ожидание с {} до {}",
+                        extra,
+                        wait,
+                        wait_more
+                    );
+                }
+                Ok(())
+            })
+            .expect("property bandwidth wait boundaries");
     }
 }

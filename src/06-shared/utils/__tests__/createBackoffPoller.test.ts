@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, type Ref } from 'vue'
+import {
+  array,
+  assert as fcAssert,
+  asyncProperty,
+  boolean,
+  integer,
+  tuple,
+} from 'fast-check'
 import { createBackoffPoller } from '../createBackoffPoller'
 import { withSetup } from '@/test-support/withSetup'
 
@@ -51,6 +59,69 @@ function setupHarness(options: HarnessOptions = {}): Harness {
   poller.startSync()
 
   return { project, poller, fetch, applySuccess, applyError, applyIdle, onFailureStreak, state }
+}
+
+interface ScheduledTimer {
+  handler: TimerHandler
+  delay: number
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let turn = 0; turn < 16; turn += 1) {
+    await Promise.resolve()
+  }
+}
+
+async function collectScheduledDelays(
+  okIntervalMs: number,
+  maxIntervalMs: number,
+  outcomes: readonly boolean[],
+): Promise<number[]> {
+  const project = ref<string | null>('proj')
+  const scheduled: ScheduledTimer[] = []
+  let nextTimerId = 1
+  let cycle = 0
+  const timeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    handler: TimerHandler,
+    timeout?: number,
+  ) => {
+    scheduled.push({ handler, delay: timeout ?? 0 })
+    nextTimerId += 1
+    return nextTimerId as unknown as ReturnType<typeof setTimeout>
+  }) as unknown as typeof setTimeout)
+  const clearTimeoutSpy = vi
+    .spyOn(globalThis, 'clearTimeout')
+    .mockImplementation(() => {})
+  const poller = createBackoffPoller<boolean>({
+    okIntervalMs,
+    maxIntervalMs,
+    watchSource: () => project.value,
+    isWatched: () => true,
+    fetch: () => {
+      const outcome = outcomes[Math.min(cycle, outcomes.length - 1)] ?? false
+      cycle += 1
+      return outcome ? Promise.resolve(true) : Promise.reject(new Error('down'))
+    },
+    applySuccess: () => {},
+    applyError: () => {},
+    applyIdle: () => {},
+  })
+  try {
+    poller.startSync()
+    await flushMicrotasks()
+    for (let index = 1; index < outcomes.length; index += 1) {
+      const timer = scheduled[scheduled.length - 1]
+      if (timer === undefined) throw new Error('таймер опроса не запланирован')
+      if (typeof timer.handler === 'function') timer.handler()
+      await flushMicrotasks()
+    }
+    return scheduled.map((timer) => timer.delay)
+  } finally {
+    poller.stop()
+    timeoutSpy.mockRestore()
+    clearTimeoutSpy.mockRestore()
+    vi.clearAllTimers()
+  }
 }
 
 describe('createBackoffPoller', () => {
@@ -123,6 +194,46 @@ describe('createBackoffPoller', () => {
 
     expect(applyIdle).toHaveBeenCalledTimes(1)
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('задержка не убывает на серии ошибок и ограничена maxIntervalMs', async () => {
+    await fcAssert(
+      asyncProperty(
+        tuple(
+          integer({ min: 0, max: 5_000 }),
+          integer({ min: 0, max: 5_000 }),
+          array(boolean(), { minLength: 1, maxLength: 8 }),
+        ),
+        async ([okIntervalMs, maxIntervalMs, outcomes]) => {
+          const delays = await collectScheduledDelays(okIntervalMs, maxIntervalMs, outcomes)
+          expect(delays).toHaveLength(outcomes.length)
+          const initial = Math.min(okIntervalMs, maxIntervalMs)
+          const expected: number[] = []
+          let current = initial
+          outcomes.forEach((success, index) => {
+            if (success) {
+              current = initial
+            } else {
+              if (index > 0 && outcomes[index - 1] === false) {
+                const previous = delays[index - 1]
+                const delay = delays[index]
+                if (previous !== undefined && delay !== undefined) {
+                  expect(delay).toBeGreaterThanOrEqual(previous)
+                }
+              }
+              current = Math.min(current * 2, maxIntervalMs)
+            }
+            expected.push(current)
+          })
+          for (const delay of delays) {
+            expect(delay).toBeGreaterThanOrEqual(0)
+            expect(delay).toBeLessThanOrEqual(maxIntervalMs)
+          }
+          expect(delays).toEqual(expected)
+        },
+      ),
+      { numRuns: 25 },
+    )
   })
 
   it('stops the pending chain and applies idle when the value stops being watched', async () => {

@@ -19,6 +19,13 @@ pub struct UserContentItem {
     pub active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<crate::cpm::ModelFormat>,
+    #[serde(
+        default,
+        rename = "createdAt",
+        alias = "created_at",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub created_at: Option<String>,
 }
 
 async fn api_get_json<T: serde::de::DeserializeOwned>(url: &str, token: &str) -> Result<T> {
@@ -42,7 +49,11 @@ async fn api_delete(url: &str, token: &str) -> Result<()> {
         ))
         .await
         .map_err(|e| {
+            if LauncherError::is_cancelled_error(&e) {
+                return e;
+            }
             LauncherError::LauncherServer(format!("Не удалось подключиться к серверу: {e:#}"))
+                .into()
         })?,
     )
     .await?;
@@ -75,7 +86,12 @@ async fn upload_multipart(
             client.post(url).bearer_auth(token).multipart(form),
         ))
         .await
-        .map_err(|e| LauncherError::LauncherServer(format!("{send_context}: {e:#}")))?,
+        .map_err(|e| {
+            if LauncherError::is_cancelled_error(&e) {
+                return e;
+            }
+            LauncherError::LauncherServer(format!("{send_context}: {e:#}")).into()
+        })?,
     )
     .await?;
 
@@ -187,7 +203,11 @@ pub async fn set_active_skin(state: &Mutex<GlobalState>, id: i64) -> Result<()> 
             ))
             .await
             .map_err(|e| {
+                if LauncherError::is_cancelled_error(&e) {
+                    return e;
+                }
                 LauncherError::LauncherServer(format!("Не удалось подключиться к серверу: {e:#}"))
+                    .into()
             })?,
         )
         .await?;

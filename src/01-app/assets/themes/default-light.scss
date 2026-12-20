@@ -8,60 +8,58 @@
   --tracking-heading: normal;
   --tracking-eyebrow: 0.1em;
   --radius-button: var(--radius-pill);
-  --radius-card: 16px;
-  --radius-modal: 16px;
+  --radius-card: 8px;
+  --radius-card-lg: 12px;
+  --radius-modal: 12px;
   --radius-input: 6px;
   --radius-badge: 6px;
-  --login-bg-primary: #f4f6fb;
-  --login-bg-secondary: #e9eef7;
-  --app-bg:
-    conic-gradient(
-      at 50% -5%,
-      transparent 45%,
-      rgb(124 145 182 / 16%) 49%,
-      rgb(124 145 182 / 26%) 50%,
-      rgb(124 145 182 / 16%) 51%,
-      transparent 55%
-    ),
-    radial-gradient(120% 90% at 50% -20%, rgb(154 176 214 / 28%) 0%, transparent 60%),
-    linear-gradient(180deg, var(--login-bg-primary) 0%, var(--login-bg-secondary) 100%);
-  --html-bg: #e9eef7;
-  --login-bg-form: rgb(255 255 255 / 94%);
-  --login-text-primary: #0b0e1c;
-  --login-text-secondary: #3d4658;
-  --login-text-muted: #5e6a7d;
-  --login-accent: #5b2fe0;
-  --login-accent-hover: #4a22c9;
+  --nav-row-height: 44px;
+  --nav-row-height-nested: 38px;
+  --nav-cap-size: 32px;
+  --titlebar-height: 44px;
+  --login-bg-primary: #e6e2ec;
+  --login-bg-secondary: #e6e2ec;
+  --app-bg: #e6e2ec;
+  --html-bg: #e6e2ec;
+  --login-bg-form: #f2eff7;
+  --login-text-primary: #1b1a1f;
+  --login-text-secondary: #57525c;
+  --login-text-muted: #69626f;
+  --login-accent: #8f6410;
+  --login-accent-hover: #7a5408;
   --text-on-accent: #fff;
   --accent-fill: var(--login-accent);
   --text-on-accent-fill: var(--text-on-accent);
-  --accent-subtle: rgb(91 47 224 / 7%);
-  --accent-active-bg: rgb(91 47 224 / 18%);
-  --accent-text: var(--login-accent);
-  --surface-subtle: rgb(63 73 89 / 3%);
-  --surface-light: rgb(63 73 89 / 5%);
-  --surface-input: rgb(63 73 89 / 5%);
-  --surface-hover: rgb(63 73 89 / 8%);
-  --surface-active: rgb(63 73 89 / 11%);
-  --overlay: rgb(11 14 28 / 40%);
-  --border-subtle: rgb(63 73 89 / 12%);
-  --elevation-inset: inset 0 0 0 1px rgb(63 73 89 / 12%);
-  --elevation-inset-strong: inset 0 0 0 1px rgb(63 73 89 / 22%);
-  --elevation-card:
-    inset 0 1px 1px rgb(255 255 255 / 90%),
-    inset 0 24px 48px rgb(154 176 214 / 8%),
-    0 24px 32px rgb(63 73 89 / 10%);
-  --elevation-modal:
-    inset 0 1px 1px rgb(255 255 255 / 90%),
-    inset 0 24px 48px rgb(154 176 214 / 10%),
-    0 16px 32px rgb(63 73 89 / 16%);
+  --accent-text: #7a5008;
+  --accent-icon-fill: #8f641045;
+  --accent-subtle: #8f641024;
+  --accent-active-bg: #8f641024;
+  --overlay: #2b263466;
+  --surface-card: #fff;
+  --surface-light: #f5f3f9;
+  --surface-input: #fbfbfd;
+  --surface-hover: #efeef4;
+  --surface-active: #e7e5ee;
+  --surface-subtle: #f8f6fb;
+  --viewer-bg: #f7f6fa;
+  --border-subtle: #00000012;
+  --border-strong: #00000026;
+  --elevation-inset: inset 0 0 0 1px rgb(0 0 0 / 7%);
+  --elevation-inset-strong: inset 0 0 0 1px rgb(0 0 0 / 15%);
+  --elevation-highlight: inset 0 1px 0 rgb(255 255 255 / 100%);
+  --elevation-small: 0 1px 3px rgb(0 0 0 / 19%);
+  --elevation-card: 0 2px 5px rgb(0 0 0 / 15%), 0 1px 2px rgb(0 0 0 / 7%);
+  --elevation-raised: 0 8px 22px -3px rgb(0 0 0 / 20%), 0 2px 5px rgb(0 0 0 / 8%);
+  --elevation-modal: 0 16px 48px -6px rgb(0 0 0 / 25%), 0 2px 6px rgb(0 0 0 / 8%);
   --elevation-glow: 0 0 6px rgb(91 47 224 / 18%), 0 0 12px rgb(154 176 214 / 24%);
-  --error: #b3441f;
-  --error-bg: rgb(192 74 40 / 8%);
-  --error-border: rgb(192 74 40 / 28%);
-  --delete-bg: rgb(192 74 40 / 8%);
-  --delete-border: rgb(192 74 40 / 32%);
-  --delete-text: #b3441f;
-  --grid-line: rgb(63 73 89 / 7%);
+  --success: #0d6b3f;
+  --success-bg: #0f7a481a;
+  --error: #a13a1a;
+  --error-bg: #c04a2814;
+  --error-border: #c04a2847;
+  --delete-text: #a13a1a;
+  --delete-bg: #c04a2814;
+  --delete-border: #c04a2852;
+  --grid-line: #0000000d;
   --heading-gradient: linear-gradient(180deg, #101528 0%, #40508a 100%);
 }

@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Color } from '@tauri-apps/api/webview'
 import { reportError } from '../utils/reportError'
-import type { AppInitData, UpdateInfo, LauncherConfig, ProjectConfig, OptionalModEntry, ModLoaderKind, ConsoleLog, StepEvent, UserContentItem, SessionInfo, JavaDistribution, JavaProbe, GameExitInfo, IntegrityReport, ServerStatus, GameOptions, GameOptionsData, SkinModelMode, LauncherSettingsPayload, SavePlayerModelPayload, FiguraAvatarEntry, FiguraAvatarData, ModrinthSearchResult, ModrinthProjectDetails, ModrinthInstalledMod, ModrinthUpdateCheck, ModrinthInstallResult, ModrinthExportMod, ModrinthExportReport, ModrinthImportPreview, ModrinthImportReport } from '../types'
+import type { AppInitData, UpdateInfo, LauncherConfig, ProjectConfig, OptionalModEntry, ModLoaderKind, ConsoleLog, StepEvent, UserContentItem, SessionInfo, JavaDistribution, JavaProbe, GameExitInfo, IntegrityReport, LaunchReadiness, ServerStatus, GameOptions, GameOptionsData, SkinModelMode, LauncherSettingsPayload, SavePlayerModelPayload, FiguraAvatarEntry, FiguraAvatarData, ModrinthSearchResult, ModrinthProjectDetails, ModrinthInstalledMod, ModrinthUpdateCheck, ModrinthInstallResult, ModrinthExportMod, ModrinthExportReport, ModrinthImportPreview, ModrinthImportReport } from '../types'
 
 export interface CommandErrorPayload {
   code: string
@@ -54,6 +54,10 @@ export async function getServerStatus(): Promise<ServerStatus> {
   return invoke<ServerStatus>('get_server_status')
 }
 
+export async function getLaunchReadiness(): Promise<LaunchReadiness> {
+  return invoke<LaunchReadiness>('get_launch_readiness')
+}
+
 export async function loadSettingsProject(projectName: string): Promise<ProjectConfig> {
   return invoke<ProjectConfig>('load_settings_project', { projectName })
 }
@@ -64,6 +68,10 @@ export async function saveSettingsProject(config: ProjectConfig): Promise<Projec
 
 export async function probeJava(path: string): Promise<JavaProbe> {
   return invoke<JavaProbe>('probe_java_version', { path })
+}
+
+export async function selectJavaFolder(): Promise<string | null> {
+  return invoke<string | null>('select_java_folder')
 }
 
 export async function availableCpuCores(): Promise<number> {
@@ -253,12 +261,12 @@ export async function downloadServerFile(): Promise<void> {
   return invoke('download_server_file')
 }
 
-export async function downloadMinecraft(options: GameOptions | null = null): Promise<void> {
-  return invoke('download_minecraft', { options })
+export async function downloadServerAdditive(): Promise<void> {
+  return invoke('download_server_additive')
 }
 
-export async function downloadServerMods(): Promise<void> {
-  return invoke('download_server_mods')
+export async function downloadMinecraft(options: GameOptions | null = null): Promise<void> {
+  return invoke('download_minecraft', { options })
 }
 
 export async function downloadServerSync(): Promise<void> {
@@ -337,6 +345,10 @@ export async function getLaunchState(): Promise<boolean> {
   return invoke<boolean>('get_launch_state')
 }
 
+export async function cancelLaunch(): Promise<boolean> {
+  return invoke<boolean>('cancel_launch')
+}
+
 export async function killGameProcess(): Promise<void> {
   return invoke('kill_game_process')
 }
@@ -351,6 +363,28 @@ export async function listenGameStarted(
 
 export async function isWindowMinimized(): Promise<boolean> {
   return getCurrentWindow().isMinimized()
+}
+
+export async function minimizeWindow(): Promise<void> {
+  return getCurrentWindow().minimize()
+}
+
+export async function toggleMaximizeWindow(): Promise<void> {
+  return getCurrentWindow().toggleMaximize()
+}
+
+export async function closeWindow(): Promise<void> {
+  return getCurrentWindow().close()
+}
+
+export async function isWindowMaximized(): Promise<boolean> {
+  return getCurrentWindow().isMaximized()
+}
+
+export async function onWindowResized(callback: () => void): Promise<UnlistenFn> {
+  return getCurrentWindow().onResized(() => {
+    callback()
+  })
 }
 
 export async function pingLauncherServer(): Promise<boolean> {
@@ -390,10 +424,11 @@ export async function readSkinFile(path: string): Promise<Uint8Array> {
 }
 
 export async function saveOfflineSkin(projectName: string, fileData: Uint8Array, model: SkinModelMode): Promise<void> {
-  return invoke('save_offline_skin', {
-    projectName,
-    model,
-    fileData: Array.from(fileData),
+  return invoke('save_offline_skin', fileData, {
+    headers: {
+      'Project-Name': encodeURIComponent(projectName),
+      'Skin-Model': model,
+    },
   })
 }
 

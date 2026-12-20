@@ -1,12 +1,10 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const THEMES_DIR = resolve('src/01-app/assets/themes')
 const REPORT_PATH = resolve('scripts/contrast-report.md')
-const compareDir = (() => {
-  const index = process.argv.indexOf('--compare')
-  return index !== -1 ? resolve(process.argv[index + 1]) : null
-})()
+const BASE_THEME_PREFIX = 'default-'
 
 const THRESHOLDS = { text: 4.5, large: 3, ui: 3, disabled: 3 }
 const LEVEL_LABELS = { text: 'текст 4.5:1', large: 'крупный 3:1', ui: 'UI 3:1', disabled: 'disabled (advisory)' }
@@ -30,35 +28,33 @@ function resolveValue(value, declarations, depth = 0) {
   })
 }
 
-function parseColor(raw) {
+export function parseColor(raw) {
   const value = raw.trim()
-  const hex = value.match(/^#([0-9a-f]{6})$/i)
+  const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i)
   if (hex) {
-    const int = parseInt(hex[1], 16)
-    return { r: (int >> 16) & 255, g: (int >> 8) & 255, b: int & 255, a: 1 }
-  }
-  const hexShort = value.match(/^#([0-9a-f]{3})$/i)
-  if (hexShort) {
-    const chars = hexShort[1].split('')
+    const digits = hex[1].length === 3 ? [...hex[1]].map((char) => char + char).join('') : hex[1]
+    const int = parseInt(digits.slice(0, 6), 16)
     return {
-      r: parseInt(chars[0] + chars[0], 16),
-      g: parseInt(chars[1] + chars[1], 16),
-      b: parseInt(chars[2] + chars[2], 16),
-      a: 1,
+      r: (int >> 16) & 255,
+      g: (int >> 8) & 255,
+      b: int & 255,
+      a: digits.length === 8 ? parseInt(digits.slice(6, 8), 16) / 255 : 1,
     }
   }
   const rgb = value.match(/^rgba?\(([^)]+)\)$/i)
   if (rgb) {
-    const parts = rgb[1].split(/[,\s/]+/).filter(Boolean).map(Number)
-    const [r, g, b] = parts
-    const a = parts.length > 3 ? parts[3] : 1
-    if ([r, g, b].some((c) => Number.isNaN(c))) return null
-    return { r, g, b, a: a === undefined || Number.isNaN(a) ? 1 : a }
+    const parts = rgb[1].split(/[,\s/]+/).filter(Boolean)
+    const [r, g, b, alphaPart] = parts
+    const channel = (part) => Number((part ?? '').replace('%', ''))
+    const alpha = alphaPart === undefined ? 1 : alphaPart.endsWith('%') ? Number(alphaPart.slice(0, -1)) / 100 : Number(alphaPart)
+    if ([r, g, b].some((part) => Number.isNaN(channel(part)))) return null
+    if (Number.isNaN(alpha)) return null
+    return { r: channel(r), g: channel(g), b: channel(b), a: alpha }
   }
   return null
 }
 
-function composite(top, bottom) {
+export function composite(top, bottom) {
   const alpha = top.a
   return {
     r: Math.round(top.r * alpha + bottom.r * (1 - alpha)),
@@ -73,7 +69,7 @@ function toHex({ r, g, b }) {
   return `#${channel(r)}${channel(g)}${channel(b)}`
 }
 
-function luminance({ r, g, b }) {
+export function luminance({ r, g, b }) {
   const linear = (c) => {
     const s = c / 255
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
@@ -81,11 +77,24 @@ function luminance({ r, g, b }) {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
-function contrastRatio(fg, bg) {
+export function contrastRatio(fg, bg) {
   const l1 = luminance(fg)
   const l2 = luminance(bg)
   const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1]
   return (hi + 0.05) / (lo + 0.05)
+}
+
+export function countFailures(results) {
+  let hard = 0
+  let advisory = 0
+  for (const result of results) {
+    for (const row of result.rows) {
+      if (row.status !== 'fail') continue
+      if (row.level === 'disabled') advisory += 1
+      else hard += 1
+    }
+  }
+  return { hard, advisory }
 }
 
 function effectiveBackground(token, declarations) {
@@ -114,6 +123,8 @@ const PAIRS = [
   { fg: '--login-text-secondary', bg: '--surface-light', level: 'text', label: 'Текст на surface-light' },
   { fg: '--login-text-muted', bg: '--surface-subtle', level: 'text', label: 'Подписи на surface-subtle' },
   { fg: '--login-text-primary', bg: '--surface-input', level: 'text', label: 'Текст в полях ввода' },
+  { fg: '--login-text-primary', bg: '--surface-card', level: 'text', label: 'Текст на карточках' },
+  { fg: '--login-text-muted', bg: '--surface-card', level: 'text', label: 'Подписи на карточках' },
   { fg: '--login-text-muted', bg: '--surface-input', level: 'text', label: 'Плейсхолдеры' },
   { fg: '--login-text-primary', bg: '--surface-active', level: 'text', label: 'Активный пункт segmented' },
   { fg: '--text-on-accent-fill', bg: '--accent-fill', level: 'text', label: 'Текст на акцентных кнопках', bgOver: 'form' },
@@ -124,6 +135,7 @@ const PAIRS = [
   { fg: '--accent-text', bg: '--surface-light', level: 'text', label: 'Бейджи на surface-light' },
   { fg: '--error', bg: '--error-bg', level: 'text', label: 'Текст ошибок' },
   { fg: '--delete-text', bg: '--delete-bg', level: 'text', label: 'Danger-кнопки' },
+  { fg: '--success', bg: '--success-bg', level: 'text', label: 'Текст успеха' },
   { fg: '--accent-fill', bg: '--login-bg-form', level: 'ui', label: 'Акцентная заливка (чекбокс/прогресс) на форме' },
   { fg: '--accent-text', bg: '--login-bg-form', level: 'ui', label: 'Акцентные иконки на форме' },
 ]
@@ -168,62 +180,66 @@ function loadThemes(dir) {
   return themes
 }
 
-const themes = loadThemes(THEMES_DIR)
-const oldThemes = compareDir ? loadThemes(compareDir) : null
-const results = Object.keys(themes).sort().map((name) => evaluateTheme(name, themes[name]))
+function buildReport(results, oldThemes, themes) {
+  const lines = []
+  lines.push('# Contrast audit (WCAG)', '')
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ')
+  lines.push(`Запуск: ${stamp}. Пороги: текст 4.5:1, крупный/UI 3:1, disabled — advisory 3:1.`, '')
 
-const lines = []
-lines.push('# Contrast audit (WCAG)', '')
-const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ')
-lines.push(`Запуск: ${stamp}. Пороги: текст 4.5:1, крупный/UI 3:1, disabled — advisory 3:1.`, '')
-
-for (const result of results) {
-  const fails = result.rows.filter((r) => r.status === 'fail')
-  const advisories = result.rows.filter((r) => r.status === 'fail' && r.level === 'disabled')
-  lines.push(`## ${result.themeName}`, '')
-  lines.push('| Пара | Уровень | fg → bg | Ratio | Порог | Статус |')
-  lines.push('|---|---|---|---|---|---|')
-  for (const row of result.rows) {
-    if (row.status === 'missing') {
-      lines.push(`| ${row.label} | — | токен не найден | — | — | ⚠ missing |`)
-      continue
+  for (const result of results) {
+    const fails = result.rows.filter((r) => r.status === 'fail')
+    const advisories = fails.filter((r) => r.level === 'disabled')
+    lines.push(`## ${result.themeName}`, '')
+    lines.push('| Пара | Уровень | fg → bg | Ratio | Порог | Статус |')
+    lines.push('|---|---|---|---|---|---|')
+    for (const row of result.rows) {
+      if (row.status === 'missing') {
+        lines.push(`| ${row.label} | — | токен не найден | — | — | ⚠ missing |`)
+        continue
+      }
+      const mark = row.status === 'pass' ? 'ok' : row.level === 'disabled' ? 'FAIL (advisory)' : '**FAIL**'
+      lines.push(`| ${row.label} | ${LEVEL_LABELS[row.level]} | \`${row.fgHex}\` → \`${row.bgHex}\` | ${row.ratio.toFixed(2)} | ${row.threshold}:1 | ${mark} |`)
     }
-    const mark = row.status === 'pass' ? 'ok' : row.level === 'disabled' ? 'FAIL (advisory)' : '**FAIL**'
-    lines.push(`| ${row.label} | ${LEVEL_LABELS[row.level]} | \`${row.fgHex}\` → \`${row.bgHex}\` | ${row.ratio.toFixed(2)} | ${row.threshold}:1 | ${mark} |`)
-  }
-  const hardFails = fails.length - advisories.length
-  lines.push('')
-  lines.push(`Итог: провалов ${hardFails} (hard), advisory-провалов ${advisories.length}.`, '')
-}
-
-if (oldThemes) {
-  lines.push('## Изменённые токены (старое → новое)', '')
-  for (const name of Object.keys(themes).sort()) {
-    const before = oldThemes[name] ?? {}
-    const after = themes[name]
-    const changed = Object.keys(after)
-      .filter((token) => before[token] !== undefined && before[token] !== after[token])
-      .filter((token) => parseColor(resolveValue(after[token], after)) !== null)
-    if (changed.length === 0) continue
-    lines.push(`**${name}**`, '')
-    for (const token of changed) {
-      lines.push(`- \`${token}\`: \`${before[token]}\` → \`${after[token]}\``)
-    }
+    const hardFails = fails.length - advisories.length
     lines.push('')
+    lines.push(`Итог: провалов ${hardFails} (hard), advisory-провалов ${advisories.length}.`, '')
   }
+
+  if (oldThemes) {
+    lines.push('## Изменённые токены (старое → новое)', '')
+    for (const name of Object.keys(themes).sort()) {
+      const before = oldThemes[name] ?? {}
+      const after = themes[name]
+      const changed = Object.keys(after)
+        .filter((token) => before[token] !== undefined && before[token] !== after[token])
+        .filter((token) => parseColor(resolveValue(after[token], after)) !== null)
+      if (changed.length === 0) continue
+      lines.push(`**${name}**`, '')
+      for (const token of changed) {
+        lines.push(`- \`${token}\`: \`${before[token]}\` → \`${after[token]}\``)
+      }
+      lines.push('')
+    }
+  }
+
+  return lines.join('\n')
 }
 
-const report = lines.join('\n')
-writeFileSync(REPORT_PATH, report)
+function main() {
+  const compareIndex = process.argv.indexOf('--compare')
+  const compareDir = compareIndex !== -1 ? resolve(process.argv[compareIndex + 1]) : null
+  const themes = Object.fromEntries(Object.entries(loadThemes(THEMES_DIR)).filter(([name]) => name.startsWith(BASE_THEME_PREFIX)))
+  const oldThemes = compareDir ? loadThemes(compareDir) : null
+  const results = Object.keys(themes).sort().map((name) => evaluateTheme(name, themes[name]))
 
-let hard = 0
-let advisory = 0
-for (const result of results) {
-  for (const row of result.rows) {
-    if (row.status !== 'fail') continue
-    if (row.level === 'disabled') advisory += 1
-    else hard += 1
-  }
+  const report = buildReport(results, oldThemes, themes)
+  writeFileSync(REPORT_PATH, report)
+
+  const { hard, advisory } = countFailures(results)
+  console.log(report)
+  console.log(`\nВсего: hard-провалов ${hard}, advisory ${advisory}. Отчёт: ${REPORT_PATH}`)
+  if (hard > 0) process.exitCode = 1
 }
-console.log(report)
-console.log(`\nВсего: hard-провалов ${hard}, advisory ${advisory}. Отчёт: ${REPORT_PATH}`)
+
+const isDirectRun = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isDirectRun) main()

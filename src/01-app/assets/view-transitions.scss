@@ -15,7 +15,7 @@
   animation: var(--switch-name) var(--switch-duration);
   animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0);
   animation-fill-mode: both;
-  mask: url('@/01-app/assets/shigure-ui-smol.webp') 50%/0 no-repeat;
+  mask: url('@/06-shared/assets/shigure-ui-smol.webp') 50%/0 no-repeat;
 }
 
 .dark::view-transition-old(root) {

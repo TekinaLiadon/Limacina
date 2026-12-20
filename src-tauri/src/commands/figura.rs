@@ -427,7 +427,7 @@ fn parse_install_request(
 
 #[tauri::command]
 pub async fn read_figura_archive(path: String) -> CommandResult<tauri::ipc::Response> {
-    let bytes = AVATAR_ARCHIVE_READ.read(&path).await?;
+    let bytes = AVATAR_ARCHIVE_READ.read_selected(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -1003,5 +1003,22 @@ mod tests {
             .expect("служебный каталог не аватар");
 
         assert!(avatars.is_empty(), "скрытые каталоги не попадают в список");
+    }
+
+    #[tokio::test]
+    async fn read_figura_archive_rejects_unapproved_path() {
+        let dir = crate::test_support::TempDir::new("read_figura_unapproved");
+        let path = dir.0.join("Hecate.zip");
+        std::fs::write(&path, b"zip").expect("файл-заглушка");
+
+        let error = super::read_figura_archive(path.to_string_lossy().into_owned())
+            .await
+            .err()
+            .expect("путь вне разрешённых каталогов должен отклоняться");
+
+        assert_eq!(
+            error.code, "invalid_input",
+            "ожидается InvalidInput: {error:?}"
+        );
     }
 }

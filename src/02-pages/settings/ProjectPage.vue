@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useProjectSettings } from '@/04-features'
-import { useCoreStore } from '@/05-entities'
+import { LOADER_LABELS, useCoreStore } from '@/05-entities'
 import { ProjectBuild, ProjectRun, ProjectMods, ProjectJava, ProjectConnect, ProjectMaintenance, ProjectDanger, SettingsPageShell } from '@/03-widgets'
 
 const coreStore = useCoreStore()
 
 const {
   config,
+  project,
   isDirty,
   isLoading,
   loadError,
@@ -31,11 +33,18 @@ const {
   retryLoad,
 } = useProjectSettings()
 
+const pageSubtitle = computed((): string => {
+  const projectName = project.value?.projectName || coreStore.currentProject
+  return `${projectName}, ${project.value?.mcVersion ?? ''}, ${LOADER_LABELS[project.value?.modLoader ?? 'vanilla']}`
+})
+
 const handleJavaReplaced = (): Promise<void> => loadConfig(coreStore.currentProject, true)
 </script>
 
 <template>
   <SettingsPageShell
+    title="Проект"
+    :subtitle="pageSubtitle"
     :is-loading="isLoading"
     :load-error="loadError"
     :is-saving="isSaving"
@@ -46,8 +55,8 @@ const handleJavaReplaced = (): Promise<void> => loadConfig(coreStore.currentProj
     <ProjectBuild
       v-model:loader-version="config.loaderVersion"
       v-model:auto-join-server="config.autoJoinServer"
-      :mc-version="config.mcVersion"
-      :mod-loader="config.modLoader"
+      :mc-version="project?.mcVersion ?? ''"
+      :mod-loader="project?.modLoader ?? 'vanilla'"
       :is-refreshing="isRefreshingManifests"
       :is-saving="isSaving"
       @refresh="handleRefreshManifests"
@@ -67,13 +76,13 @@ const handleJavaReplaced = (): Promise<void> => loadConfig(coreStore.currentProj
 
     <ProjectJava
       :java-path="config.javaPath"
-      :mc-version="config.mcVersion"
+      :mc-version="project?.mcVersion ?? ''"
       @browse="selectJavaFolder"
       @java-replaced="handleJavaReplaced"
     />
 
     <ProjectConnect
-      v-if="config.online"
+      v-if="project?.online === true"
       :url="serverConnectUrl"
       :is-loading="isLoadingConnectUrl"
       @get="handleGetConnectUrl"
@@ -86,6 +95,7 @@ const handleJavaReplaced = (): Promise<void> => loadConfig(coreStore.currentProj
       :can-delete="canDeleteProject"
       :is-clearing="isClearingConfig"
       :is-deleting="isDeleting"
+      :project-name="project?.projectName || coreStore.currentProject"
       @clear-config="handleClearMinecraftConfig"
       @delete-project="handleDeleteProject"
     />

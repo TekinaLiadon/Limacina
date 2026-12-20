@@ -1,6 +1,6 @@
 import { ref, type ComputedRef, type Ref, type ShallowRef } from 'vue'
-import { useCoreStore, useNotificationStore, type CPMData, type ModelFormat } from '@/05-entities'
-import { captureProjectScope, reportError } from '@/06-shared'
+import { useCoreStore, useNotificationStore, type CPMData } from '@/05-entities'
+import { captureProjectScope, reportError, type ModelFormat } from '@/06-shared'
 import { getErrorMessage, savePlayerModel } from '@/06-shared/api'
 import { cpmConfigToBytes, cpmProjectToBytes } from '@/04-features/cpm-convert/cpmProjectExporter'
 

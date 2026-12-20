@@ -39,7 +39,7 @@ function hasZipSignature(bytes: Uint8Array): boolean {
   return matches(ZIP_SIGNATURE) || matches(ZIP_EMPTY_SIGNATURE)
 }
 
-export function useFiguraAvatarUpload(options: FiguraAvatarUploadOptions): FiguraAvatarUploadApi {
+export function useFiguraAvatarUpload(options: FiguraAvatarUploadOptions & { dropEnabled?: (() => boolean) | undefined }): FiguraAvatarUploadApi {
   const coreStore = useCoreStore()
   const notification = useNotificationStore()
 
@@ -95,6 +95,7 @@ export function useFiguraAvatarUpload(options: FiguraAvatarUploadOptions): Figur
       hasZipSignature(bytes) ? null : NOT_ZIP,
     processFile,
     errorMessage: installError,
+    dropEnabled: options.dropEnabled,
   })
 
   const openArchiveDialog = (): void => {

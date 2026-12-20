@@ -1,6 +1,12 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { useCoreStore, useFiguraStore, type FiguraAvatarData, type FiguraAvatarEntry } from '@/05-entities'
-import { reportError, storeBinding, useAsyncRaceGuard } from '@/06-shared'
+import { useCoreStore, useFiguraStore } from '@/05-entities'
+import {
+  reportError,
+  storeBinding,
+  useAsyncRaceGuard,
+  type FiguraAvatarData,
+  type FiguraAvatarEntry,
+} from '@/06-shared'
 import { getErrorMessage, listFiguraAvatars, readFiguraAvatar } from '@/06-shared/api'
 import { parseFiguraModel } from './figuraParser'
 import type { FiguraViewerSource } from './useFiguraViewer'
@@ -102,7 +108,8 @@ export function useFiguraAvatars(): FiguraAvatarsApi {
   }
 
   const selectAvatar = async (name: string | null): Promise<void> => {
-    store.select(name)
+    const project = coreStore.currentProject
+    if (project) store.select(project, name)
     clearModelState()
     await loadModel()
   }
@@ -120,10 +127,10 @@ export function useFiguraAvatars(): FiguraAvatarsApi {
     try {
       const entries = await listFiguraAvatars(project)
       if (!listGuard.isCurrent(generation)) return
-      store.setList(entries)
+      store.setList(project, entries)
       const selectedValue = selectedName.value
       if (selectedValue !== null && !entries.some((entry) => entry.name === selectedValue)) {
-        store.select(null)
+        store.select(project, null)
         clearModelState()
       }
     } catch (e: unknown) {
@@ -135,14 +142,21 @@ export function useFiguraAvatars(): FiguraAvatarsApi {
     }
   }
 
-  const reset = (): void => {
+  const clearProjectView = (): void => {
     listGuard.cancel()
-    store.reset()
+    isListLoading.value = false
+    listError.value = ''
     clearModelState()
   }
 
+  const reset = (): void => {
+    const project = coreStore.currentProject
+    clearProjectView()
+    if (project) store.reset(project)
+  }
+
   watch((): string => coreStore.currentProject, (): void => {
-    reset()
+    clearProjectView()
   })
 
   return {

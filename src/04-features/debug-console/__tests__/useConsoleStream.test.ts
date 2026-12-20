@@ -184,7 +184,7 @@ describe('useConsoleStream', () => {
     expect(stream.logs.value[1999]?.line).toBe('line 2099')
   })
 
-  it('caps the backlog while inactive and drains it in batches', async () => {
+  it('caps the backlog while inactive and shows it at once when the console opens', async () => {
     api.getStartupLogs.mockResolvedValue([])
     const stream = await loadStream()
     await stream.startConsoleStream()
@@ -193,13 +193,11 @@ describe('useConsoleStream', () => {
       ingest?.({ line: `line ${i}`, isError: false, session: null })
     }
     stream.setConsoleActive(true)
-    expect(stream.logs.value).toHaveLength(100)
-
-    await vi.advanceTimersByTimeAsync(500 * 25)
 
     expect(stream.logs.value).toHaveLength(2000)
     expect(stream.logs.value[0]?.line).toBe('line 100')
     expect(stream.logs.value[1999]?.line).toBe('line 2099')
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('reports the subscription failure and allows a retry', async () => {
@@ -393,5 +391,27 @@ describe('useConsoleStream', () => {
 
     stream.setConsoleActive(true)
     expect(stream.logs.value).toEqual([{ line: 'boot', isError: false, session: null }])
+  })
+
+  it('TC-11: adds live console events in real time and drops the lines beyond the limit', async () => {
+    api.getStartupLogs.mockResolvedValue([])
+    const stream = await loadStream()
+    await stream.startConsoleStream()
+    stream.setConsoleActive(true)
+
+    ingest?.({ line: 'live line', isError: false, session: 'Steve' })
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(stream.logs.value.map((log) => log.line)).toEqual(['live line'])
+    expect(stream.sessionLogs.value['Steve']?.map((log) => log.line)).toEqual(['live line'])
+
+    for (let index = 0; index < 2000; index += 1) {
+      ingest?.({ line: `line ${index}`, isError: false, session: null })
+    }
+    await vi.advanceTimersByTimeAsync(500 * 25)
+
+    expect(stream.logs.value).toHaveLength(2000)
+    expect(stream.logs.value[0]?.line).toBe('line 0')
+    expect(stream.logs.value[1999]?.line).toBe('line 1999')
   })
 })

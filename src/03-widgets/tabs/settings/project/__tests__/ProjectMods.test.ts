@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCoreStore, useOptionalModsStore } from '@/05-entities'
-import type { ProjectConfig } from '@/06-shared/types/ipc'
+import type { ProjectConfig } from '@/06-shared'
+
 import ProjectMods from '../ProjectMods.vue'
+import { seedProjectConfig } from '@/test-support/projectScope'
 
 const makeConfig = (overrides: Partial<ProjectConfig> = {}): ProjectConfig => ({
   projectName: 'proj',
@@ -21,14 +23,19 @@ const makeConfig = (overrides: Partial<ProjectConfig> = {}): ProjectConfig => ({
   serverUrl: null,
   autoJoinServer: false,
   optionalMods: [],
+  syncFolders: ['mods'],
+  additiveFolders: [],
   ...overrides,
 })
 
 const applyVisibility = (list: { path: string; hash: string }[] | null, config: ProjectConfig | null): void => {
   const optionalMods = useOptionalModsStore()
-  if (list === null) optionalMods.reset()
-  else optionalMods.setList(list)
-  useCoreStore().projectConfig = config
+  const core = useCoreStore()
+  const project = config?.projectName ?? 'proj'
+  if (list === null) optionalMods.reset(project)
+  else optionalMods.setList(project, list)
+  if (config === null) core.dropProjectConfig(core.currentProject)
+  else seedProjectConfig(core, config)
 }
 
 const mountMods = (optionalMods: string[] = []) =>
@@ -60,6 +67,7 @@ describe('ProjectMods', () => {
       'immersive.jar',
       'jei.jar',
     ])
+    expect(wrapper.find('.project-mods__hint').exists()).toBe(false)
   })
 
   it('starts every checkbox unchecked without a saved selection', () => {

@@ -1,16 +1,16 @@
-import type { WritableComputedRef } from 'vue'
+import { computed, type ComputedRef } from 'vue'
 import { useCoreStore, useAccountsStore } from '@/05-entities'
 import { authLogins, getErrorMessage } from '@/06-shared/api'
-import { captureProjectScope, reportError, storeBinding } from '@/06-shared'
+import { captureProjectScope, reportError } from '@/06-shared'
 
 export function useAccountsList(): {
-  logins: WritableComputedRef<string[]>
+  logins: ComputedRef<string[]>
   loadAccounts: () => Promise<void>
 } {
   const coreStore = useCoreStore()
   const store = useAccountsStore()
 
-  const logins = storeBinding(store, 'logins')
+  const logins = computed((): string[] => store.logins)
 
   const loadAccounts = async (): Promise<void> => {
     const scope = captureProjectScope((): string => coreStore.currentProject)
@@ -21,7 +21,7 @@ export function useAccountsList(): {
     try {
       const loadedLogins = await authLogins(scope.project)
       if (!scope.isCurrent()) return
-      store.logins = loadedLogins
+      store.setLogins(scope.project, loadedLogins)
     } catch (e: unknown) {
       if (!scope.isCurrent()) return
       store.loginsError = getErrorMessage(e)

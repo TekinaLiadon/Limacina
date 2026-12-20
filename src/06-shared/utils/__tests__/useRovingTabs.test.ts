@@ -153,6 +153,31 @@ describe('useRovingTabs', () => {
     expect(select).toHaveBeenCalledWith('first')
   })
 
+  it('moves to the first and last available tab on Home and End', () => {
+    const tabs = makeTabs()
+    const buttons = mountTabs(tabs, 'third')
+    const select = vi.fn()
+
+    const { handleKeydown } = useRovingTabs<string>({
+      tabs: (): TestTab[] => tabs,
+      isActive: (key: string): boolean => key === 'third',
+      tabId,
+      select,
+    })
+
+    const home = new KeyboardEvent('keydown', { key: 'Home', cancelable: true })
+    handleKeydown(home)
+    expect(home.defaultPrevented).toBe(true)
+    expect(select).toHaveBeenLastCalledWith('first')
+    expect(document.activeElement).toBe(buttons[0])
+
+    const end = new KeyboardEvent('keydown', { key: 'End', cancelable: true })
+    handleKeydown(end)
+    expect(end.defaultPrevented).toBe(true)
+    expect(select).toHaveBeenLastCalledWith('third')
+    expect(document.activeElement).toBe(buttons[2])
+  })
+
   it('ignores other keys', () => {
     const select = vi.fn()
 

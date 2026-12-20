@@ -43,6 +43,8 @@ export const ERRORS = {
 
 const BYTES_PER_MB = 1024 * 1024
 
+export const MODEL_MAX_BYTES: number = 4 * BYTES_PER_MB
+
 const toMegabytes = (maxBytes: number): number => maxBytes / BYTES_PER_MB
 
 export const FORMAT_HINTS = {

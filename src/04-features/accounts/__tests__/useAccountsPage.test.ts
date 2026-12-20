@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed } from 'vue'
+import { computed, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import {
   authLogins,
+  authRefresh,
+  cancelLaunch,
   clearSession,
   deleteAccount,
   downloadJava,
@@ -23,18 +25,20 @@ import {
   useLaunchStore,
   useNotificationStore,
   useServerStore,
-  type ProjectConfig,
-  type StepProgressItem,
 } from '@/05-entities'
+import type { ProjectConfig, StepProgressItem } from '@/06-shared'
 import { useAccountsPage } from '../useAccountsPage'
 import { useProjectSwitch } from '@/04-features/project-switch/useProjectSwitch'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectNames, setProjectScope } from '@/test-support/projectScope'
 
 const stubs = vi.hoisted(() => ({
   executeSteps: vi.fn(),
   sendSystemNotification: vi.fn(),
   isIntegrityCheckRunning: vi.fn(),
+  getLaunchReadiness: vi.fn(),
+  copyToClipboard: vi.fn(),
   useRealGameLaunch: false,
 }))
 
@@ -47,12 +51,15 @@ const streamStubs = vi.hoisted(() => ({
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
   authLogins: vi.fn(),
+  authRefresh: vi.fn(),
+  cancelLaunch: vi.fn(),
   clearSession: vi.fn(),
   deleteAccount: vi.fn(),
   downloadJava: vi.fn(),
   downloadMinecraft: vi.fn(),
   exitLauncher: vi.fn(),
   getGameState: vi.fn(),
+  getLaunchReadiness: stubs.getLaunchReadiness,
   getSessionInfo: vi.fn(),
   initializeProject: vi.fn(),
   listenGameExit: vi.fn(async (): Promise<() => void> => () => {}),
@@ -96,6 +103,59 @@ vi.mock('@/04-features', async (importOriginal) => ({
   }),
 }))
 
+vi.mock('@/06-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/06-shared')>()),
+  copyToClipboard: stubs.copyToClipboard,
+}))
+
+interface RingNode {
+  id: string
+  state: string
+  reason: string
+  isLit: boolean
+  action: string | null
+}
+
+interface RingModel {
+  nodes: RingNode[]
+}
+
+interface ReadinessPageContract {
+  readiness: Ref<RingModel | null>
+}
+
+interface ReadinessNodeResponse {
+  state: string
+  reason: string | null
+}
+
+interface ReadinessResponse {
+  project: string
+  java: ReadinessNodeResponse
+  files: ReadinessNodeResponse
+  mods: ReadinessNodeResponse
+}
+
+const readinessResponse = (overrides: Partial<Omit<ReadinessResponse, 'project'>> = {}): ReadinessResponse => ({
+  project: 'proj',
+  java: { state: 'ready', reason: null },
+  files: { state: 'ready', reason: null },
+  mods: { state: 'not_needed', reason: null },
+  ...overrides,
+})
+
+const readinessContract = (page: ReturnType<typeof useAccountsPage>): ReadinessPageContract =>
+  page as unknown as ReadinessPageContract
+
+const ringOf = (page: ReturnType<typeof useAccountsPage>): Ref<RingModel | null> => {
+  const { readiness } = readinessContract(page)
+  expect(readiness, 'useAccountsPage должен отдавать модель кольца в поле readiness').toBeDefined()
+  return readiness
+}
+
+const ringNode = (page: ReturnType<typeof useAccountsPage>, id: string): RingNode | undefined =>
+  ringOf(page).value?.nodes.find((node) => node.id === id)
+
 describe('useAccountsPage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -104,12 +164,18 @@ describe('useAccountsPage', () => {
     stubs.sendSystemNotification.mockReset()
     stubs.isIntegrityCheckRunning.mockReset()
     stubs.isIntegrityCheckRunning.mockReturnValue(false)
+    stubs.getLaunchReadiness.mockReset()
+    stubs.getLaunchReadiness.mockResolvedValue(readinessResponse())
+    stubs.copyToClipboard.mockReset()
+    stubs.copyToClipboard.mockResolvedValue(undefined)
     stubs.useRealGameLaunch = false
     streamStubs.flushLaunchSteps.mockReset()
     streamStubs.prefillLaunchSteps.mockReset()
     streamStubs.resetLaunchSteps.mockReset()
     streamStubs.flushLaunchSteps.mockResolvedValue(undefined)
     vi.mocked(authLogins).mockReset()
+    vi.mocked(authRefresh).mockReset()
+    vi.mocked(cancelLaunch).mockReset()
     vi.mocked(clearSession).mockReset()
     vi.mocked(deleteAccount).mockReset()
     vi.mocked(downloadJava).mockReset()
@@ -124,46 +190,54 @@ describe('useAccountsPage', () => {
     vi.mocked(setInitialized).mockReset()
     vi.mocked(startMinecraft).mockReset()
     vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
+    vi.mocked(cancelLaunch).mockResolvedValue(true)
     vi.mocked(getSessionInfo).mockResolvedValue(null)
     vi.mocked(getGameState).mockResolvedValue([])
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
   })
 
+  let mountedPages: (() => void)[] = []
+
   afterEach(() => {
+    for (const unmount of mountedPages) unmount()
+    mountedPages = []
     vi.restoreAllMocks()
   })
 
-  const setupPage = (): ReturnType<typeof useAccountsPage> => {
-    const { result } = withSetup(() => useAccountsPage())
+  const setupPage = (options?: Parameters<typeof useAccountsPage>[0]): ReturnType<typeof useAccountsPage> => {
+    const { result, unmount } = withSetup(() => useAccountsPage(options))
+    mountedPages.push(unmount)
     return result
   }
 
   it('detects the offline launcher server only for online projects', () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    core.setProjectConfig(makeProjectConfig({ online: true }))
     const page = setupPage()
 
     expect(page.isServerOffline.value).toBe(false)
 
-    useServerStore().isServerReachable = false
+    useServerStore().setReachable('proj', false)
     expect(page.isServerOffline.value).toBe(true)
 
-    core.projectConfig = makeProjectConfig({ online: false })
+    core.setProjectConfig(makeProjectConfig({ online: false }))
     expect(page.isServerOffline.value).toBe(false)
 
-    core.projectConfig = makeProjectConfig({ online: true })
+    core.setProjectConfig(makeProjectConfig({ online: true }))
     core.offlineBuild = true
     expect(page.isServerOffline.value).toBe(false)
   })
 
   it('blocks the launch while the launcher server is offline', async () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
-    useServerStore().isServerReachable = false
+    core.setProjectConfig(makeProjectConfig({ online: true }))
+    useServerStore().setReachable('proj', false)
     const page = setupPage()
 
     await page.handleLaunch()
 
+    expect(getGameState).not.toHaveBeenCalled()
     expect(stubs.executeSteps).not.toHaveBeenCalled()
     expect(useLaunchStore().isLaunching).toBe(false)
     expect(useNotificationStore().message).toBe('Сервер лаунчера недоступен, запуск невозможен')
@@ -172,7 +246,7 @@ describe('useAccountsPage', () => {
 
   it('blocks the launch while a file integrity check is running', async () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    core.setProjectConfig(makeProjectConfig({ online: true }))
     stubs.isIntegrityCheckRunning.mockReturnValue(true)
     const page = setupPage()
 
@@ -328,7 +402,7 @@ describe('useAccountsPage', () => {
 
   it('blocks the launch while a project switch is in flight', async () => {
     const core = useCoreStore()
-    core.projects = ['proj', 'beta']
+    setProjectNames(core, ['proj', 'beta'])
     let releaseSwitch: () => void = () => {}
     vi.mocked(saveCurrentProject).mockImplementationOnce(
       () =>
@@ -338,6 +412,7 @@ describe('useAccountsPage', () => {
     )
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ online: true }))
     vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
     const projectSwitch = useProjectSwitch()
     const pendingSwitch = projectSwitch.selectProject('beta')
     await vi.waitFor(() => expect(projectSwitch.isSwitching.value).toBe(true))
@@ -385,6 +460,41 @@ describe('useAccountsPage', () => {
     expect(useLaunchStore().isLaunching).toBe(false)
   })
 
+  it('copies the cleaned launch error with its line breaks', async () => {
+    const launch = useLaunchStore()
+    launch.loginError = 'Не удалось запустить игру: Игра завершилась\n\x1B[33m[11:14:32.259] [main/WARN] could not be read.\x1B[0m\nвторая строка'
+    const page = setupPage()
+
+    await page.copyError()
+
+    expect(stubs.copyToClipboard).toHaveBeenCalledWith(
+      'Не удалось запустить игру: Игра завершилась\n[11:14:32.259] [main/WARN] could not be read.\nвторая строка',
+    )
+    expect(useNotificationStore().message).toBe('Ошибка скопирована')
+  })
+
+  it('prefers the account selection error and reports clipboard failures', async () => {
+    stubs.copyToClipboard.mockRejectedValue(new Error('denied'))
+    const accounts = useAccountsStore()
+    accounts.errorMessage = 'Нет сохранённых учётных данных'
+    useLaunchStore().loginError = 'launch error'
+    const page = setupPage()
+
+    await page.copyError()
+
+    expect(stubs.copyToClipboard).toHaveBeenCalledWith('Нет сохранённых учётных данных')
+    expect(useNotificationStore().message).toBe('Не удалось скопировать ошибку')
+    expect(console.error).toHaveBeenCalledWith('Не удалось скопировать ошибку', expect.anything())
+  })
+
+  it('does not copy when there is no error', async () => {
+    const page = setupPage()
+
+    await page.copyError()
+
+    expect(stubs.copyToClipboard).not.toHaveBeenCalled()
+  })
+
   it('ignores a parallel second launch while the session check is pending', async () => {
     const resolveSessionChecks: ((usernames: string[]) => void)[] = []
     vi.mocked(getGameState).mockImplementation(
@@ -424,7 +534,7 @@ describe('useAccountsPage', () => {
     await first
   })
 
-  it('finalizes the cancellation on the way back to the accounts', async () => {
+  it('keeps the selected account and session after cancelling the launch', async () => {
     let releaseSteps: () => void = () => {}
     stubs.executeSteps.mockImplementationOnce(
       () =>
@@ -432,25 +542,28 @@ describe('useAccountsPage', () => {
           releaseSteps = resolve
         }),
     )
-    vi.mocked(clearSession).mockResolvedValue(undefined)
+    const accounts = useAccountsStore()
+    accounts.session = { uuid: 'u-1', username: 'alice' }
+    accounts.selectedUsername = 'alice'
     const page = setupPage()
-    useAccountsStore().selectedUsername = 'alice'
 
     const pending = page.handleLaunch()
     await vi.waitFor(() => expect(useLaunchStore().isLaunching).toBe(true))
     await page.goToAccounts()
     expect(useLaunchStore().isCancelPending).toBe(true)
+    expect(cancelLaunch).toHaveBeenCalledTimes(1)
 
     releaseSteps()
     await pending
 
-    expect(clearSession).toHaveBeenCalledTimes(1)
+    expect(clearSession).not.toHaveBeenCalled()
     expect(useLaunchStore().isLaunching).toBe(false)
     expect(useLaunchStore().isCancelPending).toBe(false)
     expect(useLaunchStore().loginError).toBe('')
-    expect(useAccountsStore().showAuthForm).toBe(false)
-    expect(useAccountsStore().isLoggedIn).toBe(false)
-    expect(useAccountsStore().selectedUsername).toBe('')
+    expect(accounts.showAuthForm).toBe(false)
+    expect(accounts.isLoggedIn).toBe(true)
+    expect(accounts.selectedUsername).toBe('alice')
+    expect(accounts.currentUsername).toBe('alice')
   })
 
   describe('with the real launch pipeline', () => {
@@ -564,11 +677,47 @@ describe('useAccountsPage', () => {
       await pending
 
       expect(startMinecraft).not.toHaveBeenCalled()
-      expect(clearSession).toHaveBeenCalledTimes(1)
+      expect(clearSession).not.toHaveBeenCalled()
       expect(useLaunchStore().isLaunching).toBe(false)
       expect(useAccountsStore().showAuthForm).toBe(false)
-      expect(useAccountsStore().selectedUsername).toBe('')
+      expect(useAccountsStore().selectedUsername).toBe('alice')
     })
+  })
+
+  it('keeps the pending cancel and reports a failing backend cancel request', async () => {
+    let releaseSteps: () => void = () => {}
+    stubs.executeSteps.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSteps = resolve
+        }),
+    )
+    vi.mocked(cancelLaunch).mockRejectedValueOnce(new Error('ipc down'))
+    const page = setupPage()
+
+    const pending = page.handleLaunch()
+    await vi.waitFor(() => expect(useLaunchStore().isLaunching).toBe(true))
+    await page.goToAccounts()
+
+    expect(useLaunchStore().isCancelPending).toBe(true)
+    expect(console.error).toHaveBeenCalledWith('Не удалось отменить запуск', expect.anything())
+
+    releaseSteps()
+    await pending
+    expect(useLaunchStore().isLaunching).toBe(false)
+  })
+
+  it('cancels an interrupted launch on the backend before finalizing', async () => {
+    const launch = useLaunchStore()
+    launch.markInterrupted()
+    const page = setupPage()
+
+    await page.goToAccounts()
+
+    expect(cancelLaunch).toHaveBeenCalledTimes(1)
+    expect(launch.isLaunching).toBe(false)
+    expect(streamStubs.resetLaunchSteps).toHaveBeenCalledTimes(1)
+    expect(useAccountsStore().selectedUsername).toBe('')
   })
 
   it('shows the auth form instead of cancelling an idle page', async () => {
@@ -584,15 +733,17 @@ describe('useAccountsPage', () => {
     expect(clearSession).not.toHaveBeenCalled()
   })
 
-  it('deletes the account after confirmation and clears the active session', async () => {
+  it('TC-52: deletes the account after confirmation and clears the active session', async () => {
     const accountsStore = useAccountsStore()
+    accountsStore.setLogins('proj', ['alice', 'bob'])
     accountsStore.session = { uuid: 'u-1', username: 'alice' }
     vi.mocked(deleteAccount).mockResolvedValue(undefined)
     vi.mocked(clearSession).mockResolvedValue(undefined)
-    vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(authLogins).mockResolvedValue(['bob'])
     const page = setupPage()
 
     const pending = page.handleDeleteAccount('alice')
+    expect(useNotificationStore().popupTone).toBe('danger')
     useNotificationStore().resolvePopup(true)
     await pending
 
@@ -601,6 +752,7 @@ describe('useAccountsPage', () => {
     expect(accountsStore.session).toBeNull()
     expect(accountsStore.isLoggedIn).toBe(false)
     expect(useAccountsStore().selectedUsername).toBe('')
+    expect(accountsStore.logins).toEqual(['bob'])
     expect(useNotificationStore().message).toBe('Аккаунт удалён')
   })
 
@@ -610,12 +762,13 @@ describe('useAccountsPage', () => {
     accountsStore.session = { uuid: 'u-old', username: 'alice' }
     accountsStore.selectedUsername = 'alice'
     vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
     let switchDuringDelete: () => void = () => {}
     vi.mocked(deleteAccount).mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           switchDuringDelete = (): void => {
-            core.currentProject = 'beta'
+            setProjectScope(core, 'beta')
             accountsStore.session = { uuid: 'u-new', username: 'alice' }
             resolve()
           }
@@ -662,7 +815,7 @@ describe('useAccountsPage', () => {
 
   it('derives the scene username with the session priority', () => {
     const accounts = useAccountsStore()
-    accounts.logins = ['alice', 'bob']
+    accounts.setLogins('proj', ['alice', 'bob'])
     const page = setupPage()
 
     expect(page.sceneUsername.value).toBe('alice')
@@ -680,8 +833,84 @@ describe('useAccountsPage', () => {
 
     expect(page.showAuth.value).toBe(true)
 
-    useAccountsStore().logins = ['alice']
+    useAccountsStore().setLogins('proj', ['alice'])
     expect(page.showAuth.value).toBe(false)
     expect(page.showBack.value).toBe(true)
+  })
+
+  describe('readiness', () => {
+    it('TC-46: checks the launch readiness on mount and again after a project switch', async () => {
+      const core = useCoreStore()
+      setProjectNames(core, ['proj', 'beta'])
+      setupPage()
+      await vi.waitFor(() => expect(stubs.getLaunchReadiness).toHaveBeenCalledTimes(1))
+
+      core.applyProjectSwitch('beta', makeProjectConfig({ projectName: 'beta' }))
+
+      await vi.waitFor(() => expect(stubs.getLaunchReadiness).toHaveBeenCalledTimes(2))
+    })
+
+    it('TC-46: fills the ring nodes from the answer and stands in checking during the call', async () => {
+      let resolveReadiness: (value: ReadinessResponse) => void = () => {}
+      stubs.getLaunchReadiness.mockImplementation(
+        () =>
+          new Promise<ReadinessResponse>((resolve) => {
+            resolveReadiness = resolve
+          }),
+      )
+      const page = setupPage()
+      await vi.waitFor(() => expect(stubs.getLaunchReadiness).toHaveBeenCalledTimes(1))
+
+      expect(ringNode(page, 'java')?.state).toBe('checking')
+      expect(ringNode(page, 'files')?.state).toBe('checking')
+      expect(ringNode(page, 'mods')?.state).toBe('checking')
+
+      resolveReadiness(readinessResponse({ files: { state: 'not_ready', reason: 'Файлы не установлены' } }))
+
+      await vi.waitFor(() => expect(ringNode(page, 'files')?.state).toBe('not_ready'))
+      expect(ringNode(page, 'files')).toMatchObject({ state: 'not_ready', reason: 'Файлы не установлены' })
+      expect(ringNode(page, 'java')?.state).toBe('ready')
+      expect(ringNode(page, 'mods')?.state).toBe('not_needed')
+    })
+
+    it('maps an IPC call failure to error nodes with the call reason instead of endless checking', async () => {
+      stubs.getLaunchReadiness.mockRejectedValue(new Error('IPC недоступен'))
+      const page = setupPage()
+
+      await vi.waitFor(() => expect(ringNode(page, 'java')?.state).toBe('error'))
+      expect(ringNode(page, 'java')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
+      expect(ringNode(page, 'files')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
+      expect(ringNode(page, 'mods')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
+    })
+
+    it('does not start readiness checks when the page disables readiness', async () => {
+      setupPage({ withReadiness: false })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(stubs.getLaunchReadiness).not.toHaveBeenCalled()
+    })
+
+    it('TC-47: shows the first run before installation without blocking the launch', async () => {
+      stubs.getLaunchReadiness.mockResolvedValue(
+        readinessResponse({
+          java: { state: 'ready', reason: null },
+          files: { state: 'not_ready', reason: 'Файлы не установлены' },
+          mods: { state: 'not_needed', reason: null },
+        }),
+      )
+      stubs.executeSteps.mockResolvedValueOnce(undefined)
+      const page = setupPage()
+
+      await vi.waitFor(() => expect(ringNode(page, 'files')?.state).toBe('not_ready'))
+
+      expect(ringNode(page, 'files')?.reason).toBe('Файлы не установлены')
+      expect(ringNode(page, 'files')?.action).toBe('project-settings')
+      expect(ringNode(page, 'java')?.state).toBe('ready')
+      expect(ringNode(page, 'mods')?.state).toBe('not_needed')
+
+      await page.handleLaunch()
+
+      expect(stubs.executeSteps).toHaveBeenCalledTimes(1)
+    })
   })
 })

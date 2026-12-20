@@ -6,10 +6,10 @@ import {
   useCoreStore,
   useLaunchStore,
   useNotificationStore,
-  type ProjectConfig,
 } from '@/05-entities'
+import type { ProjectConfig } from '@/06-shared'
 import { useAddProfile } from '../useAddProfile'
-import { makeProjectConfig } from '@/test-support/fixtures'
+import { makeLauncherConfig, makeProjectConfig } from '@/test-support/fixtures'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -45,25 +45,12 @@ describe('useAddProfile', () => {
     vi.mocked(createServerProfile).mockResolvedValue(makeProjectConfig({ projectName: 'example', online: false, initialized: false }))
     vi.mocked(clearSession).mockResolvedValue(undefined)
     const core = useCoreStore()
-    core.launcherConfig = {
+    core.launcherConfig = makeLauncherConfig({
       launcherPath: '',
-      installId: null,
-      discordActivity: false,
-      keepOldConfigs: true,
-      downloadSpeedLimit: null,
-      autoUpdate: false,
-      systemNotifications: true,
-      debugMode: false,
-      startWithSystem: false,
-      closeAfterLaunch: false,
-      minimizeToTray: true,
-      theme: 'default-dark',
-      animationsEnabled: true,
       projectNames: [],
       currentProject: null,
-      projects: {},
-    }
-    useAccountsStore().logins = ['stale']
+    })
+    useAccountsStore().setLogins('stale', ['stale'])
     const add = useAddProfile()
     add.serverForm.value.serverUrl = '  mc.example.com  '
 

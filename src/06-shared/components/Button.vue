@@ -10,13 +10,15 @@ const props = withDefaults(defineProps<{
 </script>
 
 <template>
-  <button class="btn" :class="{
-      disabled: isDisabled || isLoading,
-      loading: isLoading,
+  <button
+    class="btn"
+    :class="{
+      disabled: props.isDisabled || props.isLoading,
+      loading: props.isLoading,
     }"
-    :aria-busy="isLoading"
+    :aria-busy="props.isLoading"
     :type="props.type"
-    :disabled="isDisabled || isLoading"
+    :disabled="props.isDisabled || props.isLoading"
   >
     <span v-if="isLoading" class="btn__spinner" aria-hidden="true" />
     <slot></slot>
@@ -24,15 +26,17 @@ const props = withDefaults(defineProps<{
 </template>
 
 <style lang="scss">
+$other-variants: '.btn-secondary, .btn-quiet, .btn-danger';
+
 .btn {
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-16);
-  min-height: var(--control-height);
+  gap: calc(var(--space-8) + 1px);
+  padding: 0 calc(var(--space-16) + var(--space-2));
+  height: var(--control-height);
   border: none;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-input);
   background: transparent;
   font-family: inherit;
   font-size: var(--text-body-sm);
@@ -41,7 +45,12 @@ const props = withDefaults(defineProps<{
   letter-spacing: normal;
   text-transform: none;
   cursor: pointer;
-  transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), filter var(--duration-base) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
 
   &:active:not(.disabled) {
     transform: scale(0.98);
@@ -62,38 +71,73 @@ const props = withDefaults(defineProps<{
     animation: btn-spin var(--duration-spin) linear infinite;
   }
 
-  &.btn-primary {
-    background: var(--accent-fill);
-    color: var(--text-on-accent-fill);
+  & .btn__icon {
+    width: var(--icon-size-lg);
+    height: var(--icon-size-lg);
+    flex-shrink: 0;
+  }
+
+  &.btn-sm {
+    height: var(--control-height-sm);
+    padding-inline: var(--space-12);
+
+    .btn__icon {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  &.btn-lg {
+    height: var(--control-height-lg);
+    padding-inline: calc(var(--space-20) + var(--space-2));
+    font-size: var(--text-button-lg);
+    line-height: var(--leading-button-lg);
+  }
+
+  &:not(#{$other-variants}) {
+    padding-inline: calc(var(--space-20) + var(--space-2));
+    border-radius: var(--radius-pill);
+    background: var(--login-accent);
+    color: var(--text-on-accent);
     box-shadow: var(--elevation-inset);
+    font-weight: var(--weight-semibold);
 
     &:hover {
-      filter: brightness(1.12);
+      background: var(--login-accent-hover);
     }
 
     &:active {
-      filter: brightness(0.96);
+      background: var(--login-accent);
+      box-shadow: var(--elevation-inset), inset 0 2px 4px var(--overlay);
     }
   }
 
   &.btn-secondary {
-    background: var(--surface-light);
+    background: var(--surface-input);
     color: var(--login-text-primary);
-    box-shadow: var(--elevation-inset);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
 
     &:hover {
       background: var(--surface-hover);
-      box-shadow: var(--elevation-inset-strong);
+    }
+
+    &:active {
+      background: var(--surface-active);
+      box-shadow: inset 0 0 0 1px var(--border-strong), inset 0 2px 4px var(--overlay);
     }
   }
 
   &.btn-quiet {
     background: transparent;
     color: var(--login-text-secondary);
-    box-shadow: var(--elevation-inset);
 
     &:hover {
       background: var(--surface-light);
+      color: var(--login-text-primary);
+    }
+
+    &:active {
+      background: var(--surface-hover);
       color: var(--login-text-primary);
     }
   }
@@ -104,8 +148,11 @@ const props = withDefaults(defineProps<{
     box-shadow: inset 0 0 0 1px var(--delete-border);
 
     &:hover {
-      background: var(--delete-bg);
       box-shadow: inset 0 0 0 1px var(--delete-text);
+    }
+
+    &:active {
+      box-shadow: inset 0 0 0 1px var(--delete-border);
     }
   }
 
@@ -113,10 +160,13 @@ const props = withDefaults(defineProps<{
     width: 100%;
   }
 
-  &.btn-lg {
-    padding: var(--space-12) var(--space-24);
-    font-size: var(--text-body);
-    min-height: var(--control-height-lg);
+  &:not(#{$other-variants}).btn-sm {
+    padding-inline: var(--space-16);
+  }
+
+  &:not(#{$other-variants}).btn-lg {
+    padding-inline: calc(var(--space-24) + var(--space-2));
+    font-weight: var(--weight-medium);
   }
 }
 

@@ -1,8 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, type VNode } from 'vue'
 import Dropdown from '../Dropdown.vue'
 import PopupShell from '../PopupShell.vue'
+
+const shellSource = readFileSync(
+  join(process.cwd(), 'src/06-shared/components/PopupShell.vue'),
+  'utf-8',
+)
 
 const flushFrames = (): Promise<void> =>
   new Promise((resolve) => {
@@ -48,8 +55,16 @@ describe('PopupShell', () => {
     wrapper.unmount()
   })
 
-  it('names the dialog via aria-labelledby', async () => {
-    const wrapper = mountShell({ ariaLabelledBy: 'popup-message' })
+  it('puts the overlay class on the overlay element', async () => {
+    const wrapper = mountShell({ overlayClass: 'custom-overlay' })
+    await wrapper.vm.$nextTick()
+
+    expect(overlay()?.classList.contains('custom-overlay')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('names the dialog via the labelledby prop or an aria-labelledby attribute', async () => {
+    const wrapper = mountShell({ ariaLabelledby: 'popup-message' })
     await wrapper.vm.$nextTick()
 
     expect(panel()?.getAttribute('aria-labelledby')).toBe('popup-message')
@@ -135,6 +150,60 @@ describe('PopupShell', () => {
     await wrapper.setProps({ visible: true })
     pressEscape()
     expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('PopupShell title', () => {
+  it('renders the title as the dialog heading and names the dialog by it', async () => {
+    const wrapper = mountShell({ title: 'Загрузка Java' })
+    await wrapper.vm.$nextTick()
+
+    const heading = panel()?.querySelector('h2.popup-shell__title')
+    expect(heading?.textContent).toBe('Загрузка Java')
+    expect(panel()?.getAttribute('aria-labelledby')).toBe(heading?.id)
+    expect(panel()?.getAttribute('aria-label')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('keeps an explicit labelledby over the title', async () => {
+    const wrapper = mountShell({ title: 'Загрузка Java', ariaLabelledby: 'popup-message' })
+    await wrapper.vm.$nextTick()
+
+    expect(panel()?.getAttribute('aria-labelledby')).toBe('popup-message')
+    wrapper.unmount()
+  })
+
+  it('renders no heading without a title', async () => {
+    const wrapper = mountShell({ ariaLabel: 'Загрузка Java' })
+    await wrapper.vm.$nextTick()
+
+    expect(panel()?.querySelector('.popup-shell__title')).toBeNull()
+    expect(panel()?.getAttribute('aria-labelledby')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('styles the heading with the shared popup-title mixin', () => {
+    const style = shellSource.slice(shellSource.indexOf('<style'))
+
+    expect(style).toContain('@include mixins.popup-title')
+  })
+})
+
+describe('PopupShell frame', () => {
+  it('draws the overlay with the popup-overlay mixin instead of raw declarations', () => {
+    const style = shellSource.slice(shellSource.indexOf('<style'))
+
+    expect(style).toContain('@include mixins.popup-overlay')
+    expect(style).not.toMatch(/background:\s*#/)
+    expect(style).not.toContain('scoped')
+  })
+
+  it('renders the default slot inside the dialog panel', async () => {
+    const wrapper = mountShell()
+    await wrapper.vm.$nextTick()
+
+    expect(panel()?.querySelector('.shell-slot-btn')).not.toBeNull()
     wrapper.unmount()
   })
 })

@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { authLogins } from '@/06-shared/api'
 import { useAccountsList } from '../useAccountsList'
 import { useAccountsStore, useCoreStore } from '@/05-entities'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -29,7 +30,7 @@ describe('useAccountsList', () => {
 
   it('loads logins for the current project', async () => {
     vi.mocked(authLogins).mockResolvedValue(['alice', 'bob'])
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     await useAccountsList().loadAccounts()
     expect(authLogins).toHaveBeenCalledWith('proj')
@@ -40,7 +41,7 @@ describe('useAccountsList', () => {
 
   it('stores the error message when the ipc call fails', async () => {
     vi.mocked(authLogins).mockRejectedValue(new Error('ipc down'))
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     await useAccountsList().loadAccounts()
     expect(store.loginsError).toBe('ipc down')
@@ -57,11 +58,11 @@ describe('useAccountsList', () => {
         }),
     )
     const coreStore = useCoreStore()
-    coreStore.currentProject = 'proj-a'
+    setProjectScope(coreStore, 'proj-a')
     const store = useAccountsStore()
     const promise = useAccountsList().loadAccounts()
 
-    coreStore.currentProject = 'proj-b'
+    setProjectScope(coreStore, 'proj-b')
     resolveAuth(['stale'])
     await promise
 

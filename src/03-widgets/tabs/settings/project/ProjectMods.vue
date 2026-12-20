@@ -63,16 +63,11 @@ const toggle = (path: string, value: boolean): void => {
           />
         </div>
       </div>
-      <p class="project-mods__hint">
-        Эти моды можно не устанавливать. Отключённые моды убираются из игры при запуске и не перекачиваются при включении
-      </p>
     </div>
   </SettingsSection>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
 .project-mods {
   display: flex;
   flex-direction: column;
@@ -81,19 +76,21 @@ const toggle = (path: string, value: boolean): void => {
   &__list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
   }
 
   &__item {
+    display: flex;
+    align-items: center;
     width: 100%;
+    min-height: var(--nav-row-height);
+
+    & + & {
+      border-top: 1px solid var(--border-subtle);
+    }
   }
 
   &__item .checkbox {
     width: 100%;
-  }
-
-  &__hint {
-    @include mixins.caption-hint(left);
   }
 }
 </style>

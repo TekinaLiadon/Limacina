@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Icon } from '@/06-shared'
 import CpmTabbedPanel from './CpmTabbedPanel.vue'
 import type { CpmTabbedPanelData } from './cpmTabbedPanel'
 import ToolIconButton from './ToolIconButton.vue'
@@ -49,13 +50,7 @@ const clearSelection = (): void => {
           :disabled="!hasAnimation"
           @click="emit('toggle-play')"
         >
-          <svg v-if="isPlaying" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="6" y="4" width="4" height="16" />
-            <rect x="14" y="4" width="4" height="16" />
-          </svg>
-          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="5 3 19 12 5 21 5 3" />
-          </svg>
+          <Icon :type="isPlaying ? 'pause' : 'play'" />
         </ToolIconButton>
         <ToolIconButton
           label="Повторять анимацию"
@@ -63,12 +58,7 @@ const clearSelection = (): void => {
           :aria-pressed="isLooped"
           @click="emit('toggle-loop')"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="17 1 21 5 17 9" />
-            <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-            <polyline points="7 23 3 19 7 15" />
-            <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-          </svg>
+          <Icon type="repeat" />
         </ToolIconButton>
         <span class="cpm-animation-panel__divider" aria-hidden="true" />
         <div class="cpm-animation-panel__speed">

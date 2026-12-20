@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Tooltip } from '@/06-shared'
-import { ELEVATION_MAX, ELEVATION_MIN, MIN_ZOOM_PERCENT, useViewerControls } from './viewerControls'
+import { ELEVATION_MAX, ELEVATION_MIN, MIN_ZOOM_PERCENT, useViewerControls, zoomPercent } from './viewerControls'
 import ToolIconButton from './ToolIconButton.vue'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   fullscreen?: boolean
-}>()
+}>(), {
+  fullscreen: false,
+})
 
 const emit = defineEmits<{
   'toggle-fullscreen': []
@@ -14,14 +16,16 @@ const emit = defineEmits<{
 
 const controls = useViewerControls()
 
-const zoomPercent = computed((): number =>
-  Math.round((controls.fitDistance.value / controls.zoomLevel.value) * 100)
-)
+const percent = computed((): number => zoomPercent(controls.fitDistance.value, controls.zoomLevel.value))
 
 const canZoomIn = computed((): boolean => controls.zoomLevel.value > controls.minZoom)
-const canZoomOut = computed((): boolean => zoomPercent.value > MIN_ZOOM_PERCENT)
+const canZoomOut = computed((): boolean => percent.value > MIN_ZOOM_PERCENT)
 const canRotateUp = computed((): boolean => controls.rotationX.value < ELEVATION_MAX)
 const canRotateDown = computed((): boolean => controls.rotationX.value > ELEVATION_MIN)
+
+const fullscreenLabel = computed((): string =>
+  props.fullscreen ? 'Свернуть просмотр' : 'Развернуть на весь экран',
+)
 
 const toggleAutoRotate = (): void => {
   controls.autoRotate.value = !controls.autoRotate.value
@@ -29,144 +33,126 @@ const toggleAutoRotate = (): void => {
 </script>
 
 <template>
-  <div class="viewer-toolbar" role="toolbar" aria-label="Управление просмотром">
-    <Tooltip content="Приблизить">
-      <ToolIconButton label="Приблизить" icon="plus" :disabled="!canZoomIn" @click="controls.zoomIn" />
-    </Tooltip>
-
+  <div class="viewer-3d__pill">
+    <ToolIconButton
+      class="viewer-3d__pill-button"
+      :size="32"
+      label="Отдалить"
+      icon="minus"
+      :disabled="!canZoomOut"
+      @click="controls.zoomOut"
+    />
     <Tooltip content="Сбросить масштаб">
       <button
-        class="viewer-toolbar__btn viewer-toolbar__btn--percent"
+        type="button"
+        class="viewer-3d__pill-button viewer-3d__pill-button--percent"
         aria-label="Сбросить масштаб"
         @click="controls.resetZoom"
       >
-        {{ zoomPercent }}%
+        {{ percent }}%
       </button>
     </Tooltip>
+    <ToolIconButton
+      class="viewer-3d__pill-button"
+      :size="32"
+      label="Приблизить"
+      icon="plus"
+      :disabled="!canZoomIn"
+      @click="controls.zoomIn"
+    />
+  </div>
 
-    <Tooltip content="Отдалить">
-      <ToolIconButton label="Отдалить" icon="minus" :disabled="!canZoomOut" @click="controls.zoomOut" />
-    </Tooltip>
-
-    <span class="viewer-toolbar__divider" aria-hidden="true" />
-
-    <Tooltip content="Повернуть влево">
-      <ToolIconButton label="Повернуть влево" @click="controls.rotateLeft">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="1 4 1 10 7 10" />
-          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <Tooltip content="Повернуть вправо">
-      <ToolIconButton label="Повернуть вправо" @click="controls.rotateRight">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 4 23 10 17 10" />
-          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <Tooltip content="Повернуть вверх">
-      <ToolIconButton label="Повернуть вверх" :disabled="!canRotateUp" @click="controls.rotateUp">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="18 15 12 9 6 15" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <Tooltip content="Повернуть вниз">
-      <ToolIconButton label="Повернуть вниз" :disabled="!canRotateDown" @click="controls.rotateDown">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <span class="viewer-toolbar__divider" aria-hidden="true" />
-
-    <Tooltip content="Автоповорот">
-      <ToolIconButton
-        label="Автоповорот"
-        :class="{ 'tool-icon-button--active': controls.autoRotate.value }"
-        :aria-pressed="controls.autoRotate.value"
-        @click="toggleAutoRotate"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 4 23 10 17 10" />
-          <polyline points="1 20 1 14 7 14" />
-          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <Tooltip content="Сбросить вид">
-      <ToolIconButton label="Сбросить вид" @click="controls.resetView">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <line x1="22" y1="12" x2="18" y2="12" />
-          <line x1="6" y1="12" x2="2" y2="12" />
-          <line x1="12" y1="6" x2="12" y2="2" />
-          <line x1="12" y1="22" x2="12" y2="18" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
-
-    <span class="viewer-toolbar__divider" aria-hidden="true" />
-
-    <Tooltip :content="fullscreen ? 'Свернуть просмотр' : 'Развернуть на весь экран'">
-      <ToolIconButton
-        :label="fullscreen ? 'Свернуть просмотр' : 'Развернуть на весь экран'"
-        @click="emit('toggle-fullscreen')"
-      >
-        <svg v-if="fullscreen" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="4 14 10 14 10 20" />
-          <polyline points="20 10 14 10 14 4" />
-          <line x1="14" y1="10" x2="21" y2="3" />
-          <line x1="3" y1="21" x2="10" y2="14" />
-        </svg>
-        <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 3 21 3 21 9" />
-          <polyline points="9 21 3 21 3 15" />
-          <line x1="21" y1="3" x2="14" y2="10" />
-          <line x1="3" y1="21" x2="10" y2="14" />
-        </svg>
-      </ToolIconButton>
-    </Tooltip>
+  <div class="viewer-3d__panel" role="toolbar" aria-label="Управление просмотром">
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      label="Повернуть влево"
+      icon="rotate-left"
+      @click="controls.rotateLeft"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      label="Повернуть вправо"
+      icon="rotate-right"
+      @click="controls.rotateRight"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      label="Повернуть вверх"
+      icon="rotate-up"
+      :disabled="!canRotateUp"
+      @click="controls.rotateUp"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      label="Повернуть вниз"
+      icon="rotate-down"
+      :disabled="!canRotateDown"
+      @click="controls.rotateDown"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :class="{ 'tool-icon-button--active': controls.autoRotate.value }"
+      :size="36"
+      label="Автоповорот"
+      icon="auto-rotate"
+      :aria-pressed="controls.autoRotate.value"
+      @click="toggleAutoRotate"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      label="Сбросить вид"
+      icon="reset-view"
+      @click="controls.resetView"
+    />
+    <ToolIconButton
+      class="viewer-3d__panel-button"
+      :size="36"
+      :label="fullscreenLabel"
+      :icon="fullscreen ? 'collapse' : 'fullscreen'"
+      @click="emit('toggle-fullscreen')"
+    />
   </div>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
+@use './viewerPanel';
 
-.viewer-toolbar {
-  @include mixins.tool-panel;
+.viewer-3d__pill {
+  @include viewerPanel.viewer-pill;
+}
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-4);
+.viewer-3d__panel {
+  @include viewerPanel.viewer-toolbar-panel;
+}
 
-  &__btn {
-    @include mixins.tool-button;
+.viewer-3d__pill-button {
+  &--percent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--control-height-sm);
+    min-width: var(--viewer-percent-min-width);
+    padding: 0 var(--space-4);
+    border: none;
+    border-radius: var(--radius-card);
+    background: transparent;
+    font-family: var(--font-body);
+    font-size: var(--text-mono);
+    line-height: var(--leading-mono);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-primary);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
 
-    font-size: var(--text-caption);
-
-    &--percent {
-      width: auto;
-      min-width: var(--viewer-percent-min-width);
-      padding: 0 var(--space-8);
-      font-family: var(--font-mono);
-      font-weight: var(--weight-medium);
-      color: var(--login-text-primary);
-      font-variant-numeric: tabular-nums;
+    &:hover {
+      background: var(--surface-hover);
     }
-  }
-
-  &__divider {
-    @include mixins.tool-divider;
   }
 }
 </style>

@@ -24,8 +24,8 @@ use commands::download::cancel_alternative_java;
 use commands::download::download_alternative_java;
 use commands::download::download_java;
 use commands::download::download_minecraft;
+use commands::download::download_server_additive;
 use commands::download::download_server_file;
-use commands::download::download_server_mods;
 use commands::download::download_server_sync;
 use commands::download::fetch_optional_mods;
 use commands::download::get_java_distributions;
@@ -54,11 +54,14 @@ use commands::profile::{
     create_offline_profile, create_server_profile, delete_project, get_loader_versions,
     get_minecraft_versions, get_server_connect_url, refresh_manifests, save_current_project,
 };
+use commands::readiness::get_launch_readiness;
 use commands::settings_project::available_cpu_cores;
 use commands::settings_project::clear_minecraft_config;
 use commands::settings_project::load_settings_project;
 use commands::settings_project::probe_java_version;
 use commands::settings_project::save_settings_project;
+use commands::settings_project::select_java_folder;
+use commands::start::cancel_launch;
 use commands::start::exit_launcher;
 use commands::start::get_game_state;
 use commands::start::get_launch_state;
@@ -73,6 +76,7 @@ use commands::user_content::{
     read_skin_file, save_offline_skin, set_active_skin, upload_model, upload_skin,
 };
 use tauri::{Emitter, Manager};
+use tauri_plugin_window_state::StateFlags;
 use tokio::sync::Mutex;
 use utils::logger_utils;
 use utils::logger_utils::get_startup_logs;
@@ -205,11 +209,20 @@ pub fn run() {
                 if let Some(path) =
                     commands::cpm_models::extract_cpm_project_path(argv.into_iter().skip(1))
                 {
+                    if let Err(e) =
+                        utils::path_access::approve_selected_file(std::path::Path::new(&path))
+                    {
+                        log_err!("Не удалось одобрить путь проекта CPM {path}: {e:#}");
+                    }
                     let _ = window.emit("cpm-project-open", path);
                 }
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() & !StateFlags::DECORATIONS)
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -219,12 +232,20 @@ pub fn run() {
             None,
         ))
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                utils::path_access::approve_dropped_paths(paths);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 if tray::minimize_to_tray_enabled() && tray::is_available(app) {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+            }
+        })
+        .on_webview_event(|_, event| {
+            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                utils::path_access::approve_dropped_paths(paths);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -254,11 +275,12 @@ pub fn run() {
             get_loader_versions,
             refresh_manifests,
             download_server_file,
-            download_server_mods,
+            download_server_additive,
             download_server_sync,
             fetch_optional_mods,
             open_mods_folder,
             check_files_integrity,
+            get_launch_readiness,
             download_minecraft,
             download_java,
             download_alternative_java,
@@ -269,10 +291,12 @@ pub fn run() {
             exit_launcher,
             get_game_state,
             get_launch_state,
+            cancel_launch,
             kill_game_process,
             save_settings_project,
             load_settings_project,
             probe_java_version,
+            select_java_folder,
             available_cpu_cores,
             clear_minecraft_config,
             get_game_options,
@@ -335,4 +359,67 @@ fn install_panic_hook() {
         utils::file_logger::write_panic(info, &backtrace);
         previous_hook(info);
     }));
+}
+
+#[cfg(test)]
+mod window_config_test {
+    use serde_json::Value;
+
+    fn read_json(raw: &str) -> Value {
+        serde_json::from_str(raw).expect("невалидный JSON")
+    }
+
+    fn main_window(config: &Value) -> &Value {
+        config["app"]["windows"]
+            .as_array()
+            .expect("app.windows должен быть массивом")
+            .iter()
+            .find(|window| {
+                window
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or("main")
+                    == "main"
+            })
+            .expect("окно main не найдено")
+    }
+
+    #[test]
+    fn window_has_no_decorations_and_keeps_sizes() {
+        let config = read_json(include_str!("../tauri.conf.json"));
+        let window = main_window(&config);
+
+        assert_eq!(window["decorations"].as_bool(), Some(false));
+        assert_eq!(window["width"].as_u64(), Some(960));
+        assert_eq!(window["height"].as_u64(), Some(640));
+        assert_eq!(window["minWidth"].as_u64(), Some(520));
+        assert_eq!(window["minHeight"].as_u64(), Some(560));
+        assert_ne!(
+            window.get("resizable").and_then(Value::as_bool),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn capabilities_allow_window_controls() {
+        let capabilities = read_json(include_str!("../capabilities/default.json"));
+        let permissions: Vec<&str> = capabilities["permissions"]
+            .as_array()
+            .expect("permissions должен быть массивом")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+
+        for permission in [
+            "core:window:allow-minimize",
+            "core:window:allow-close",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-start-dragging",
+            "core:window:allow-start-resize-dragging",
+        ] {
+            assert!(permissions.contains(&permission), "нет права {permission}");
+        }
+        assert!(permissions.contains(&"core:window:allow-set-background-color"));
+        assert!(permissions.contains(&"window-state:default"));
+    }
 }

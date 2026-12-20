@@ -17,7 +17,10 @@ vi.mock('three', async (importOriginal) => {
   return { ...actual, TextureLoader: createFakeTextureLoader(textureLoads) }
 })
 
-const mountedScene = vi.hoisted(() => ({ current: null as ShallowRef<THREE.Scene | null> | null }))
+const mountedScene = vi.hoisted(() => ({
+  current: null as ShallowRef<THREE.Scene | null> | null,
+  options: null as Record<string, unknown> | null,
+}))
 
 vi.mock('@/06-shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/06-shared')>()
@@ -25,7 +28,8 @@ vi.mock('@/06-shared', async (importOriginal) => {
   const three = await import('three')
   return {
     ...actual,
-    useThreeScene: () => {
+    useThreeScene: (_container: unknown, options: Record<string, unknown> = {}) => {
+      mountedScene.options = options
       const scene = shallowRef<THREE.Scene | null>(null)
       const camera = shallowRef<THREE.PerspectiveCamera | null>(null)
       mountedScene.current = scene
@@ -217,6 +221,22 @@ describe('useViewerModel', () => {
     expect(modelGroups()).toHaveLength(1)
     expect(model.modelGroup.value).not.toBe(before)
     model.unmount()
+  })
+
+  it('forwards the transparent background option to the shared scene', () => {
+    const container = ref<HTMLDivElement | null>(document.createElement('div'))
+    const { unmount } = withSetup(() => useViewerModel(
+      container,
+      createControls(),
+      {
+        build: (): THREE.Group => new THREE.Group(),
+        onModelShown: (): void => {},
+        background: 'transparent',
+      },
+    ))
+
+    expect(mountedScene.options?.background).toBe('transparent')
+    unmount()
   })
 
   it('disposes the model on unmount even though the scene was cleaned up first', async () => {

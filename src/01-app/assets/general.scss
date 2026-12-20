@@ -60,6 +60,19 @@ a {
   color: var(--accent-text);
 }
 
+.icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+  fill: currentcolor;
+  transition: color var(--duration-base) var(--ease-out);
+
+  &--stroke {
+    fill: none;
+    stroke: currentcolor;
+  }
+}
 
 .eyebrow {
   @include mixins.eyebrow;
@@ -99,7 +112,7 @@ a {
   }
 }
 
-.settings-row {
+.settings-grid > .settings-row {
   width: 100%;
   max-width: var(--settings-row-width);
   margin-inline: auto;

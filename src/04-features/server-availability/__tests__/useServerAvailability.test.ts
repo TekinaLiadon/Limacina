@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import { useCoreStore, useServerStore } from '@/05-entities'
 import { makeProjectConfig } from '@/test-support/fixtures'
 import { SERVER_POLL_FAILURE_THRESHOLD as FAILURE_THRESHOLD } from '../../server-polling/createServerPoller'
+import { seedProjectConfig } from '@/test-support/projectScope'
 
 const api = vi.hoisted(() => ({
   pingLauncherServer: vi.fn(),
@@ -40,7 +41,7 @@ describe('useServerAvailability', () => {
   }
 
   const watchProject = async (online: boolean): Promise<void> => {
-    useCoreStore().projectConfig = makeProjectConfig({ online, serverUrl: 'https://example.com' })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online, serverUrl: 'https://example.com' }))
     await nextTick()
     await vi.advanceTimersByTimeAsync(0)
   }

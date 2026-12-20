@@ -5,6 +5,7 @@ defineProps<{
   modelValue: boolean
   label?: string
   disabled?: boolean
+  ariaLabelledby?: string
 }>()
 
 const emit = defineEmits<{
@@ -22,6 +23,7 @@ const emit = defineEmits<{
       class="checkbox__input"
       :checked="modelValue"
       :disabled="disabled"
+      :aria-labelledby="ariaLabelledby"
       @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
     />
     <span class="checkbox__box">
@@ -60,9 +62,11 @@ const emit = defineEmits<{
   &__box {
     @include mixins.checkbox-box;
 
+    margin-top: 1px;
+
     .checkbox__input:checked + & {
       background: var(--login-accent);
-      box-shadow: var(--elevation-inset);
+      box-shadow: inset 0 -1px 0 var(--overlay);
     }
 
     .checkbox__input:focus-visible + & {
@@ -70,8 +74,12 @@ const emit = defineEmits<{
       outline-offset: var(--focus-ring-offset);
     }
 
-    .checkbox:hover & {
-      box-shadow: var(--elevation-inset-strong);
+    .checkbox:hover .checkbox__input:not(:checked) + & {
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .checkbox:active .checkbox__input:not(:checked) + & {
+      background: var(--surface-active);
     }
   }
 

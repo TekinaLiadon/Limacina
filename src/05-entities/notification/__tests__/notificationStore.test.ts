@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import type { NotificationTone } from '@/06-shared'
 import { useNotificationStore } from '../notificationStore'
+
+interface ToneAwareNotificationStore {
+  tone: NotificationTone | undefined
+  show: (text: string, duration?: number, tone?: NotificationTone) => void
+}
+
+const useToneAwareStore = (): ReturnType<typeof useNotificationStore> & ToneAwareNotificationStore =>
+  useNotificationStore() as unknown as ReturnType<typeof useNotificationStore> & ToneAwareNotificationStore
 
 describe('useNotificationStore', () => {
   beforeEach(() => {
@@ -91,6 +100,27 @@ describe('useNotificationStore', () => {
     expect(store.popupVisible).toBe(false)
   })
 
+  it('confirm hands the tone and labels to the popup and clears them when it resolves', async () => {
+    const store = useNotificationStore()
+
+    const plain = store.confirm('Удалить?')
+    expect(store.popupTone).toBeUndefined()
+    expect(store.popupConfirmLabel).toBeUndefined()
+    store.resolvePopup(false)
+    await plain
+
+    const danger = store.confirm('Удалить аккаунт?', { tone: 'danger', confirmLabel: 'Удалить', cancelLabel: 'Отмена' })
+    expect(store.popupTone).toBe('danger')
+    expect(store.popupConfirmLabel).toBe('Удалить')
+    expect(store.popupCancelLabel).toBe('Отмена')
+
+    store.resolvePopup(true)
+    await danger
+    expect(store.popupTone).toBeUndefined()
+    expect(store.popupConfirmLabel).toBeUndefined()
+    expect(store.popupCancelLabel).toBeUndefined()
+  })
+
   it('runConfirmed performs the action after confirmation', async () => {
     const store = useNotificationStore()
     const action = vi.fn()
@@ -122,5 +152,48 @@ describe('useNotificationStore', () => {
     const pending = store.runConfirmed('Удалить?', action)
     store.resolvePopup(true)
     await expect(pending).rejects.toThrow('boom')
+  })
+
+  it('keeps the tone out of the state when none is passed', () => {
+    const store = useToneAwareStore()
+    store.show('Готово')
+
+    expect(store.tone).toBeUndefined()
+  })
+
+  it('stores the tone passed to show and hands it to the consumer', () => {
+    const store = useToneAwareStore()
+    store.show('Готово', 3000, 'success')
+
+    expect(store.tone).toBe('success')
+    expect(store.message).toBe('Готово')
+    expect(store.visible).toBe(true)
+  })
+
+  it('replaces the tone together with the message', () => {
+    const store = useToneAwareStore()
+    store.show('Первая', 1000, 'success')
+    store.show('Вторая', 5000, 'error')
+
+    expect(store.tone).toBe('error')
+    expect(store.message).toBe('Вторая')
+  })
+
+  it('hide resets the tone', () => {
+    const store = useToneAwareStore()
+    store.show('Готово', 3000, 'success')
+    store.hide()
+
+    expect(store.tone).toBeUndefined()
+    expect(store.visible).toBe(false)
+  })
+
+  it('resets the tone when the timer expires', () => {
+    const store = useToneAwareStore()
+    store.show('Готово', 1000, 'accent')
+    vi.advanceTimersByTime(1000)
+
+    expect(store.visible).toBe(false)
+    expect(store.tone).toBeUndefined()
   })
 })

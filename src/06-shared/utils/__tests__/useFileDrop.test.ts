@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
 import { useFileDrop } from '../useFileDrop'
 import { withSetup } from '@/test-support/withSetup'
 
@@ -126,5 +127,33 @@ describe('useFileDrop', () => {
     unmount()
 
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts and stops listening when the enabled flag changes', async () => {
+    const enabled = ref(false)
+    const onDrop = vi.fn()
+    const onError = vi.fn()
+    const { result, unmount } = withSetup(() =>
+      useFileDrop({ accept: ['cpmproject'], onDrop, onError, enabled: (): boolean => enabled.value }),
+    )
+
+    expect(webview.onDragDropEvent).not.toHaveBeenCalled()
+    enabled.value = true
+    await nextTick()
+    await waitHandler()
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.cpmproject'] } })
+    expect(result.isDragOver.value).toBe(true)
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.cpmproject'] } })
+    expect(onDrop).toHaveBeenCalledWith('/tmp/hero.cpmproject')
+
+    enabled.value = false
+    await nextTick()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(result.isDragOver.value).toBe(false)
+
+    enabled.value = true
+    await nextTick()
+    await vi.waitFor(() => expect(webview.onDragDropEvent).toHaveBeenCalledTimes(2))
+    unmount()
   })
 })

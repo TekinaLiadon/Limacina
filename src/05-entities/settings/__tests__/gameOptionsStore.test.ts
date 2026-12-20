@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useGameOptionsStore } from '../gameOptionsStore'
-import type { GameOptions } from '../../core/types'
+import type { GameOptions } from '@/06-shared'
 
 const makeOptions = (overrides: Partial<GameOptions> = {}): GameOptions =>
   ({ fov: 70, resourcePacks: [], ...overrides }) as unknown as GameOptions

@@ -7,9 +7,11 @@ import {
   getJavaVersion,
   listenJavaDownloadSteps,
 } from '@/06-shared/api'
-import { reportError, STEP_IDS } from '@/06-shared'
-import { useCoreStore, useNotificationStore, type JavaDistribution, type LauncherConfig, type StepEvent } from '@/05-entities'
+import { reportError, STEP_IDS, type JavaDistribution, type StepEvent } from '@/06-shared'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { useAlternativeJava } from '../useAlternativeJava'
+import { flushAsync } from '@/test-support/async'
+import { makeLauncherConfig } from '@/test-support/fixtures'
 
 const sendSystemNotification = vi.hoisted(() => vi.fn())
 
@@ -39,34 +41,9 @@ const makeDistribution = (name: string): JavaDistribution => ({
   apiParameter: `${name}-api`,
 })
 
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: false,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
-
 describe('useAlternativeJava', () => {
   let emitJavaStep: ((event: StepEvent) => void) | undefined
   let unlistenJavaSteps: Mock
-
-  const flushSubscription = async (): Promise<void> => {
-    await Promise.resolve()
-    await Promise.resolve()
-  }
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -85,7 +62,7 @@ describe('useAlternativeJava', () => {
       return unlistenJavaSteps
     })
     vi.mocked(reportError).mockClear()
-    useCoreStore().launcherConfig = makeLauncherConfig()
+    useCoreStore().launcherConfig = makeLauncherConfig({ systemNotifications: false })
   })
 
   afterEach(() => {
@@ -267,7 +244,7 @@ describe('useAlternativeJava', () => {
     await java.openPopup('1.20.1')
 
     const pending = java.startDownload()
-    await flushSubscription()
+    await flushAsync()
 
     expect(emitJavaStep).toBeDefined()
     emitJavaStep?.({ type: 'progress', id: STEP_IDS.javaAltDownload, current: 5 * megabyte, total: 10 * megabyte })
@@ -310,7 +287,7 @@ describe('useAlternativeJava', () => {
     await java.openPopup('1.20.1')
 
     const pending = java.startDownload()
-    await flushSubscription()
+    await flushAsync()
     emitJavaStep?.({ type: 'progress', id: STEP_IDS.javaAltDownload, current: 1024, total: 4096 })
 
     await java.cancelDownload()
@@ -353,7 +330,7 @@ describe('useAlternativeJava', () => {
     await java.openPopup('1.20.1')
 
     const pending = java.startDownload()
-    await flushSubscription()
+    await flushAsync()
     emitJavaStep?.({ type: 'progress', id: STEP_IDS.javaAltDownload, current: 1024, total: 4096 })
     expect(java.downloaded.value).toBe(1024)
     expect(java.total.value).toBe(4096)
@@ -387,7 +364,7 @@ describe('useAlternativeJava', () => {
     await java.openPopup('1.20.1')
 
     const pending = java.startDownload()
-    await flushSubscription()
+    await flushAsync()
 
     java.closePopup()
     expect(cancelAlternativeJava).toHaveBeenCalledTimes(1)
@@ -420,7 +397,7 @@ describe('useAlternativeJava', () => {
     await java.openPopup('1.20.1')
 
     const pending = java.startDownload()
-    await flushSubscription()
+    await flushAsync()
 
     await java.cancelDownload()
     releaseDownload()

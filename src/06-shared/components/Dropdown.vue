@@ -28,11 +28,9 @@ const selectedTitle = computed((): string => {
   return selected?.title ?? props.modelValue
 })
 
-function isSelected(value: string): boolean {
-  return value === props.modelValue
-}
+const isSelected = (value: string): boolean => value === props.modelValue
 
-function handleSelect(value: string): void {
+const handleSelect = (value: string): void => {
   emit('update:modelValue', value)
   baseRef.value?.close()
 }
@@ -43,7 +41,7 @@ function handleSelect(value: string): void {
     ref="baseRef"
     :options="props.options"
     :title="selectedTitle"
-    :width="width"
+    :width="props.width"
     :max-visible="props.maxVisible"
     :disabled="props.disabled"
     :open-up="props.openUp"

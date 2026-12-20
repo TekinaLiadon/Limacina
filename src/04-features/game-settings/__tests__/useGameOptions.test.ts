@@ -8,9 +8,14 @@ import {
   saveGameOptions,
   saveGlobalGameOptions,
 } from '@/06-shared/api'
-import { useCoreStore, useGameOptionsStore, useNotificationStore, useSettingsDirtyStore, type GameOptions, type GameOptionsData } from '@/05-entities'
+import { useCoreStore, useGameOptionsStore, useNotificationStore, useSettingsDirtyStore } from '@/05-entities'
+import type {
+  GameOptions,
+  GameOptionsData,
+} from '@/06-shared'
 import { DEFAULT_GAME_OPTIONS, useGameOptions } from '../useGameOptions'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -36,7 +41,7 @@ describe('useGameOptions', () => {
     vi.mocked(importGlobalGameOptions).mockReset()
     vi.mocked(saveGameOptions).mockReset()
     vi.mocked(saveGlobalGameOptions).mockReset()
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
   })
 
   afterEach(() => {
@@ -87,7 +92,7 @@ describe('useGameOptions', () => {
     const options = setupOptions()
     await vi.waitFor(() => expect(options.isLoading.value).toBe(false))
 
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     vi.mocked(getGameOptions).mockRejectedValue(new Error('beta unreadable'))
     await vi.waitFor(() => expect(options.loadError.value).toBe('beta unreadable'))
 
@@ -110,7 +115,7 @@ describe('useGameOptions', () => {
     const options = setupOptions()
     await vi.waitFor(() => expect(getGameOptions).toHaveBeenCalledTimes(1))
 
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     await vi.waitFor(() => expect(options.options.value.fov).toBe(60))
 
     releaseAlpha(makeData({ fov: 110 }))
@@ -131,7 +136,7 @@ describe('useGameOptions', () => {
     const options = setupOptions()
     await vi.waitFor(() => expect(getGameOptions).toHaveBeenCalledTimes(1))
 
-    core.currentProject = ''
+    setProjectScope(core, '')
     releaseAlpha(makeData({ fov: 110 }))
     await flushPromises()
 
@@ -229,7 +234,7 @@ describe('useGameOptions', () => {
     if (!saved) return
 
     setActivePinia(createPinia())
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     vi.mocked(getGameOptions).mockResolvedValue(makeData(saved, { versionReady: false }))
     const reloaded = setupOptions()
     await vi.waitFor(() => expect(reloaded.isLoading.value).toBe(false))
@@ -262,7 +267,7 @@ describe('useGameOptions', () => {
     vi.mocked(getGameOptions).mockResolvedValue(makeData())
     const core = useCoreStore()
     vi.mocked(saveGameOptions).mockImplementation(async () => {
-      core.currentProject = 'beta'
+      setProjectScope(core, 'beta')
     })
     const options = setupOptions()
     await vi.waitFor(() => expect(options.isLoading.value).toBe(false))
@@ -340,7 +345,7 @@ describe('useGameOptions', () => {
     )
     const pending = options.handleImportGlobal()
 
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     await vi.waitFor(() => expect(options.options.value.fov).toBe(55))
 
     releaseImport({ ...DEFAULT_GAME_OPTIONS, fov: 33 })

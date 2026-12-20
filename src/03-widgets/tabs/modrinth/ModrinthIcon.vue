@@ -57,8 +57,8 @@ watch(
   overflow: hidden;
 
   &--sm {
-    width: var(--modrinth-icon-size-sm);
-    height: var(--modrinth-icon-size-sm);
+    width: var(--control-icon-area);
+    height: var(--control-icon-area);
   }
 
   &--lg {

@@ -1,6 +1,24 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "entry": ["steiger.config.ts"],
-  "ignore": ["legacy/**"],
-  "ignoreBinaries": ["typos"]
+  "ignoreBinaries": ["typos"],
+  "rules": {
+    "binaries": "error",
+    "catalog": "error",
+    "catalogReferences": "error",
+    "cycles": "error",
+    "dependencies": "error",
+    "devDependencies": "error",
+    "duplicates": "error",
+    "enumMembers": "error",
+    "exports": "error",
+    "files": "error",
+    "namespaceMembers": "error",
+    "nsExports": "error",
+    "nsTypes": "error",
+    "optionalPeerDependencies": "error",
+    "types": "error",
+    "unlisted": "error",
+    "unresolved": "error"
+  }
 }

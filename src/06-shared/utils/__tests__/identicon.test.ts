@@ -106,12 +106,12 @@ describe('generateIdenticon', () => {
     }
   })
 
-  it('clips the picture with a centered circle', () => {
+  it('draws a square picture without a circle mask so CSS rounds its corners', () => {
     const context = new FakeCanvasContext()
     attachCanvas(context)
     generateIdenticon('steve')
 
-    expect(context.circles).toEqual([{ x: SIZE / 2, y: SIZE / 2, r: SIZE / 2 }])
+    expect(context.circles).toEqual([])
     expect(context.rects[0]).toEqual({ x: 0, y: 0, style: expect.stringContaining('hsl(') })
   })
 })

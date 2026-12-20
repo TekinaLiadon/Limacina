@@ -30,3 +30,10 @@ export function formatDate(value: string | null): string {
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleDateString('ru-RU')
 }
+
+export function formatLongDate(value?: string | null): string {
+  if (value === undefined || value === null || value === '') return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '')
+}

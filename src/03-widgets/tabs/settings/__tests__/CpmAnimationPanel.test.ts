@@ -187,6 +187,21 @@ describe('CpmAnimationPanel', () => {
     ])
   })
 
+  it('reflects the playing and loop state in its accessible controls', () => {
+    const wrapper = mountPanel(['head-helmet'], { isPlaying: true, isLooped: true })
+
+    expect(wrapper.find('[aria-label="Пауза"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Повторять анимацию"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.text()).toContain('1×')
+  })
+
+  it('disables speed controls at the configured limits', () => {
+    const wrapper = mountPanel([], { speed: 0.25, canSpeedDown: false, canSpeedUp: true })
+
+    expect(wrapper.find('[aria-label="Замедлить анимацию"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[aria-label="Ускорить анимацию"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('shows an empty state without groups', () => {
     const wrapper = mountPanel([], { data: { tabs: [] } })
 

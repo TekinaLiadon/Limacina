@@ -11,6 +11,7 @@ import {
   MIN_LOGIN_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from '@/05-entities'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -26,7 +27,7 @@ const setupAuth = () => {
 }
 
 const fillLoginForm = (): void => {
-  useCoreStore().currentProject = 'proj'
+  setProjectScope(useCoreStore(), 'proj')
   useAccountsStore().loginFormData = {
     username: 'user',
     password: 'password',
@@ -48,7 +49,7 @@ describe('useAuth', () => {
     const { auth, unmount } = setupAuth()
     expect(auth.isLoginValid.value).toBe(false)
 
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     expect(auth.isLoginValid.value).toBe(false)
 
     useAccountsStore().loginFormData.username = 'user'
@@ -60,7 +61,7 @@ describe('useAuth', () => {
   })
 
   it('validates the login by its trimmed length', () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
@@ -74,7 +75,7 @@ describe('useAuth', () => {
   })
 
   it('requires matching filled passwords for registration', () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
@@ -92,7 +93,7 @@ describe('useAuth', () => {
   })
 
   it('explains the login requirement while the registration login is too short', () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
@@ -108,7 +109,7 @@ describe('useAuth', () => {
   })
 
   it('explains the login requirement for a space-padded registration login', () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
@@ -121,7 +122,7 @@ describe('useAuth', () => {
   })
 
   it('explains the password requirement while the registration password is too short', () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
@@ -137,16 +138,18 @@ describe('useAuth', () => {
   })
 
   it('prefills the login from saved accounts on mount', () => {
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
-    store.logins = ['alice', 'bob']
+    store.setLogins('proj', ['alice', 'bob'])
     const { unmount } = setupAuth()
     expect(store.loginFormData.username).toBe('alice')
     unmount()
   })
 
   it('does not overwrite a typed username on mount', () => {
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
-    store.logins = ['alice']
+    store.setLogins('proj', ['alice'])
     store.loginFormData.username = 'carol'
     const { unmount } = setupAuth()
     expect(store.loginFormData.username).toBe('carol')
@@ -154,9 +157,10 @@ describe('useAuth', () => {
   })
 
   it('skips the prefill for an already logged in user', () => {
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     store.session = { uuid: 'u-1', username: 'alice' }
-    store.logins = ['alice']
+    store.setLogins('proj', ['alice'])
     const { unmount } = setupAuth()
     expect(store.loginFormData.username).toBe('')
     unmount()
@@ -238,7 +242,7 @@ describe('useAuth', () => {
   })
 
   it('trims the username before sending it to the backend', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     useAccountsStore().loginFormData = {
       username: '  user  ',
       password: 'password',
@@ -325,7 +329,7 @@ describe('useAuth', () => {
     fillLoginForm()
     useAccountsStore().showAuthForm = true
     vi.mocked(authLogin).mockImplementationOnce(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       useAccountsStore().reset()
     })
     vi.mocked(getSessionInfo).mockResolvedValue({ uuid: 'u-1', username: 'user' })
@@ -348,7 +352,7 @@ describe('useAuth', () => {
     accounts.showAuthForm = true
     vi.mocked(authLogin).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockImplementationOnce(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       accounts.authLoading = true
       return { uuid: 'u-1', username: 'user' }
     })
@@ -366,7 +370,7 @@ describe('useAuth', () => {
   })
 
   it('keeps the shared loading flag when the registration completes after a project switch', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const accounts = useAccountsStore()
     accounts.showAuthForm = true
     accounts.registerFormData = {
@@ -375,7 +379,7 @@ describe('useAuth', () => {
       confirmPassword: 'password',
     }
     vi.mocked(authRegister).mockImplementationOnce(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       accounts.authLoading = true
     })
     const { auth, unmount } = setupAuth()
@@ -392,7 +396,7 @@ describe('useAuth', () => {
     fillLoginForm()
     useAccountsStore().showAuthForm = true
     vi.mocked(authLogin).mockImplementation(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       throw new Error('Неверный пароль')
     })
     const { auth, unmount } = setupAuth()
@@ -405,7 +409,7 @@ describe('useAuth', () => {
   })
 
   it('registers, resets the form and switches to the login tab', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     useAccountsStore().registerFormData = {
       login: 'user',
       password: 'password',
@@ -427,7 +431,7 @@ describe('useAuth', () => {
   })
 
   it('trims the registration login before sending it to the backend', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     useAccountsStore().registerFormData = {
       login: '  user  ',
       password: 'password',
@@ -443,7 +447,7 @@ describe('useAuth', () => {
   })
 
   it('surfaces the registration error and keeps the form', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     store.showAuthForm = true
     store.registerFormData = {
@@ -500,7 +504,7 @@ describe('useAuth', () => {
   })
 
   it('wipes the registration passwords when the form is closed after a failed registration', async () => {
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
     const store = useAccountsStore()
     store.showAuthForm = true
     store.registerFormData = {

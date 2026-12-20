@@ -1,16 +1,25 @@
-import { useCoreStore, useNotificationStore, useOptionalModsStore, type StepEvent } from '@/05-entities'
+import { watch } from 'vue'
+import { useCoreStore, useNotificationStore, useOptionalModsStore } from '@/05-entities'
 import { fetchOptionalMods, listenLaunchSteps } from '@/06-shared/api'
-import { createSingletonListeners, OPTIONAL_SYNC_STEP_IDS, reportError } from '@/06-shared'
+import {
+  captureProjectScope,
+  createSingletonListeners,
+  OPTIONAL_SYNC_STEP_IDS,
+  reportError,
+  type StepEvent,
+} from '@/06-shared'
 
 const OPTIONAL_LIST_ERROR = 'Не удалось получить список необязательных модов'
 const OPTIONAL_SYNC_WARNING = 'Не удалось синхронизировать необязательные моды'
 const SYNC_WARNING_LISTENERS_ERROR = 'Не удалось запустить поток предупреждений о синхронизации необязательных модов'
 
 const syncWarningListeners = createSingletonListeners()
+let isProjectWatchStarted = false
 
 export function useOptionalMods(): {
   loadList: () => Promise<void>
   startSyncWarnings: () => Promise<void>
+  startProjectSync: () => void
 } {
   const coreStore = useCoreStore()
   const optionalModsStore = useOptionalModsStore()
@@ -22,12 +31,16 @@ export function useOptionalMods(): {
   }
 
   const loadList = async (): Promise<void> => {
+    const scope = captureProjectScope((): string => coreStore.currentProject)
+    if (!scope.project) return
     try {
       if (!isListAvailable()) {
-        optionalModsStore.reset()
+        optionalModsStore.reset(scope.project)
         return
       }
-      optionalModsStore.setList(await fetchOptionalMods())
+      const entries = await fetchOptionalMods()
+      if (!scope.isCurrent()) return
+      optionalModsStore.setList(scope.project, entries)
     } catch (e: unknown) {
       reportError(OPTIONAL_LIST_ERROR, e)
     }
@@ -49,8 +62,17 @@ export function useOptionalMods(): {
     }
   }
 
+  const startProjectSync = (): void => {
+    if (isProjectWatchStarted) return
+    isProjectWatchStarted = true
+    watch((): string => coreStore.currentProject, (): void => {
+      void loadList()
+    })
+  }
+
   return {
     loadList,
     startSyncWarnings,
+    startProjectSync,
   }
 }

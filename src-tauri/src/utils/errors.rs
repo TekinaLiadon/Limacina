@@ -153,6 +153,12 @@ impl LauncherError {
         )
     }
 
+    pub fn is_cancelled_error(error: &anyhow::Error) -> bool {
+        error
+            .chain()
+            .any(|cause| matches!(cause.downcast_ref::<Self>(), Some(Self::Cancelled)))
+    }
+
     pub fn classify<T>(result: Result<T>, wrap: impl FnOnce(String) -> Self) -> Result<T> {
         result.map_err(|e| {
             let typed = e

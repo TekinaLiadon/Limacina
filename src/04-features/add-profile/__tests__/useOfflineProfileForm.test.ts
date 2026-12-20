@@ -10,8 +10,8 @@ import {
 import {
   useLaunchStore,
   useNotificationStore,
-  type ProjectConfig,
 } from '@/05-entities'
+import type { ProjectConfig } from '@/06-shared'
 import { useAddProfile } from '../useAddProfile'
 import { useOfflineProfileForm } from '../useOfflineProfileForm'
 import { makeProjectConfig } from '@/test-support/fixtures'

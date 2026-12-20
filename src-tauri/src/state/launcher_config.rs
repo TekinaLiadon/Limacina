@@ -297,6 +297,20 @@ impl LauncherConfig {
         }
     }
 
+    pub fn normalize_current_project(&mut self) -> bool {
+        let valid = self
+            .current_project
+            .as_deref()
+            .is_some_and(|name| self.project_names.iter().any(|project| project == name));
+        if valid {
+            return false;
+        }
+        let next = self.project_names.first().cloned();
+        let changed = self.current_project != next;
+        self.current_project = next;
+        changed
+    }
+
     pub fn apply_default_project(&mut self) -> bool {
         if !self.project_names.is_empty() || crate::utils::env_info::is_offline_build() {
             return false;
@@ -440,6 +454,30 @@ mod tests {
             parsed.install_id.as_deref(),
             Some("v1-0123456789abcdef0123456789abcdef")
         );
+    }
+
+    #[test]
+    fn normalize_current_project_prefers_saved_then_first() {
+        let mut config = LauncherConfig {
+            project_names: vec!["Alpha".to_string(), "Beta".to_string()],
+            ..Default::default()
+        };
+        assert!(config.normalize_current_project());
+        assert_eq!(config.current_project.as_deref(), Some("Alpha"));
+        assert!(!config.normalize_current_project());
+
+        config.current_project = Some("Beta".to_string());
+        assert!(!config.normalize_current_project());
+        assert_eq!(config.current_project.as_deref(), Some("Beta"));
+
+        config.current_project = Some("Removed".to_string());
+        assert!(config.normalize_current_project());
+        assert_eq!(config.current_project.as_deref(), Some("Alpha"));
+
+        config.project_names.clear();
+        config.current_project = Some("Alpha".to_string());
+        assert!(config.normalize_current_project());
+        assert_eq!(config.current_project, None);
     }
 
     #[test]

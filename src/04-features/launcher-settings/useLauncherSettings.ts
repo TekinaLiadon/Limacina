@@ -3,10 +3,7 @@ import {
   useCoreStore,
   useNotificationStore,
   bindSettingsDirtyTab,
-  type AppInitData,
   type LauncherBehaviorForm,
-  type LauncherConfig,
-  type LauncherSettingsPayload,
 } from '@/05-entities'
 import { getErrorMessage, saveLauncherSettings, saveLauncherConfig, getAppInitData } from '@/06-shared/api'
 import {
@@ -23,6 +20,9 @@ import {
   useAsyncAction,
   runScopedAction,
   objectKeys,
+  type AppInitData,
+  type LauncherConfig,
+  type LauncherSettingsPayload,
 } from '@/06-shared'
 
 type LauncherFormField = keyof LauncherBehaviorForm

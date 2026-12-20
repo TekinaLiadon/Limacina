@@ -1,5 +1,5 @@
 use crate::state::launcher_config::LauncherConfig;
-use crate::utils::env_info::{default_server_url, normalize_server_url};
+use crate::utils::env_info::{default_server_url, is_safe_relative_path, normalize_server_url};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -40,10 +40,77 @@ pub struct ProjectConfig {
 
     #[serde(default)]
     pub optional_mods: Vec<String>,
+
+    #[serde(default = "default_sync_folders")]
+    pub sync_folders: Vec<String>,
+
+    #[serde(default)]
+    pub additive_folders: Vec<String>,
 }
 
 pub(crate) fn default_true() -> bool {
     true
+}
+
+pub(crate) fn default_sync_folders() -> Vec<String> {
+    vec!["mods".to_string()]
+}
+
+fn normalize_folder(raw: &str) -> Option<String> {
+    let cleaned = raw.trim().replace('\\', "/");
+    let folder = cleaned.trim_matches('/');
+    if folder.is_empty() || !is_safe_relative_path(folder) {
+        return None;
+    }
+    if folder
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return None;
+    }
+    if folder == "optional-mods" || folder.starts_with("optional-mods/") {
+        return None;
+    }
+    Some(folder.to_string())
+}
+
+fn folders_overlap(left: &str, right: &str) -> bool {
+    left == right
+        || left.starts_with(&format!("{right}/"))
+        || right.starts_with(&format!("{left}/"))
+}
+
+pub fn normalize_sync_folders(folders: &[String]) -> Vec<String> {
+    let mut normalized: Vec<String> = Vec::new();
+    for raw in folders {
+        let Some(folder) = normalize_folder(raw) else {
+            continue;
+        };
+        if !normalized.iter().any(|existing| existing == &folder) {
+            normalized.push(folder);
+        }
+    }
+    normalized
+}
+
+pub fn normalize_additive_folders(folders: &[String], sync_folders: &[String]) -> Vec<String> {
+    let strict = normalize_sync_folders(sync_folders);
+    let mut normalized: Vec<String> = Vec::new();
+    for raw in folders {
+        let Some(folder) = normalize_folder(raw) else {
+            continue;
+        };
+        if strict
+            .iter()
+            .any(|sync_folder| folders_overlap(&folder, sync_folder))
+        {
+            continue;
+        }
+        if !normalized.iter().any(|existing| existing == &folder) {
+            normalized.push(folder);
+        }
+    }
+    normalized
 }
 
 impl Default for ProjectConfig {
@@ -64,11 +131,21 @@ impl Default for ProjectConfig {
             server_url: None,
             auto_join_server: false,
             optional_mods: Vec::new(),
+            sync_folders: default_sync_folders(),
+            additive_folders: Vec::new(),
         }
     }
 }
 
 impl ProjectConfig {
+    pub fn normalized_sync_folders(&self) -> Vec<String> {
+        normalize_sync_folders(&self.sync_folders)
+    }
+
+    pub fn normalized_additive_folders(&self) -> Vec<String> {
+        normalize_additive_folders(&self.additive_folders, &self.sync_folders)
+    }
+
     pub fn resolved_server_url(&self) -> Option<String> {
         match self.server_url.as_deref() {
             Some(url) if !url.trim().is_empty() => {
@@ -255,6 +332,129 @@ maxMemory = "-Xmx4G"
         let parsed: ProjectConfig = toml::from_str(&toml_string).expect("разбор TOML");
 
         assert_eq!(parsed.cpu_cores, Some(4));
+    }
+
+    #[test]
+    fn sync_folders_default_to_mods_and_keep_explicit_empty_list() {
+        let old = r#"
+projectName = "Cordelia"
+mcVersion = "1.21.1"
+modLoader = "fabric"
+jvmArgs = []
+minMemory = "-Xms512M"
+maxMemory = "-Xmx4G"
+"#;
+        let parsed: ProjectConfig = toml::from_str(old).expect("старый TOML без syncFolders");
+        assert_eq!(parsed.sync_folders, vec!["mods".to_string()]);
+        assert!(
+            parsed.additive_folders.is_empty(),
+            "без additiveFolders список добавочных папок пуст"
+        );
+
+        let empty = format!("{old}\nsyncFolders = []\n");
+        let parsed_empty: ProjectConfig =
+            toml::from_str(&empty).expect("TOML с пустым syncFolders");
+        assert!(parsed_empty.sync_folders.is_empty());
+    }
+
+    #[test]
+    fn additive_folders_load_from_toml_and_default_to_empty() {
+        let missing: ProjectConfig = toml::from_str(
+            r#"
+projectName = "Cordelia"
+mcVersion = "1.21.1"
+modLoader = "fabric"
+jvmArgs = []
+minMemory = "-Xms512M"
+maxMemory = "-Xmx4G"
+"#,
+        )
+        .expect("TOML без additiveFolders");
+        assert!(missing.additive_folders.is_empty());
+
+        let explicit: ProjectConfig = toml::from_str(
+            r#"
+projectName = "Cordelia"
+mcVersion = "1.21.1"
+modLoader = "fabric"
+jvmArgs = []
+minMemory = "-Xms512M"
+maxMemory = "-Xmx4G"
+syncFolders = ["mods"]
+additiveFolders = ["configs", "resourcepacks"]
+"#,
+        )
+        .expect("TOML с additiveFolders");
+        assert_eq!(
+            explicit.additive_folders,
+            vec!["configs".to_string(), "resourcepacks".to_string()]
+        );
+    }
+
+    #[test]
+    fn normalize_additive_folders_cleans_paths_and_excludes_sync_overlap() {
+        let sync = vec!["mods".to_string(), "strict/sub".to_string()];
+        let additive = vec![
+            " configs/ ".to_string(),
+            "configs\\nested".to_string(),
+            "resourcepacks".to_string(),
+            "configs".to_string(),
+            "mods".to_string(),
+            "mods/extra".to_string(),
+            "strict".to_string(),
+            "strict/sub".to_string(),
+            "strict/sub/nested".to_string(),
+            "../escape".to_string(),
+            "optional-mods".to_string(),
+            "optional-mods/extra".to_string(),
+            ".".to_string(),
+        ];
+
+        assert_eq!(
+            normalize_additive_folders(&additive, &sync),
+            vec![
+                "configs".to_string(),
+                "configs/nested".to_string(),
+                "resourcepacks".to_string()
+            ]
+        );
+        let config = ProjectConfig {
+            sync_folders: sync,
+            additive_folders: additive,
+            ..ProjectConfig::default()
+        };
+        assert_eq!(
+            config.normalized_additive_folders(),
+            vec![
+                "configs".to_string(),
+                "configs/nested".to_string(),
+                "resourcepacks".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn normalize_sync_folders_cleans_paths_and_skips_optional_mods() {
+        let folders = vec![
+            " mods/ ".to_string(),
+            "/config".to_string(),
+            "config\\sub".to_string(),
+            "mods".to_string(),
+            "../escape".to_string(),
+            "optional-mods".to_string(),
+            "optional-mods/extra".to_string(),
+            ".".to_string(),
+            "a/../b".to_string(),
+        ];
+
+        assert_eq!(
+            normalize_sync_folders(&folders),
+            vec![
+                "mods".to_string(),
+                "config".to_string(),
+                "config/sub".to_string()
+            ]
+        );
     }
 
     #[test]

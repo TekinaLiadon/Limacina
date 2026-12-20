@@ -51,9 +51,19 @@ pub fn cleanup_part_files(root: &Path) -> u64 {
 }
 
 async fn fetch_response(url: &str) -> Result<reqwest::Response> {
-    let response = http_client().get(url).send().await.map_err(|e| {
-        LauncherError::Download(format!("Не удалось выполнить запрос к {url}: {e:#}"))
-    })?;
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+    let request = http_client().get(url).send();
+    tokio::pin!(request);
+    let response = tokio::select! {
+        result = &mut request => result.map_err(|e| {
+            LauncherError::Download(format!("Не удалось выполнить запрос к {url}: {e:#}"))
+        })?,
+        _ = crate::state::launch_state::wait_until_cancelled(None) => {
+            return Err(LauncherError::Cancelled.into());
+        }
+    };
     let response = response
         .error_for_status()
         .map_err(|e| LauncherError::HttpStatus {
@@ -176,14 +186,6 @@ async fn download_file_inner(
     max_bytes: Option<u64>,
     hooks: DownloadHooks<'_>,
 ) -> Result<()> {
-    if dest.exists() {
-        tokio::fs::remove_file(dest).await.map_err(|e| {
-            LauncherError::DiskIo(format!(
-                "Не удалось удалить существующий файл {dest:?} перед загрузкой: {e:#}"
-            ))
-        })?;
-    }
-
     let response = fetch_response(url).await?;
     write_stream_to_atomic_limited(response, dest, url, max_bytes, hooks).await?;
     Ok(())
@@ -269,17 +271,30 @@ where
     let total = response.content_length().unwrap_or(0);
     let mut stream = response.bytes_stream();
     let mut total_bytes: u64 = 0;
-    while let Some(item) = stream.next().await {
+    loop {
         if hooks
             .cancel
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            || crate::state::launch_state::is_launch_cancelled()
         {
             return Err(LauncherError::Cancelled.into());
         }
+        let next = tokio::select! {
+            item = stream.next() => item,
+            () = crate::state::launch_state::wait_until_cancelled(hooks.cancel) => {
+                return Err(LauncherError::Cancelled.into());
+            }
+        };
+        let Some(item) = next else { break };
         let chunk = item.map_err(|e| {
             LauncherError::Download(format!("Ошибка чтения потока при скачивании {url}: {e:#}"))
         })?;
-        bandwidth::acquire(chunk.len() as u64).await;
+        tokio::select! {
+            _ = bandwidth::acquire(chunk.len() as u64) => {}
+            _ = crate::state::launch_state::wait_until_cancelled(hooks.cancel) => {
+                return Err(LauncherError::Cancelled.into());
+            }
+        }
         total_bytes += chunk.len() as u64;
         if total_bytes > max_bytes.unwrap_or(u64::MAX) {
             return Err(LauncherError::SizeLimit(format!(
@@ -302,6 +317,9 @@ pub async fn download_json<T: DeserializeOwned>(url: Option<&str>, dest: &Path) 
     let mut attempted_refetch = false;
 
     loop {
+        if crate::state::launch_state::is_launch_cancelled() {
+            return Err(LauncherError::Cancelled.into());
+        }
         if let Some(url_json) = url {
             if !dest.exists() {
                 let response = fetch_response(url_json).await?;
@@ -338,6 +356,9 @@ pub async fn download_json<T: DeserializeOwned>(url: Option<&str>, dest: &Path) 
 pub const XML_BODY_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub async fn download_xml<T: DeserializeOwned>(url: &str) -> Result<T> {
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
     let response = fetch_response(url).await?;
     let body = read_body_through_bucket(response, url, Some(XML_BODY_LIMIT)).await?;
     let xml = String::from_utf8(body).map_err(|e| {
@@ -389,9 +410,18 @@ where
         log_info!("[download] Файл {dest:?} отличается от ожидаемого, перекачивается");
     }
 
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+
     let staging = part_path(dest);
     let _ = tokio::fs::remove_file(&staging).await;
     fetch(staging.clone()).await?;
+
+    if crate::state::launch_state::is_launch_cancelled() {
+        let _ = tokio::fs::remove_file(&staging).await;
+        return Err(LauncherError::Cancelled.into());
+    }
 
     if let Some(expected) = expected {
         let actual = file_sha1(&staging).await.map_err(|e| {
@@ -800,8 +830,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undeletable_dest_fails_instead_of_ok() {
-        let MockEnv { dir, mut server } = MockEnv::acquire("undeletable_dest").await;
+    async fn failed_download_keeps_existing_dest_bytes() {
+        let MockEnv { dir, mut server } = MockEnv::acquire("failed_keeps_dest").await;
+        server
+            .mock("GET", "/broken.bin")
+            .with_status(200)
+            .with_chunked_body(|writer| {
+                writer.write_all(b"partial bytes")?;
+                Err(std::io::Error::other("соединение оборвано"))
+            })
+            .create_async()
+            .await;
+
+        let dest = dir.root().join("downloads").join("broken.bin");
+        tokio::fs::create_dir_all(dest.parent().unwrap())
+            .await
+            .unwrap();
+        tokio::fs::write(&dest, b"working bytes").await.unwrap();
+        let url = format!("{}/broken.bin", server.url());
+
+        let result = download_file_limited(&url, &dest, None).await;
+
+        assert!(result.is_err(), "оборванная загрузка должна вернуть ошибку");
+        assert_eq!(
+            tokio::fs::read(&dest).await.unwrap(),
+            b"working bytes",
+            "прежний файл должен остаться нетронутым при сбое сети"
+        );
+        assert!(
+            part_files_in(dest.parent().unwrap()).is_empty(),
+            "part-файл должен быть удалён"
+        );
+    }
+
+    #[tokio::test]
+    async fn dest_directory_fails_without_part_leftover() {
+        let MockEnv { dir, mut server } = MockEnv::acquire("dest_dir_fail").await;
         server
             .mock("GET", "/blocked.bin")
             .with_status(200)
@@ -817,14 +881,18 @@ mod tests {
 
         assert!(
             result.is_err(),
-            "неудаляемый путь назначения должен давать ошибку, а не молчаливый Ok"
+            "переименование поверх каталога должно давать ошибку, а не молчаливый Ok"
         );
         assert!(
             result
                 .unwrap_err()
                 .to_string()
-                .contains("Не удалось удалить существующий файл"),
-            "ошибка должна объяснять, что существующий файл не удалось удалить"
+                .contains("Не удалось переместить"),
+            "ошибка должна объяснять, что файл не удалось переместить"
+        );
+        assert!(
+            part_files_in(dest.parent().unwrap()).is_empty(),
+            "part-файл должен быть удалён при сбое rename"
         );
     }
 

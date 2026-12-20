@@ -1,7 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, type ComputedRef, type Ref } from 'vue'
-import { copyToClipboard, reportError } from '@/06-shared'
+import { copyToClipboard, reportError, type ConsoleLog } from '@/06-shared'
 import { useConsoleStream } from '@/04-features/debug-console/useConsoleStream'
-import { useLaunchStore, useNotificationStore, type ConsoleLog } from '@/05-entities'
+import { useLaunchStore, useNotificationStore } from '@/05-entities'
 
 export interface ConsoleSessionTab {
   name: string

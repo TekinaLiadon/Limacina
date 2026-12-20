@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { authLogins, authRefresh, getSessionInfo } from '@/06-shared/api'
-import { AUTH_LOGIN_TAB, useAccountsStore, useCoreStore, useLaunchStore, type SessionInfo } from '@/05-entities'
+import { AUTH_LOGIN_TAB, useAccountsStore, useCoreStore, useLaunchStore } from '@/05-entities'
+import type { SessionInfo } from '@/06-shared'
 import { useAccounts } from '../useAccounts'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -21,7 +23,9 @@ describe('useAccounts', () => {
     vi.mocked(authLogins).mockReset()
     vi.mocked(authRefresh).mockReset()
     vi.mocked(getSessionInfo).mockReset()
-    useCoreStore().currentProject = 'proj'
+    vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(getSessionInfo).mockResolvedValue(null)
+    setProjectScope(useCoreStore(), 'proj')
   })
 
   afterEach(() => {
@@ -32,6 +36,17 @@ describe('useAccounts', () => {
     const { result } = withSetup(() => useAccounts())
     return result
   }
+
+  it('skips the mount load when autoInit is false', async () => {
+    vi.mocked(authLogins).mockResolvedValue(['alice'])
+    vi.mocked(getSessionInfo).mockResolvedValue(makeSession('alice'))
+    const { result: accounts } = withSetup(() => useAccounts({ autoInit: false }))
+    await Promise.resolve()
+
+    expect(authLogins).not.toHaveBeenCalled()
+    expect(getSessionInfo).not.toHaveBeenCalled()
+    expect(accounts.logins.value).toEqual([])
+  })
 
   it('loads the logins and the saved session on mount', async () => {
     vi.mocked(authLogins).mockResolvedValue(['alice', 'bob'])
@@ -45,6 +60,48 @@ describe('useAccounts', () => {
     expect(accountsStore.isLoggedIn).toBe(true)
     expect(accountsStore.session).toEqual(makeSession('alice'))
     expect(accountsStore.selectedUsername).toBe('alice')
+  })
+
+  it('restores the backend session for the default saved login on mount', async () => {
+    vi.mocked(authLogins).mockResolvedValue(['alice', 'bob'])
+    vi.mocked(getSessionInfo)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(makeSession('alice'))
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
+
+    const accounts = setupAccounts()
+    await vi.waitFor(() => expect(useAccountsStore().session).toEqual(makeSession('alice')))
+
+    expect(authRefresh).toHaveBeenCalledWith('proj', 'alice')
+    expect(accounts.selectedUsername.value).toBe('alice')
+    expect(useAccountsStore().currentUsername).toBe('alice')
+  })
+
+  it('restores the backend session for the default login after a project switch', async () => {
+    vi.mocked(authLogins).mockResolvedValue([])
+    const accounts = setupAccounts()
+    await vi.waitFor(() => expect(getSessionInfo).toHaveBeenCalledTimes(1))
+    const store = useAccountsStore()
+    store.setLogins('beta', ['diana'])
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
+    vi.mocked(getSessionInfo).mockResolvedValueOnce(makeSession('diana'))
+
+    setProjectScope(useCoreStore(), 'beta')
+    await vi.waitFor(() => expect(store.session).toEqual(makeSession('diana')))
+
+    expect(authRefresh).toHaveBeenCalledWith('beta', 'diana')
+    expect(accounts.selectedUsername.value).toBe('diana')
+  })
+
+  it('keeps the default login selected when the silent session restore fails', async () => {
+    vi.mocked(authLogins).mockResolvedValue(['alice'])
+    vi.mocked(authRefresh).mockRejectedValue(new Error('no credentials'))
+
+    setupAccounts()
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalled())
+
+    expect(useAccountsStore().session).toBeNull()
+    expect(useAccountsStore().currentUsername).toBe('alice')
   })
 
   it('stays logged out when there is no saved session', async () => {
@@ -211,7 +268,7 @@ describe('useAccounts', () => {
   it('does not apply a session checked for a project that changed during the check', async () => {
     vi.mocked(authLogins).mockResolvedValue([])
     vi.mocked(getSessionInfo).mockImplementation(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       return makeSession('alice')
     })
 
@@ -231,7 +288,7 @@ describe('useAccounts', () => {
     const accounts = setupAccounts()
     accounts.selectedUsername.value = 'alice'
     vi.mocked(authRefresh).mockImplementation(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       accountsStore.clearSessionState()
       accountsStore.reset()
     })
@@ -249,7 +306,7 @@ describe('useAccounts', () => {
     const accounts = setupAccounts()
     vi.mocked(authRefresh).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockImplementation(async () => {
-      useCoreStore().currentProject = 'other'
+      setProjectScope(useCoreStore(), 'other')
       throw new Error('ipc down')
     })
 

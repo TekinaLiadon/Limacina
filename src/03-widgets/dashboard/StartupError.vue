@@ -17,14 +17,22 @@ const emit = defineEmits<{
 <template>
   <div class="startup-error">
     <div class="startup-error__card">
-      <span class="eyebrow">Ошибка запуска</span>
+      <span class="startup-error__eyebrow">Ошибка запуска</span>
       <h1 class="startup-error__title">Не удалось загрузить данные лаунчера</h1>
       <p class="startup-error__message">{{ message }}</p>
       <div class="startup-error__actions">
-        <Button class="btn-primary btn-lg btn-block" @click="emit('retry')">
+        <Button
+          v-focus
+          class="btn-primary btn-lg btn-block startup-error__retry"
+          @click="emit('retry')"
+        >
           Повторить
         </Button>
-        <Button v-if="showSetup" class="btn-secondary btn-block" @click="emit('setup')">
+        <Button
+          v-if="showSetup"
+          class="btn-secondary btn-block"
+          @click="emit('setup')"
+        >
           Настроить лаунчер
         </Button>
       </div>
@@ -37,37 +45,56 @@ const emit = defineEmits<{
 
 .startup-error {
   @include mixins.fullscreen-page;
-}
 
-.startup-error__card {
-  @include mixins.fullscreen-card;
-
-  max-width: var(--page-max-width);
-  position: relative;
-  z-index: var(--z-content);
-
-  .eyebrow {
-    display: block;
-    margin-bottom: var(--space-12);
+  &__card {
+    width: 100%;
+    max-width: var(--page-max-width);
+    padding: var(--space-32);
+    background: var(--surface-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card-lg);
+    box-shadow: var(--elevation-raised);
+    position: relative;
+    z-index: var(--z-content);
+    text-align: left;
   }
-}
 
-.startup-error__title {
-  font-size: var(--text-heading);
-  margin: 0 0 var(--space-12) 0;
-}
+  &__eyebrow {
+    display: block;
+    margin: 0 0 var(--space-8);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    letter-spacing: var(--tracking-caption);
+    color: var(--login-text-muted);
+  }
 
-.startup-error__message {
-  margin: 0 0 var(--title-gap) 0;
-  font-size: var(--text-body-sm);
-  line-height: var(--leading-body-sm);
-  color: var(--error);
-  overflow-wrap: anywhere;
-}
+  &__title {
+    margin: 0 0 var(--space-12);
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-title);
+    color: var(--login-text-primary);
+  }
 
-.startup-error__actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
+  &__message {
+    margin: 0 0 var(--space-24);
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+    letter-spacing: var(--tracking-body);
+    color: var(--error);
+    overflow-wrap: anywhere;
+  }
+
+  &__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+
+  &__retry {
+    width: 100%;
+  }
 }
 </style>

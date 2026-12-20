@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Dropdown, Input, type DropdownOption } from '@/06-shared'
+import { Dropdown, type DropdownOption } from '@/06-shared'
 import SettingsSection from '../SettingsSection.vue'
+import SettingsRow from '../SettingsRow.vue'
 import MemorySlider from '../MemorySlider.vue'
 import JvmPreset from '../JvmPreset.vue'
 
@@ -36,92 +37,162 @@ const cpuCoresValue = computed((): string => (props.cpuCores === null ? AUTO_CPU
 const handleCpuCoresSelect = (value: string): void => {
   emit('update:cpuCores', value === AUTO_CPU_CORES ? null : Number(value))
 }
+
+const handleJvmInput = (event: Event): void => {
+  emit('update:jvmArgs', (event.target as HTMLTextAreaElement).value)
+}
+
+const formatMemory = (value: number): string => {
+  if (value >= 1024) {
+    return `${(value / 1024).toFixed(value % 1024 === 0 ? 0 : 1)}G`
+  }
+  return `${value}M`
+}
+
+const memoryRangeHint = computed((): string =>
+  `${formatMemory(props.memoryRange[0])} - ${formatMemory(props.memoryRange[1])}`
+)
 </script>
 
 <template>
   <SettingsSection title="Запуск" storage-key="project-run">
-    <div class="settings-grid">
+    <SettingsRow kind="slider" label="Память (min-max)" :hint="memoryRangeHint">
       <MemorySlider
+        class="project-run__memory"
         :model-value="memoryRange"
         :max="maxMemoryLimit"
         @update:model-value="emit('update:memoryRange', $event)"
       />
+    </SettingsRow>
 
-      <div class="project-run__cores">
-        <div class="project-run__cores-row">
-          <span class="project-run__cores-label">Ядра CPU</span>
+    <SettingsRow label="Ядра CPU">
+      <template #default="{ labelId }">
+        <div class="project-run__cores">
           <Dropdown
             class="project-run__cores-control"
             :options="cpuCoresOptions"
             :model-value="cpuCoresValue"
+            :aria-labelledby="labelId"
             @update:model-value="handleCpuCoresSelect"
           />
+          <p v-if="cpuCores === 1" class="project-run__cores-warning">
+            Одно ядро переключит сборщик мусора JVM на SerialGC
+          </p>
         </div>
-        <p class="project-run__cores-hint">
-          Авто — JVM сама определит число ядер CPU. При выбранном значении N фоновый пул игры получит N−1 потоков.
-        </p>
-        <p v-if="cpuCores === 1" class="project-run__cores-warning">
-          Одно ядро переключит сборщик мусора JVM на SerialGC
-        </p>
-      </div>
+      </template>
+    </SettingsRow>
 
-      <JvmPreset
-        class="settings-row"
-        :jvm-args="jvmArgs"
-        :java-version="javaVersion"
-        @update:jvm-args="emit('update:jvmArgs', $event)"
-      />
-
-      <div class="project-run__jvm">
-        <Input
-          :model-value="jvmArgs"
-          :options="{ label: 'JVM аргументы', placeholder: '-XX:+UseG1GC, -XX:MaxGCPauseMillis=50' }"
-          @update:model-value="emit('update:jvmArgs', $event)"
+    <SettingsRow label="Пресет">
+      <template #default="{ labelId }">
+        <JvmPreset
+          class="project-run__preset"
+          :jvm-args="jvmArgs"
+          :java-version="javaVersion"
+          :aria-labelledby="labelId"
+          @update:jvm-args="emit('update:jvmArgs', $event)"
         />
-        <p v-if="jvmArgsError" class="project-run__jvm-error">{{ jvmArgsError }}</p>
-      </div>
-    </div>
+      </template>
+    </SettingsRow>
+
+    <SettingsRow wide label="JVM аргументы">
+      <template #default="{ labelId }">
+        <div class="project-run__jvm">
+          <textarea
+            class="project-run__jvm-input"
+            :value="jvmArgs"
+            placeholder="-XX:+UseG1GC, -XX:MaxGCPauseMillis=50"
+            :aria-invalid="jvmArgsError !== ''"
+            :aria-labelledby="labelId"
+            @input="handleJvmInput"
+          />
+          <p v-if="jvmArgsError" class="project-run__jvm-error">{{ jvmArgsError }}</p>
+        </div>
+      </template>
+    </SettingsRow>
   </SettingsSection>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
 .project-run {
+  &__memory {
+    .memory-slider__label {
+      display: none;
+    }
+
+    .memory-slider__header {
+      justify-content: flex-end;
+    }
+  }
+
+  &__preset .jvm-preset__text {
+    display: none;
+  }
+
   &__cores {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-  }
-
-  &__cores-row {
-    @include mixins.settings-row-body;
+    min-width: 0;
   }
 
   &__cores-control {
-    min-width: var(--settings-control-min-width);
-  }
-
-  &__cores-hint {
-    @include mixins.caption-hint(left);
+    width: 100%;
   }
 
   &__cores-warning {
-    @include mixins.error-box;
-
     margin: 0;
+    padding: var(--space-8);
+    border-radius: var(--radius-badge);
+    background: var(--error-bg);
+    box-shadow: inset 0 0 0 1px var(--error-border);
+    color: var(--error);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-align: left;
   }
 
   &__jvm {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
+    min-width: 0;
+  }
+
+  &__jvm-input {
+    width: 100%;
+    min-height: var(--settings-textarea-height);
+    padding: var(--space-8) var(--control-padding-x);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-input);
+    background: var(--surface-input);
+    color: var(--login-text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: var(--leading-mono);
+    resize: vertical;
+
+    &::placeholder {
+      color: var(--login-text-muted);
+    }
+
+    &:focus {
+      border-color: var(--border-strong);
+      box-shadow: inset 0 -2px 0 var(--login-accent);
+      outline: none;
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--error-border);
+      box-shadow: inset 0 -2px 0 var(--error);
+    }
   }
 
   &__jvm-error {
-    @include mixins.error-box;
-
     margin: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--error);
+    text-align: left;
   }
 }
 </style>

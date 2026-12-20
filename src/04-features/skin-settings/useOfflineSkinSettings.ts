@@ -5,12 +5,12 @@ import {
   deleteOfflineSkin, getOfflineSkin, getOfflineSkinModel, saveOfflineSkin,
 } from '@/06-shared/api'
 import { runPreviewLoad } from '@/04-features/user-content/previewUrls'
-import { useSkinSettings } from './useSkinSettings'
+import { useSkinSettings, type SkinSettingsOptions } from './useSkinSettings'
 
-export function useOfflineSkinSettings(): ReturnType<typeof useSkinSettings> {
+export function useOfflineSkinSettings(options: SkinSettingsOptions = {}): ReturnType<typeof useSkinSettings> {
   const coreStore = useCoreStore()
   const notification = useNotificationStore()
-  const settings = useSkinSettings()
+  const settings = useSkinSettings(options)
 
   const isOffline = computed((): boolean => coreStore.isOfflineProject)
 
@@ -18,13 +18,15 @@ export function useOfflineSkinSettings(): ReturnType<typeof useSkinSettings> {
   let persistQueue: Promise<void> = Promise.resolve()
 
   const persistOfflineSkin = async (notify: boolean): Promise<void> => {
-    if (!isOffline.value || settings.skinFileBytes.value.length === 0) return
+    const bytes = settings.skinFileBytes.value
+    const model = settings.modelMode.value
+    if (!isOffline.value || bytes.length === 0) return
     const scope = captureProjectScope((): string => coreStore.currentProject)
     const previous = persistQueue
     const run = async (): Promise<void> => {
       await previous
       try {
-        await saveOfflineSkin(scope.project, settings.skinFileBytes.value, settings.modelMode.value)
+        await saveOfflineSkin(scope.project, bytes, model)
         if (notify && scope.isCurrent()) notification.show('Скин сохранён')
       } catch (e: unknown) {
         if (!scope.isCurrent()) return

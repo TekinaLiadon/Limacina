@@ -58,6 +58,10 @@ pub async fn install_java(config: &ProjectConfig) -> Result<(PathBuf, String)> {
     );
     download_step.finish(false);
 
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+
     let extract_step = StepHandle::start("java.extract", "Распаковка Java");
     let executable_path = step_try!(
         extract_step,

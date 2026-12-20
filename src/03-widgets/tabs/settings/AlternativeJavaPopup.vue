@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button, Checkbox, Dropdown, Input, PopupShell, Preloader, ProgressBar, Skeleton } from '@/06-shared'
-import type { JavaDistribution } from '@/05-entities'
+import {
+  Button,
+  Checkbox,
+  Dropdown,
+  Input,
+  PopupShell,
+  ProgressBar,
+  Skeleton,
+  type JavaDistribution,
+} from '@/06-shared'
+
 import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
 import { alternativeJavaModelDefaults, useAlternativeJavaModels, type AlternativeJavaModelProps } from './alternativeJavaModels'
 
@@ -42,23 +51,25 @@ const downloadProgress = computed((): number => {
 
 const isExtractPhase = computed((): boolean => props.phase === 'extract')
 
-const hasTotal = computed((): boolean => props.total > 0)
+const progressValue = computed((): number => (isExtractPhase.value ? 100 : downloadProgress.value))
 
 const formatMegabytes = (bytes: number): string => {
   const value = (bytes / BYTES_PER_MB).toFixed(1)
   return value.endsWith('.0') ? value.slice(0, -2) : value
 }
 
-const downloadedLabel = computed((): string => `Скачано: ${formatMegabytes(props.downloaded)} МБ`)
+const downloadedLabel = computed((): string => {
+  const base = `Скачано: ${formatMegabytes(props.downloaded)} МБ`
+  return props.total > 0 ? `${base} из ${formatMegabytes(props.total)} МБ` : base
+})
 </script>
 
 <template>
-  <PopupShell :visible="visible" aria-label="Загрузка Java" panel-class="alt-java-popup" @close="emit('close')">
+  <PopupShell :visible="visible" title="Загрузка Java" panel-class="alt-java-popup" @close="emit('close')">
     <template v-if="!isDownloading">
-      <h3 class="alt-java-popup__title">Загрузка Java</h3>
       <div class="alt-java-popup__form">
         <div class="alt-java-popup__field">
-          <span class="alt-java-popup__label eyebrow">Вендор</span>
+          <span class="alt-java-popup__label">Вендор</span>
           <Dropdown
             v-if="distributions.length > 0"
             v-model="selectedDistribution"
@@ -82,10 +93,11 @@ const downloadedLabel = computed((): string => `Скачано: ${formatMegabyte
           </span>
         </div>
         <div class="alt-java-popup__field">
-          <span class="alt-java-popup__label eyebrow">Версия Java</span>
+          <span class="alt-java-popup__label">Версия Java</span>
           <Input
             v-model="versionInput"
-            :options="{ placeholder: 'Авто (на основе MC)' }"
+            placeholder="Авто (на основе MC)"
+            hint="Пусто значит авто по версии Minecraft"
           />
           <span v-if="versionError" class="alt-java-popup__version-error">
             {{ versionError }}, будет использована версия по умолчанию
@@ -115,18 +127,22 @@ const downloadedLabel = computed((): string => `Скачано: ${formatMegabyte
     </template>
     <template v-else>
       <div class="alt-java-popup__loading">
-        <span v-if="isExtractPhase" class="alt-java-popup__phase">Распаковка…</span>
-        <template v-else>
-          <ProgressBar
-            v-if="hasTotal"
-            :progress="downloadProgress"
-            aria-label="Прогресс загрузки Java"
-          />
-          <div v-else class="alt-java-popup__preloader-area">
-            <Preloader local text="Загрузка" />
-          </div>
-          <span v-if="!hasTotal" class="alt-java-popup__downloaded">{{ downloadedLabel }}</span>
+        <template v-if="selectedDistribution">
+          <span class="alt-java-popup__dist">{{ selectedDistribution }}</span>
+          <span v-if="versionInput" class="alt-java-popup__version">Java {{ versionInput }}</span>
         </template>
+        <ProgressBar
+          :progress="progressValue"
+          :show-label="!isExtractPhase"
+          aria-label="Прогресс загрузки Java"
+        />
+        <template v-if="isExtractPhase">
+          <span class="alt-java-popup__phase">Распаковка…</span>
+          <span class="alt-java-popup__extract-hint">
+            Извлечение файлов в папку Java
+          </span>
+        </template>
+        <span v-else class="alt-java-popup__downloaded">{{ downloadedLabel }}</span>
         <div class="alt-java-popup__actions">
           <Button
             v-focus
@@ -145,13 +161,16 @@ const downloadedLabel = computed((): string => `Скачано: ${formatMegabyte
 @use '@/01-app/assets/mixins';
 
 .alt-java-popup {
-  @include mixins.popup-card;
+  --alt-java-popup-width: 440px;
+  --alt-java-popup-height: 336px;
 
-  &__title {
-    @include mixins.popup-title;
+  @include mixins.popup-card(var(--alt-java-popup-width));
 
-    margin: 0 0 var(--space-20) 0;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  max-height: var(--alt-java-popup-height);
+  overflow-y: auto;
 
   &__form {
     display: flex;
@@ -163,6 +182,35 @@ const downloadedLabel = computed((): string => `Скачано: ${formatMegabyte
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
+    text-align: left;
+  }
+
+  &__label {
+    font-size: var(--text-button);
+    line-height: var(--leading-button);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-secondary);
+  }
+
+  &__dist {
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--login-text-primary);
+    text-align: left;
+  }
+
+  &__version {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--login-text-muted);
+    text-align: left;
+  }
+
+  &__extract-hint {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--login-text-muted);
     text-align: left;
   }
 
@@ -184,11 +232,6 @@ const downloadedLabel = computed((): string => `Скачано: ${formatMegabyte
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
-  }
-
-  &__preloader-area {
-    position: relative;
-    min-height: var(--skeleton-card-height);
   }
 
   &__phase {

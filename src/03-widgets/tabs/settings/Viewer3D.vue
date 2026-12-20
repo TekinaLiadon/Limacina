@@ -2,16 +2,19 @@
 import { ref } from 'vue'
 import { PopupShell } from '@/06-shared'
 import { DEFAULT_VIEWER_MIN_ZOOM, provideViewerControls } from './viewerControls'
+import ViewerFrame from './ViewerFrame.vue'
 import ViewerToolbar from './ViewerToolbar.vue'
 
 const props = withDefaults(defineProps<{
   minZoom?: number
   defaultYaw?: number
   fullscreenLabel?: string
+  empty?: boolean
 }>(), {
   minZoom: DEFAULT_VIEWER_MIN_ZOOM,
   defaultYaw: 0,
   fullscreenLabel: 'Просмотр 3D-модели',
+  empty: false,
 })
 
 provideViewerControls((): number => props.minZoom, props.defaultYaw)
@@ -21,8 +24,8 @@ const isFullscreen = defineModel<boolean>('fullscreen', { default: false })
 const stageTarget = ref<HTMLDivElement | null>(null)
 const bottomTarget = ref<HTMLDivElement | null>(null)
 
-const openFullscreen = (): void => {
-  isFullscreen.value = true
+const toggleFullscreen = (): void => {
+  isFullscreen.value = !isFullscreen.value
 }
 
 const closeFullscreen = (): void => {
@@ -48,30 +51,19 @@ const closeFullscreen = (): void => {
     <div ref="bottomTarget" class="viewer-3d-fullscreen__bottom" />
   </PopupShell>
 
-  <div class="viewer-3d">
-    <div class="viewer-3d__stage">
-      <Teleport :to="stageTarget" :disabled="!isFullscreen">
-        <slot />
-      </Teleport>
-    </div>
-    <ViewerToolbar @toggle-fullscreen="openFullscreen" />
-    <Teleport :to="bottomTarget" :disabled="!isFullscreen">
-      <slot name="bottom" />
+  <ViewerFrame :empty="props.empty" @toggle-fullscreen="toggleFullscreen">
+    <Teleport :to="stageTarget" :disabled="!isFullscreen">
+      <slot />
     </Teleport>
-  </div>
+    <template #bottom>
+      <Teleport :to="bottomTarget" :disabled="!isFullscreen">
+        <slot name="bottom" />
+      </Teleport>
+    </template>
+  </ViewerFrame>
 </template>
 
 <style lang="scss">
-.viewer-3d {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-
-  &__stage {
-    width: 100%;
-  }
-}
-
 .viewer-3d-fullscreen__overlay {
   z-index: var(--z-viewer-fullscreen);
 }
@@ -94,6 +86,7 @@ const closeFullscreen = (): void => {
 }
 
 .viewer-3d-fullscreen__scene {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -110,8 +103,11 @@ const closeFullscreen = (): void => {
   flex: 1;
   min-height: 0;
 
+  .figura-viewer,
+  .figura-viewer__stage,
   .skin-viewer__canvas,
-  .cpm-viewer__canvas {
+  .cpm-viewer__canvas,
+  .figura-viewer__canvas {
     height: 100%;
   }
 }

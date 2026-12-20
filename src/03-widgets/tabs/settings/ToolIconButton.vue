@@ -1,33 +1,61 @@
 <script setup lang="ts">
-defineProps<{
+import { useAttrs } from 'vue'
+import { Icon, Tooltip, type IconType } from '@/06-shared'
+
+defineOptions({ inheritAttrs: false })
+
+const props = withDefaults(defineProps<{
   label: string
-  icon?: 'plus' | 'minus'
-}>()
+  icon?: IconType
+  size?: 32 | 36
+  disabled?: boolean
+}>(), {
+  disabled: false,
+})
 
 const emit = defineEmits<{
   click: []
 }>()
+
+const attrs = useAttrs()
 </script>
 
 <template>
-  <button class="tool-icon-button" :aria-label="label" :title="label" @click="emit('click')">
-    <svg v-if="icon === 'plus'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-    <svg v-else-if="icon === 'minus'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-    <slot v-else />
-  </button>
+  <Tooltip class="tool-icon-button__wrap" :content="props.label">
+    <button
+      v-bind="attrs"
+      type="button"
+      class="tool-icon-button"
+      :class="props.size === undefined ? null : `tool-icon-button--${props.size}`"
+      :aria-label="props.label"
+      :disabled="props.disabled"
+      @click="emit('click')"
+    >
+      <Icon v-if="props.icon !== undefined" :type="props.icon" />
+      <slot v-else />
+    </button>
+  </Tooltip>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
+@use './viewerPanel';
+
+.tool-icon-button__wrap {
+  flex-shrink: 0;
+}
 
 .tool-icon-button {
   @include mixins.tool-button;
 
   flex-shrink: 0;
+
+  &--32 {
+    @include viewerPanel.viewer-panel-button-32;
+  }
+
+  &--36 {
+    @include viewerPanel.viewer-panel-button-36;
+  }
 }
 </style>

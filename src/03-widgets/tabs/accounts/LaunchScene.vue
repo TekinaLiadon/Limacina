@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AuthTabsWidget from './AuthTabsWidget.vue'
-import Identicon from './Identicon.vue'
-import LaunchSessionScene from './LaunchSessionScene.vue'
 import LaunchProgressScene from './LaunchProgressScene.vue'
-import LaunchActionsScene from './LaunchActionsScene.vue'
-import type { AuthSubTab, StepProgressItem } from '@/05-entities'
+import ProjectBanner from './ProjectBanner.vue'
+import HomeToolbar from './HomeToolbar.vue'
+import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
+import type { AuthSubTab } from '@/05-entities'
+import {
+  Button,
+  Icon,
+  stripAnsi,
+  type ReadinessRingNode,
+  type ServerStatus,
+  type StepProgressItem,
+} from '@/06-shared'
+
+type CharacterSource = InstanceType<typeof ProjectBanner>['$props']['characterSource']
 
 const props = withDefaults(defineProps<{
   activeTab: AuthSubTab
   username: string
-  selectedUsername: string
   hasSession: boolean
-  logins: string[]
   isLoading: boolean
   isLaunching: boolean
   isCancelPending: boolean
@@ -27,92 +35,136 @@ const props = withDefaults(defineProps<{
   loginsError?: string
   showAuth: boolean
   showBack: boolean
+  projectName: string
+  versionLine: string
+  serverStatus: ServerStatus | null
+  width: number
+  nodes: ReadinessRingNode[]
+  isSingleProfile?: boolean
+  characterSource?: CharacterSource
+  isCharacterLoading?: boolean
+  isRefreshing?: boolean
 }>(), {
+  isInterrupted: false,
   sessionViewDismissed: false,
   serverOffline: false,
   loginError: '',
   selectError: '',
   loginsError: '',
-  isInterrupted: false,
+  isSingleProfile: false,
+  characterSource: null,
+  isCharacterLoading: false,
+  isRefreshing: false,
 })
 
 const emit = defineEmits<{
   'update:activeTab': [tab: AuthSubTab]
   'launch': []
-  'select': [username: string]
-  'delete-account': [username: string]
-  'show-login': []
+  'add-profile': []
+  'readiness-action': [nodeId: string]
+  'back-to-accounts': []
   'retry-logins': []
+  'refresh': []
   'cancel': []
   'auth-back': []
-  'back-to-accounts': []
+  'copy-error': []
+  'open-project': [rect: DOMRect]
+  'open-account': [rect: DOMRect]
 }>()
 
-const accountLabel = computed((): string =>
-  props.hasSession ? 'Текущий аккаунт' : 'Выберите аккаунт',
-)
+const bannerAccountName = computed((): string => props.hasSession ? props.username : '')
 
-const displayName = computed((): string => props.hasSession ? props.username : 'Не выбрано')
+const visibleSessionUsernames = computed((): string[] => {
+  if (props.isLaunching || props.sessionViewDismissed) return []
+  return props.sessionUsernames
+})
+
+const modsNode = computed((): { state: ReadinessRingNode['state']; reason?: string } => {
+  const node = props.nodes.find((item) => item.id === 'mods')
+  if (node === undefined) return { state: 'checking' }
+  return { state: node.state, reason: node.reason }
+})
+
+const sceneError = computed((): string => props.selectError || props.loginError)
+const errorText = computed((): string => stripAnsi(sceneError.value))
+const handleCopyError = (): void => {
+  if (errorText.value === '') return
+  emit('copy-error')
+}
 </script>
 
 <template>
   <div class="launch-scene">
-    <div v-if="showAuth" class="launch-scene__auth">
-      <AuthTabsWidget
-        :active-tab="activeTab"
-        :show-back="showBack"
-        @update:active-tab="emit('update:activeTab', $event)"
-        @back="emit('auth-back')"
-      />
-    </div>
-
-    <LaunchSessionScene
-      v-else-if="sessionUsernames.length > 0 && !sessionViewDismissed && !isLaunching"
-      :session-usernames="sessionUsernames"
-      @back="emit('back-to-accounts')"
+    <HomeToolbar
+      v-if="!props.showAuth"
+      :project-name="props.projectName"
+      :server-status="props.serverStatus"
+      :mods-node="modsNode"
+      :account-name="props.username"
+      :is-refreshing="props.isRefreshing"
+      :server-offline="props.serverOffline"
+      :is-single-profile="props.isSingleProfile"
+      @refresh="emit('refresh')"
+      @add-profile="emit('add-profile')"
+      @readiness-action="emit('readiness-action', $event)"
+      @open-project="emit('open-project', $event)"
+      @open-account="emit('open-account', $event)"
     />
 
-    <template v-else>
-      <div class="launch-scene__account">
-        <Identicon v-if="hasSession" :username="username" size="lg" />
-        <div class="launch-scene__account-info">
-          <span class="eyebrow">{{ accountLabel }}</span>
-          <p class="launch-scene__name">{{ displayName }}</p>
-        </div>
-      </div>
-
-      <div v-if="!isLaunching && (selectError || loginError)" class="launch-scene__error">
-        {{ selectError || loginError }}
-      </div>
-
-      <Transition name="launch-scene-swap" mode="out-in">
+    <ProjectBanner
+      :project-name="props.projectName"
+      :version-line="props.versionLine"
+      :server-offline="props.serverOffline"
+      :account-name="bannerAccountName"
+      :session-usernames="visibleSessionUsernames"
+      :nodes="props.nodes"
+      :width="props.width"
+      :character-source="props.characterSource"
+      :is-character-loading="props.isCharacterLoading"
+      @launch="emit('launch')"
+      @add-profile="emit('add-profile')"
+      @back-to-accounts="emit('back-to-accounts')"
+    >
+      <template v-if="props.showAuth" #auth>
+        <AuthTabsWidget
+          :active-tab="props.activeTab"
+          :show-back="props.showBack"
+          @update:active-tab="emit('update:activeTab', $event)"
+          @back="emit('auth-back')"
+        />
+      </template>
+      <template v-else-if="props.isLaunching" #scene>
         <LaunchProgressScene
-          v-if="isLaunching"
-          key="progress"
-          :progress="progress"
-          :steps="steps"
-          :is-interrupted="isInterrupted ?? false"
-          :is-cancel-pending="isCancelPending"
-          :is-game-started="sessionUsernames.length > 0"
+          :progress="props.progress"
+          :steps="props.steps"
+          :is-interrupted="props.isInterrupted"
+          :is-cancel-pending="props.isCancelPending"
+          :is-game-started="props.sessionUsernames.length > 0"
           @cancel="emit('cancel')"
         />
-        <LaunchActionsScene
-          v-else
-          key="actions"
-          :is-loading="isLoading"
-          :logins="logins"
-          :selected-username="selectedUsername"
-          :has-session="hasSession"
-          :logins-error="loginsError ?? ''"
-          :server-offline="serverOffline ?? false"
-          @launch="emit('launch')"
-          @select="emit('select', $event)"
-          @delete-account="emit('delete-account', $event)"
-          @show-login="emit('show-login')"
-          @retry-logins="emit('retry-logins')"
-        />
-      </Transition>
-    </template>
+      </template>
+    </ProjectBanner>
+
+    <div v-if="!props.isLaunching && errorText" class="launch-scene__error">
+      <div class="launch-scene__error-head">
+        <Button
+          class="btn-secondary btn-sm launch-scene__copy"
+          @click="handleCopyError"
+        >
+          <Icon type="copy" class="btn__icon" />
+          Копировать
+        </Button>
+      </div>
+      <p class="launch-scene__error-text">{{ errorText }}</p>
+    </div>
+
+    <LoadErrorRow
+      v-if="props.loginsError && !props.hasSession"
+      class="launch-scene__logins-error"
+      :message="`Не удалось загрузить список аккаунтов: ${props.loginsError}`"
+      :is-loading="props.isLoading"
+      @retry="emit('retry-logins')"
+    />
   </div>
 </template>
 
@@ -120,77 +172,37 @@ const displayName = computed((): string => props.hasSession ? props.username : '
 @use '@/01-app/assets/mixins';
 
 .launch-scene {
-  width: 100%;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
+  flex-shrink: 0;
+  gap: var(--space-16);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
 
-  &__auth {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
+  &__error {
+    @include mixins.error-box;
 
-  &__account {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-16);
-    margin-bottom: var(--title-gap);
-  }
-
-  &__account-info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-    text-align: left;
-  }
-
-  &__name {
-    @include mixins.heading-typography;
-
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__actions {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
   }
 
-  &__hint {
+  &__error-head {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  &__copy {
+    flex-shrink: 0;
+  }
+
+  &__error-text {
     margin: 0;
-    font-size: var(--text-body-sm);
+    font: inherit;
     line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
-
-  &__error {
-    @include mixins.error-box;
-
-    margin-bottom: var(--space-16);
-  }
-}
-
-.launch-scene-swap-enter-active {
-  transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
-}
-
-.launch-scene-swap-leave-active {
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.launch-scene-swap-enter-from {
-  opacity: 0;
-  transform: translateY(var(--space-8));
-}
-
-.launch-scene-swap-leave-to {
-  opacity: 0;
 }
 </style>

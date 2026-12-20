@@ -1,22 +1,16 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef, type Ref } from 'vue'
+import { stubScrollIntoView } from '@/test-support/dom'
 import { useListboxNavigation } from '../useListboxNavigation'
 
-const scrollIntoViewCalls: Element[] = []
-const originalScrollIntoView = Element.prototype.scrollIntoView
-
-beforeAll((): void => {
-  Element.prototype.scrollIntoView = function scrollIntoViewStub(this: Element): void {
-    scrollIntoViewCalls.push(this)
-  }
-})
+const scrollIntoView = stubScrollIntoView()
 
 beforeEach((): void => {
-  scrollIntoViewCalls.length = 0
+  scrollIntoView.reset()
 })
 
 afterAll((): void => {
-  Element.prototype.scrollIntoView = originalScrollIntoView
+  scrollIntoView.restore()
 })
 
 const buildPanel = (items: number = 3): { panel: HTMLDivElement; panelRef: Ref<HTMLDivElement | null> } => {
@@ -73,12 +67,12 @@ describe('useListboxNavigation', () => {
 
     nav.resetActive(2)
     await nextTick()
-    expect(scrollIntoViewCalls).toEqual([panel.children[2]])
+    expect(scrollIntoView.calls).toEqual([panel.children[2]])
 
-    scrollIntoViewCalls.length = 0
+    scrollIntoView.reset()
     nav.moveActive(1)
     await nextTick()
-    expect(scrollIntoViewCalls).toEqual([panel.children[0]])
+    expect(scrollIntoView.calls).toEqual([panel.children[0]])
   })
 
   it('maps arrows and enter to navigation actions', () => {
@@ -101,6 +95,6 @@ describe('useListboxNavigation', () => {
 
     expect((): void => nav.resetActive(1)).not.toThrow()
     await nextTick()
-    expect(scrollIntoViewCalls).toEqual([])
+    expect(scrollIntoView.calls).toEqual([])
   })
 })

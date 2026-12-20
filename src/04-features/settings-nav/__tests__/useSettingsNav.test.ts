@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAccountsStore, useCoreStore, useProjectSettingsStore } from '@/05-entities'
 import { useSettingsNav } from '../useSettingsNav'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const setupNav = (): ReturnType<typeof useSettingsNav> => useSettingsNav()
 
@@ -10,10 +11,8 @@ describe('useSettingsNav', () => {
   it('keeps the launcher entry always available for a ready project', () => {
     setActivePinia(createPinia())
     const core = useCoreStore()
-    const store = useProjectSettingsStore()
-    core.projectConfig = makeProjectConfig()
-    store.isLoaded = true
-    store.config.initialized = true
+    setProjectScope(core, 'proj')
+    core.setProjectConfig(makeProjectConfig())
     useAccountsStore().session = { uuid: 'u-1', username: 'user' }
 
     const items = setupNav().items.value
@@ -29,17 +28,20 @@ describe('useSettingsNav', () => {
     expect(items.every((item) => item.isAvailable && item.reason === '')).toBe(true)
   })
 
-  it('blocks the auth-dependent entries while the project is uninitialized', () => {
+  it('keeps Проект available and blocks only auth-dependent entries while the project is uninitialized', () => {
     setActivePinia(createPinia())
-    const store = useProjectSettingsStore()
-    store.isLoaded = true
-    store.config.initialized = false
+    const core = useCoreStore()
+    setProjectScope(core, 'proj')
+    core.setProjectConfig(makeProjectConfig({ initialized: false }))
 
     const items = setupNav().items.value
 
     const blocked = items.filter((item) => !item.isAvailable)
-    expect(blocked.map((item) => item.key)).toEqual(['project', 'account', 'skin', 'model'])
+    expect(blocked.map((item) => item.key)).toEqual(['account', 'skin', 'model'])
     expect(blocked.every((item) => item.reason === 'Проект ещё не инициализирован')).toBe(true)
+    const project = items.find((item) => item.key === 'project')
+    expect(project?.isAvailable).toBe(true)
+    expect(project?.reason).toBe('')
     expect(items[0]?.isAvailable).toBe(true)
     expect(items.find((item) => item.key === 'game')?.isAvailable).toBe(true)
     expect(items.find((item) => item.key === 'game')?.reason).toBe('')
@@ -47,10 +49,9 @@ describe('useSettingsNav', () => {
 
   it('hides the account entry for an offline project', () => {
     setActivePinia(createPinia())
-    const store = useProjectSettingsStore()
-    store.isLoaded = true
-    store.config.initialized = true
-    store.config.online = false
+    const core = useCoreStore()
+    setProjectScope(core, 'proj')
+    core.setProjectConfig(makeProjectConfig({ online: false }))
 
     const items = setupNav().items.value
     const account = items.find((item) => item.key === 'account')
@@ -61,25 +62,29 @@ describe('useSettingsNav', () => {
     expect(items.find((item) => item.key === 'model')?.isAvailable).toBe(true)
   })
 
-  it('blocks everything but the launcher and the game while the load failed', () => {
+  it('blocks auth-dependent entries while the load failed but keeps Проект available', () => {
     setActivePinia(createPinia())
-    const store = useProjectSettingsStore()
-    store.loadError = 'Не удалось загрузить'
+    const core = useCoreStore()
+    setProjectScope(core, 'proj')
+    useProjectSettingsStore().applyError('proj', 'Не удалось загрузить')
 
     const items = setupNav().items.value
 
     const blocked = items.filter((item) => !item.isAvailable)
-    expect(blocked.map((item) => item.key)).toEqual(['project', 'account', 'skin', 'model'])
+    expect(blocked.map((item) => item.key)).toEqual(['account', 'skin', 'model'])
     expect(blocked.every((item) => item.reason === 'Не удалось загрузить настройки проекта')).toBe(true)
+    const project = items.find((item) => item.key === 'project')
+    expect(project?.isAvailable).toBe(true)
+    expect(project?.reason).toBe('')
     expect(items[0]?.isAvailable).toBe(true)
     expect(items.find((item) => item.key === 'game')?.isAvailable).toBe(true)
   })
 
   it('requires authorization for the auth-gated entries', () => {
     setActivePinia(createPinia())
-    const store = useProjectSettingsStore()
-    store.isLoaded = true
-    store.config.initialized = true
+    const core = useCoreStore()
+    setProjectScope(core, 'proj')
+    core.setProjectConfig(makeProjectConfig())
 
     const items = setupNav().items.value
     const blocked = items.filter((item) => !item.isAvailable)

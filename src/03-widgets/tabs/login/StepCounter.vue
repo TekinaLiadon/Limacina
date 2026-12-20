@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StepProgressItem } from '@/05-entities'
+import type { StepProgressItem } from '@/06-shared'
 
 defineProps<{
   step: StepProgressItem

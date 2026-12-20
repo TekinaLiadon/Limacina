@@ -9,6 +9,74 @@
   overflow-wrap: anywhere;
 }
 
+@mixin status-glyph($glyph: info, $size: var(--icon-size)) {
+  width: $size;
+  height: $size;
+  flex-shrink: 0;
+  background: currentcolor;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+
+  @if $glyph == alert {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024'%3E%3Cpath fill='black' d='M12%202%201%2021h22L12%202zm1%2014h-2v2h2v-2zm0-7h-2v5h2V9z'/%3E%3C/svg%3E");
+  } @else if $glyph == info {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024'%3E%3Cpath fill='black' d='M12%202a10%2010%200%201%200%200%2020%2010%2010%200%200%200%200-20zm1%2015h-2v-6h2v6zm0-8h-2V7h2v2z'/%3E%3C/svg%3E");
+  } @else if $glyph == check {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024'%3E%3Cpath fill='black' d='M9%2016.2%204.8%2012l-1.4%201.4L9%2019%2021%207l-1.4-1.4z'/%3E%3C/svg%3E");
+  }
+}
+
+@mixin notice($tone: error) {
+  $glyph: info;
+
+  @if $tone == error {
+    $glyph: alert;
+  } @else if $tone == success {
+    $glyph: check;
+  }
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: calc(var(--space-24) + var(--space-20) * var(--notice-lines, 1));
+  padding: 0 var(--space-12) 0 var(--space-40);
+  border-radius: var(--radius-input);
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-body-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: var(--space-12);
+    transform: translateY(-50%);
+
+    @include status-glyph($glyph, var(--icon-size));
+  }
+
+  &__action {
+    min-height: var(--control-height-sm);
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  @if $tone == error {
+    background: var(--error-bg);
+    box-shadow: inset 0 0 0 1px var(--error-border);
+    color: var(--error);
+  } @else if $tone == success {
+    background: var(--success-bg);
+    color: var(--success);
+  } @else {
+    background: var(--accent-subtle);
+    color: var(--login-text-primary);
+  }
+}
+
 @mixin caption-hint($align: center) {
   margin: 0;
   font-size: var(--text-caption);
@@ -18,68 +86,94 @@
 
 @mixin segmented {
   display: flex;
+  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--surface-light);
-  box-shadow: var(--elevation-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 
-@mixin segmented-active {
-  background: var(--surface-active);
-  box-shadow: var(--elevation-inset);
-  color: var(--login-text-primary);
-}
-
-@mixin segmented-item($hover-bg: true, $disabled-opacity: 0.5, $radius: var(--radius-pill), $hover-exclude-active: false) {
+@mixin segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-width: 72px;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-16);
   border: none;
-  border-radius: $radius;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--login-text-muted);
+  font-size: var(--text-button);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
 
-  @if $hover-exclude-active {
-    &:hover:not(:disabled, .disabled, &--active) {
-      color: var(--login-text-primary);
-
-      @if $hover-bg {
-        background: var(--surface-light);
-      }
-    }
-  } @else {
-    &:hover:not(:disabled, .disabled) {
-      color: var(--login-text-primary);
-
-      @if $hover-bg {
-        background: var(--surface-light);
-      }
-    }
+  &:hover:not(:disabled, &--active) {
+    color: var(--login-text-primary);
+    background: var(--surface-light);
   }
 
   &--active {
-    @include segmented-active;
+    background: var(--surface-active);
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    color: var(--login-text-primary);
   }
 
-  &:disabled,
-  &.disabled {
-    @if $disabled-opacity {
-      opacity: $disabled-opacity;
-    }
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
 
+  &:disabled {
+    opacity: 0.5;
     cursor: not-allowed;
   }
 }
 
-@mixin badge($color: var(--login-text-muted)) {
-  padding: var(--space-4) var(--space-12);
+@mixin badge($color: var(--login-text-muted), $tone: neutral, $dot: false) {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--badge-size) + 2px);
+  padding: 0 var(--space-12);
   border-radius: var(--radius-badge);
-  background: var(--surface-light);
-  box-shadow: var(--elevation-inset);
-  color: $color;
   font-size: var(--text-caption);
   white-space: nowrap;
+
+  @if $tone == neutral {
+    background: var(--surface-light);
+    box-shadow: var(--elevation-inset);
+    color: $color;
+  } @else if $tone == accent {
+    background: var(--accent-active-bg);
+    color: var(--accent-text);
+  } @else if $tone == success {
+    background: var(--success-bg);
+    color: var(--success);
+  } @else if $tone == error {
+    background: var(--error-bg);
+    color: var(--error);
+  } @else if $tone == quiet {
+    background: transparent;
+    color: var(--login-text-muted);
+  }
+
+  @if $dot {
+    gap: 14px;
+
+    &::before {
+      content: '';
+      width: var(--indicator-dot-size);
+      height: var(--indicator-dot-size);
+      border-radius: var(--radius-circle);
+      background: currentcolor;
+      flex-shrink: 0;
+    }
+  }
 }
 
-@mixin badge-count($background: var(--surface-active), $color: var(--login-text-secondary)) {
+@mixin badge-count($background: var(--surface-active), $color: var(--login-text-secondary), $tone: neutral) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -87,16 +181,143 @@
   height: var(--badge-size);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
-  background: $background;
-  color: $color;
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
+
+  @if $tone == neutral {
+    background: $background;
+    color: $color;
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
+  } @else if $tone == accent {
+    background: var(--accent-active-bg);
+    color: var(--accent-text);
+  } @else if $tone == fill {
+    background: var(--login-accent);
+    color: var(--text-on-accent);
+  }
+}
+
+@mixin status-dot($tone: muted) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-body-sm);
+  color: var(--login-text-secondary);
+
+  &::before {
+    content: '';
+    width: var(--indicator-dot-size);
+    height: var(--indicator-dot-size);
+    border-radius: var(--radius-circle);
+    background: currentcolor;
+    flex-shrink: 0;
+  }
+
+  &__suffix {
+    font-size: var(--text-caption);
+    margin-left: var(--space-8);
+  }
+
+  @if $tone == success {
+    &::before {
+      background: var(--success);
+    }
+  } @else if $tone == error {
+    color: var(--error);
+
+    &::before {
+      background: var(--error);
+    }
+  } @else if $tone == accent {
+    &::before {
+      background: var(--accent-text);
+    }
+  } @else if $tone == muted {
+    color: var(--login-text-muted);
+
+    &::before {
+      background: var(--login-text-muted);
+    }
+  }
+}
+
+@mixin switch-pill {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-12);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-light);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--login-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-button);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out);
+
+  &:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--login-text-primary);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  &--active {
+    background: var(--surface-active);
+    color: var(--login-text-primary);
+
+    & .switch-pill__count {
+      background: var(--surface-light);
+      color: var(--login-text-primary);
+    }
+  }
+
+  &--accent {
+    background: var(--accent-active-bg);
+    color: var(--accent-text);
+    box-shadow: none;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &__icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    margin-right: calc(var(--space-24) - var(--icon-size));
+    flex-shrink: 0;
+  }
+
+  &__close {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  &__count {
+    @include badge-count;
+
+    margin-left: var(--space-8);
+  }
 }
 
 @mixin tool-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--control-height);
   padding: var(--space-4);
   background: var(--surface-subtle);
-  box-shadow: var(--elevation-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   border-radius: var(--radius-card);
 }
 
@@ -133,9 +354,19 @@
   width: var(--control-height-sm);
   height: var(--control-height-sm);
 
-  @include ghost-button($color: var(--login-text-secondary));
+  @include ghost-button($radius: var(--radius-card), $color: var(--login-text-secondary));
 
   transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--login-text-primary);
+  }
 
   &:active:not(:disabled) {
     transform: scale(0.96);
@@ -156,21 +387,8 @@
 @mixin tool-divider {
   width: 1px;
   height: var(--control-height-sm);
-  background: var(--grid-line);
+  background: var(--border-subtle);
   flex-shrink: 0;
-}
-
-@mixin dropdown-trigger {
-  border: none;
-  box-shadow: var(--elevation-inset);
-  border-radius: var(--radius-input);
-  transition: border-radius var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out);
-  height: var(--control-height);
-  text-align: left;
-  padding: 0 var(--control-padding-x);
-  color: var(--login-text-primary);
-  background-color: var(--surface-input);
-  font-size: var(--text-body-sm);
 }
 
 @mixin options-panel-box($floating: false) {
@@ -240,40 +458,6 @@
   transform-origin: bottom center;
 }
 
-@mixin form-subtitle {
-  margin: 0;
-  font-size: var(--text-body-sm);
-  color: var(--login-text-muted);
-}
-
-@mixin form-head {
-  &__head {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  &__title {
-    font-size: var(--text-heading);
-  }
-
-  &__subtitle {
-    @include form-subtitle;
-  }
-
-  &__error {
-    @include error-box;
-
-    margin: 0;
-  }
-
-  &__actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-  }
-}
-
 @mixin settings-row-body {
   display: flex;
   align-items: center;
@@ -300,6 +484,19 @@
   gap: var(--element-gap) var(--section-gap);
   align-items: start;
   width: 100%;
+}
+
+@mixin settings-card {
+  padding: var(--card-padding);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-card);
+}
+
+@mixin settings-rows {
+  display: flex;
+  flex-direction: column;
 }
 
 @mixin drop-overlay {
@@ -378,6 +575,13 @@
   text-align: left;
 }
 
+@mixin subtle-card($padding: var(--space-12)) {
+  padding: $padding;
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
 @mixin subtle-card-column($padding: var(--space-8) var(--space-12)) {
   @include subtle-card($padding);
 
@@ -386,43 +590,31 @@
   gap: var(--space-4);
 }
 
-@mixin content-list {
-  &__list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  &__empty {
-    @include caption-hint(left);
-  }
-
-  &__error {
-    @include error-box;
-  }
-}
-
 @mixin slider-track {
   position: relative;
   height: var(--slider-track-height);
   background: var(--surface-active);
-  box-shadow: var(--elevation-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   border-radius: var(--radius-pill);
-}
 
-@mixin accent-gradient {
-  background: linear-gradient(90deg, var(--login-accent), var(--login-accent-hover));
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
 }
 
 @mixin slider-fill {
   position: absolute;
   top: 0;
   height: 100%;
-
-  @include accent-gradient;
-
+  background: var(--login-accent);
   border-radius: var(--radius-pill);
   pointer-events: none;
+
+  &--dual {
+    left: var(--slider-low);
+    right: calc(100% - var(--slider-frac));
+  }
 }
 
 @mixin slider-thumb-core {
@@ -434,6 +626,16 @@
   box-shadow: var(--elevation-glow), inset 0 0 0 1px var(--border-subtle);
   cursor: pointer;
   pointer-events: auto;
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+
+  :root[data-theme$="-light"] & {
+    box-shadow: 0 0 0 2px var(--surface-card);
+  }
+
+  &:hover {
+    transform: scale(1.15);
+    box-shadow: 0 0 0 2px var(--login-accent-hover);
+  }
 }
 
 @mixin slider-input {
@@ -450,16 +652,20 @@
     appearance: none;
 
     @include slider-thumb-core;
-
-    transition: transform var(--duration-fast) var(--ease-out);
-
-    &:hover {
-      transform: scale(1.15);
-    }
   }
 
   &::-moz-range-thumb {
     @include slider-thumb-core;
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+
+    &::-webkit-slider-thumb {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
+    }
   }
 }
 
@@ -485,34 +691,61 @@
 }
 
 @mixin load-error-row {
-  @include error-box;
+  @include notice(error);
 
+  justify-content: space-between;
+}
+
+@mixin card-surface {
+  background: var(--surface-card);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--border-subtle), var(--elevation-card);
+}
+
+@mixin menu-panel {
+  padding: var(--space-4);
+  background: var(--surface-card);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--elevation-raised);
+}
+
+@mixin menu-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-}
-
-@mixin viewer-actions-row($btn-class) {
-  display: flex;
   gap: var(--space-8);
+  width: 100%;
+  height: calc(var(--control-height) - var(--space-4));
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--login-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-button);
+  text-align: left;
+  cursor: pointer;
 
-  #{$btn-class} {
-    flex: 1;
-    min-height: var(--control-height);
+  &:hover {
+    background: var(--surface-hover);
+    color: var(--login-text-primary);
+  }
 
-    &--upload,
-    &--reset {
-      flex: 0 0 auto;
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  &--selected {
+    color: var(--login-text-primary);
+
+    &::after {
+      content: '';
+      margin-left: auto;
+      color: var(--accent-text);
+
+      @include status-glyph(check, var(--space-16));
     }
   }
-}
-
-@mixin subtle-card($padding: var(--space-12)) {
-  padding: $padding;
-  border-radius: var(--radius-card);
-  background: var(--surface-subtle);
-  box-shadow: var(--elevation-inset);
 }
 
 @mixin fullscreen-page {
@@ -528,14 +761,6 @@
   &::before {
     @include grid-backdrop;
   }
-}
-
-@mixin fullscreen-card {
-  width: 100%;
-  background: var(--login-bg-form);
-  border-radius: var(--radius-modal);
-  padding: var(--page-padding-y) var(--page-padding-x);
-  box-shadow: var(--elevation-modal);
 }
 
 @mixin collapsible {
@@ -556,47 +781,21 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: var(--space-12);
+      gap: var(--space-32);
     }
+  }
+
+  &__label {
+    font-size: var(--text-body-sm);
+    color: var(--login-text-secondary);
   }
 
   &__#{$value-suffix} {
     font-family: var(--font-mono);
-    font-size: var(--text-caption);
+    font-size: var(--text-mono);
     font-weight: var(--weight-medium);
     color: var(--login-text-primary);
     font-variant-numeric: tabular-nums;
-  }
-}
-
-@mixin mode-toggle {
-  border: none;
-  font-family: inherit;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
-}
-
-@mixin mode-toggle-button {
-  @include mode-toggle;
-
-  min-width: var(--skin-mode-btn-min-width);
-  min-height: var(--control-height-sm);
-  padding: 0 var(--control-padding-x);
-  border-radius: var(--radius-button);
-  background: var(--surface-subtle);
-  box-shadow: var(--elevation-inset);
-  color: var(--login-text-secondary);
-
-  &:hover {
-    background: var(--surface-hover);
-    color: var(--login-text-primary);
-  }
-
-  &--active {
-    background: var(--accent-active-bg);
-    color: var(--accent-text);
   }
 }
 
@@ -604,7 +803,7 @@
   width: var(--checkbox-size);
   height: var(--checkbox-size);
   border: none;
-  box-shadow: var(--elevation-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   background: var(--surface-input);
   border-radius: var(--radius-badge);
   display: flex;
@@ -710,5 +909,59 @@
       @include number-field-chevron(down);
     }
   }
+}
+
+@mixin nav-spine-tab($radius: 10px, $fill: var(--login-bg-form)) {
+  border-radius: $radius 0 0 $radius;
+  background: $fill;
+}
+
+@mixin nav-fillet-side($turn: top) {
+  width: 8px;
+  height: 8px;
+  content: '';
+
+  @if $turn == top {
+    bottom: 100%;
+    background: radial-gradient(circle at 100% 100%, transparent 8px, var(--login-bg-form) 8px);
+  } @else {
+    top: 100%;
+    background: radial-gradient(circle at 100% 0, transparent 8px, var(--login-bg-form) 8px);
+  }
+}
+
+@mixin nav-spine-line {
+  position: absolute;
+  left: 19px;
+  width: 2px;
+  background: var(--border-strong);
+  content: '';
+}
+
+@mixin nav-bar-tab($fill: var(--login-bg-form)) {
+  border-radius: var(--radius-card-lg) var(--radius-card-lg) 0 0;
+  background: $fill;
+}
+
+@mixin nav-fillet-bottom($turn: left) {
+  width: 8px;
+  height: 8px;
+  content: '';
+
+  @if $turn == left {
+    right: 100%;
+    background: radial-gradient(circle at 0 0, transparent 8px, var(--login-bg-form) 8px);
+  } @else {
+    left: 100%;
+    background: radial-gradient(circle at 100% 0, transparent 8px, var(--login-bg-form) 8px);
+  }
+}
+
+@mixin nav-bar-line($color: var(--border-subtle)) {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: $color;
+  content: '';
 }
 

@@ -36,17 +36,17 @@ const triggerTitle = computed((): string => {
   return `Выбрано: ${props.modelValue.length}`
 })
 
-function isSelected(value: string): boolean {
-  return props.modelValue.includes(value)
-}
+const isSelected = (value: string): boolean => props.modelValue.includes(value)
 
-function toggleOption(value: string): void {
+const toggleOption = (value: string): void => {
   emit('update:modelValue', isSelected(value)
     ? props.modelValue.filter((item) => item !== value)
     : [...props.modelValue, value])
 }
 
-function clear(): void {
+const showClear = computed((): boolean => props.clearable && props.modelValue.length > 0 && !props.disabled)
+
+const clear = (): void => {
   emit('update:modelValue', [])
 }
 </script>
@@ -55,20 +55,23 @@ function clear(): void {
   <SelectBase
     :options="props.options"
     :title="triggerTitle"
-    :width="width"
+    :class="{
+      'select-base--placeholder': props.modelValue.length === 0,
+      'multi-select--clearable': showClear,
+    }"
+    :width="props.width"
     :max-visible="props.maxVisible"
     :disabled="props.disabled"
     :open-up="props.openUp"
     :is-selected="isSelected"
     @select="toggleOption"
   >
-    <template #trigger-overlay>
+    <template v-if="showClear" #trigger-overlay>
       <button
-        v-if="clearable && modelValue.length > 0 && !disabled"
         class="multi-select__clear"
         type="button"
         aria-label="Очистить"
-        @click.stop="clear"
+        @click="clear"
       >
         <Cross />
       </button>
@@ -87,30 +90,37 @@ function clear(): void {
 <style lang="scss">
 @use '@/01-app/assets/mixins';
 
+.multi-select--clearable {
+  --select-base-title-pad: calc(var(--icon-size) + var(--space-4) + var(--space-8));
+}
+
 .multi-select__clear {
   position: absolute;
-  right: var(--space-8);
   top: 50%;
-  transform: translateY(-50%);
-  z-index: var(--z-content);
-  flex-shrink: 0;
+  right: calc(var(--control-padding-x) + var(--space-2) + var(--icon-size-sm) + var(--space-2) + var(--space-8));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--icon-size-lg);
-  height: var(--icon-size-lg);
+  width: calc(var(--icon-size) + var(--space-4));
+  height: calc(var(--icon-size) + var(--space-4));
   padding: 0;
+  transform: translateY(-50%);
 
   @include mixins.ghost-button(var(--radius-badge), $hover-exclude-disabled: false);
 
   svg {
-    width: var(--icon-size-sm);
-    height: var(--icon-size-sm);
+    width: calc(var(--icon-size-sm) + var(--space-2));
+    height: calc(var(--icon-size-sm) + var(--space-2));
   }
 }
 
 .multi-select__check {
   @include mixins.checkbox-box;
+
+  svg {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+  }
 }
 
 .multi-select__check--selected {

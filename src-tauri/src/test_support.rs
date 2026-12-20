@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sha1::{Digest, Sha1};
 
@@ -302,6 +303,16 @@ pub fn assert_user_jvm_args_survive_validation(config: &GameConfig) {
 }
 
 pub static LAUNCHER_DIR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub const TEST_LOCK_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub async fn lock_launcher_dir(timeout: Duration) -> tokio::sync::MutexGuard<'static, ()> {
+    match tokio::time::timeout(timeout, LAUNCHER_DIR_LOCK.lock()).await {
+        Ok(permit) => permit,
+        Err(_) => panic!(
+            "Таймаут ожидания LAUNCHER_DIR_LOCK ({timeout:?}): возможна инверсия порядка блокировок LauncherDirGuard и CaptureGuard"
+        ),
+    }
+}
 
 pub struct LauncherDirGuard {
     _permit: tokio::sync::MutexGuard<'static, ()>,
@@ -310,7 +321,7 @@ pub struct LauncherDirGuard {
 
 impl LauncherDirGuard {
     pub async fn acquire(label: &str) -> Self {
-        let permit = LAUNCHER_DIR_LOCK.lock().await;
+        let permit = lock_launcher_dir(TEST_LOCK_TIMEOUT).await;
         let root =
             std::env::temp_dir().join(format!("limacina_it_{}_{}", label, std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -509,4 +520,57 @@ pub fn write_test_zip(path: &Path, entries: &[(&str, &[u8])]) {
         writer.write_all(data).expect("запись данных");
     }
     writer.finish().expect("завершение архива");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lock_launcher_dir, LAUNCHER_DIR_LOCK};
+    use std::any::Any;
+    use std::time::{Duration, Instant};
+
+    fn panic_payload_text(payload: Box<dyn Any + Send>) -> String {
+        if let Some(message) = payload.downcast_ref::<String>() {
+            return message.clone();
+        }
+        if let Some(message) = payload.downcast_ref::<&str>() {
+            return (*message).to_string();
+        }
+        String::new()
+    }
+
+    #[tokio::test]
+    async fn launcher_dir_acquire_times_out_instead_of_hanging() {
+        let _held = LAUNCHER_DIR_LOCK.lock().await;
+        let started = Instant::now();
+        let task = tokio::spawn(lock_launcher_dir(Duration::from_millis(50)));
+        let outcome = tokio::time::timeout(Duration::from_secs(1), task).await;
+        let elapsed = started.elapsed();
+        drop(_held);
+
+        let joined =
+            outcome.expect("захват LAUNCHER_DIR_LOCK должен завершаться меньше чем за секунду");
+        let error = joined
+            .expect_err("захват LAUNCHER_DIR_LOCK при занятом локе должен паниковать по таймауту");
+        assert!(
+            error.is_panic(),
+            "ожидалась паника по таймауту, получено: {error}"
+        );
+        let message = panic_payload_text(error.into_panic()).to_lowercase();
+        assert!(
+            message.contains("таймаут"),
+            "сообщение должно упоминать таймаут: {message}"
+        );
+        assert!(
+            message.contains("инверси"),
+            "сообщение должно упоминать возможную инверсию блокировок: {message}"
+        );
+        assert!(
+            message.contains("блокиров"),
+            "сообщение должно упоминать блокировки: {message}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "захват должен ограниченно ждать и завершаться быстро, прошло {elapsed:?}"
+        );
+    }
 }

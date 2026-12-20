@@ -1,24 +1,28 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  MIN_MEMORY_MB,
   useCoreStore,
   useNotificationStore,
   useLaunchStore,
   useProjectSettingsStore,
-  projectSettingsFormFromConfig,
-  type ProjectSettingsForm,
-  type ProjectConfig,
+  type ProjectSettingsDraft,
 } from '@/05-entities'
-import { availableCpuCores as fetchAvailableCpuCores, clearMinecraftConfig, deleteProject, getErrorMessage, getServerConnectUrl, loadSettingsProject, probeJava, refreshManifests, saveSettingsProject } from '@/06-shared/api'
-import { captureProjectScope, copyToClipboard, reportError, selectDirectory, useAsyncAction } from '@/06-shared'
+import { availableCpuCores as fetchAvailableCpuCores, clearMinecraftConfig, deleteProject, getErrorMessage, getServerConnectUrl, loadSettingsProject, probeJava, refreshManifests, saveSettingsProject, selectJavaFolder as pickJavaFolder } from '@/06-shared/api'
+import {
+  captureProjectScope,
+  copyToClipboard,
+  reportError,
+  useAsyncAction,
+  type ProjectConfig,
+} from '@/06-shared'
 import { isProjectDeleting, useProjectSwitch } from '@/04-features/project-switch/useProjectSwitch'
 import { loadProjectConfig } from './loadProjectConfig'
 import { splitJvmArgs, validateJvmArgs } from './jvmPresets'
 
-const MIN_MEMORY_LIMIT_MB = 512
-
 export function useProjectSettings(): {
-  config: ComputedRef<ProjectSettingsForm>
+  config: ComputedRef<ProjectSettingsDraft>
+  project: ComputedRef<ProjectConfig | null>
   isLoaded: ComputedRef<boolean>
   isLoading: ComputedRef<boolean>
   loadError: ComputedRef<string>
@@ -49,15 +53,18 @@ export function useProjectSettings(): {
   const router = useRouter()
   const { resetAccountsState, applyProjectSwitch, isSwitching } = useProjectSwitch()
 
-  const config = computed((): ProjectSettingsForm => store.config)
+  const project = computed((): ProjectConfig | null => coreStore.projectConfig)
+  const config = computed((): ProjectSettingsDraft => store.config)
+  const isFieldDirty = (key: Parameters<typeof store.isFieldDirty>[0]): boolean => store.isFieldDirty(key)
+
   const isLoaded = computed((): boolean => store.isLoaded)
-  const isLoading = computed((): boolean => store.loadingProject !== '')
+  const isLoading = computed((): boolean => store.isLoading)
   const loadError = computed((): string => store.loadError)
   const isSaving = computed((): boolean => store.isSaving)
   const isDirty = computed((): boolean => store.isDirty)
 
   const maxMemoryLimit = computed((): number => {
-    return Math.max(MIN_MEMORY_LIMIT_MB, coreStore.totalMemoryMb)
+    return Math.max(MIN_MEMORY_MB, coreStore.totalMemoryMb)
   })
 
   const availableCpuCores = ref<number>(0)
@@ -74,7 +81,7 @@ export function useProjectSettings(): {
   const jvmArgsError = computed((): string => validateJvmArgs(config.value.jvmArgs))
 
   const selectJavaFolder = async (): Promise<void> => {
-    const selected = await selectDirectory()
+    const selected = await pickJavaFolder()
     if (!selected) return
     try {
       const probe = await probeJava(selected)
@@ -86,8 +93,8 @@ export function useProjectSettings(): {
     }
   }
 
-  const loadConfig = async (project: string, force: boolean = false): Promise<void> => {
-    await loadProjectConfig(project, force)
+  const loadConfig = async (projectName: string, force: boolean = false): Promise<void> => {
+    await loadProjectConfig(projectName, force)
   }
 
   const retryLoad = (): Promise<void> => loadConfig(coreStore.currentProject, true)
@@ -102,47 +109,46 @@ export function useProjectSettings(): {
 
   const connectUrlAction = useAsyncAction(reportAndNotify('Не удалось получить ссылку для подключения'), isLoadingConnectUrl)
 
-  watch(() => coreStore.currentProject, (project: string) => {
+  watch((): string => coreStore.currentProject, (projectName: string): void => {
     serverConnectUrl.value = ''
-    void loadProjectConfig(project)
+    void loadProjectConfig(projectName)
   }, { immediate: true })
 
   const handleSave = async (): Promise<void> => {
-    if (!store.isLoaded) return
+    if (!isLoaded.value) return
     if (store.isSaving) return
-    if (store.isFieldDirty('jvmArgs') && jvmArgsError.value) {
+    if (isFieldDirty('jvmArgs') && jvmArgsError.value) {
       notification.show(jvmArgsError.value)
       return
     }
-    const { projectName } = config.value
     const scope = captureProjectScope((): string => coreStore.currentProject)
-    store.startSaving()
+    if (!scope.project) return
+    store.startSaving(scope.project)
 
     try {
-      const fresh = await loadSettingsProject(projectName)
+      const fresh = await loadSettingsProject(scope.project)
       if (!scope.isCurrent()) return
       const projectConfig: ProjectConfig = {
         ...fresh,
-        loaderVersion: store.isFieldDirty('loaderVersion') ? config.value.loaderVersion || null : fresh.loaderVersion,
-        javaPath: store.isFieldDirty('javaPath') ? config.value.javaPath || null : fresh.javaPath,
-        javaVersion: store.isFieldDirty('javaPath') ? config.value.javaVersion : fresh.javaVersion,
-        jvmArgs: store.isFieldDirty('jvmArgs') ? (config.value.jvmArgs ? splitJvmArgs(config.value.jvmArgs) : []) : fresh.jvmArgs,
-        minMemory: store.isFieldDirty('memoryRange') ? `-Xms${config.value.memoryRange[0]}M` : fresh.minMemory,
-        maxMemory: store.isFieldDirty('memoryRange') ? `-Xmx${config.value.memoryRange[1]}M` : fresh.maxMemory,
-        cpuCores: store.isFieldDirty('cpuCores') ? config.value.cpuCores : fresh.cpuCores,
-        autoJoinServer: store.isFieldDirty('autoJoinServer') ? config.value.autoJoinServer : fresh.autoJoinServer,
-        optionalMods: store.isFieldDirty('optionalMods') ? config.value.optionalMods : fresh.optionalMods,
+        loaderVersion: isFieldDirty('loaderVersion') ? config.value.loaderVersion || null : fresh.loaderVersion,
+        javaPath: isFieldDirty('javaPath') ? config.value.javaPath || null : fresh.javaPath,
+        javaVersion: isFieldDirty('javaPath') ? config.value.javaVersion : fresh.javaVersion,
+        jvmArgs: isFieldDirty('jvmArgs') ? splitJvmArgs(config.value.jvmArgs) : fresh.jvmArgs,
+        minMemory: isFieldDirty('memoryRange') ? `-Xms${config.value.memoryRange[0]}M` : fresh.minMemory,
+        maxMemory: isFieldDirty('memoryRange') ? `-Xmx${config.value.memoryRange[1]}M` : fresh.maxMemory,
+        cpuCores: isFieldDirty('cpuCores') ? config.value.cpuCores : fresh.cpuCores,
+        autoJoinServer: isFieldDirty('autoJoinServer') ? config.value.autoJoinServer : fresh.autoJoinServer,
+        optionalMods: isFieldDirty('optionalMods') ? config.value.optionalMods : fresh.optionalMods,
       }
       const saved = await saveSettingsProject(projectConfig)
       if (!scope.isCurrent()) return
       coreStore.setProjectConfig(saved)
-      store.adoptLoaded(projectName, projectSettingsFormFromConfig(saved))
       notification.show('Настройки сохранены')
     } catch (e: unknown) {
       reportError('Не удалось сохранить настройки проекта', e)
       notification.show(getErrorMessage(e))
     } finally {
-      store.finishSaving()
+      store.finishSaving(scope.project)
     }
   }
 
@@ -180,7 +186,8 @@ export function useProjectSettings(): {
     if (guardProjectSwitching()) return
     const scope = captureProjectScope((): string => coreStore.currentProject)
     const confirmed = await notification.confirm(
-      'Удалить папку конфигов игры? При включённом сохранении старых конфигов она будет переименована вместо удаления'
+      'Удалить папку конфигов игры? При включённом сохранении старых конфигов она будет переименована вместо удаления',
+      { tone: 'danger' }
     )
     if (!confirmed) return
     if (!scope.isCurrent()) {
@@ -231,7 +238,8 @@ export function useProjectSettings(): {
     try {
       const scope = captureProjectScope((): string => coreStore.currentProject)
       const confirmed = await notification.confirm(
-        `Удалить проект "${projectName}"? Папка с игрой, модами, конфигами и сохранениями будет удалена безвозвратно`
+        `Удалить проект "${projectName}"? Папка с игрой, модами, конфигами и сохранениями будет удалена безвозвратно`,
+        { tone: 'danger' }
       )
       if (!confirmed) return
       if (!scope.isCurrent()) {
@@ -241,12 +249,12 @@ export function useProjectSettings(): {
 
       await deleteAction.run(async () => {
         coreStore.setLauncherConfig(await deleteProject(scope.project))
+        coreStore.dropProjectConfig(scope.project)
         resetAccountsState()
         notification.show('Проект удалён')
 
         const [first] = coreStore.projects
         if (first === undefined) {
-          coreStore.setProjectConfig(null)
           await router.push({ name: 'AddProfile' })
           return
         }
@@ -257,7 +265,6 @@ export function useProjectSettings(): {
           await applyProjectSwitch(target)
         } catch (e: unknown) {
           reportError('Не удалось переключиться на следующий проект после удаления', e)
-          coreStore.setProjectConfig(null)
           notification.show(getErrorMessage(e))
         }
       })
@@ -268,6 +275,7 @@ export function useProjectSettings(): {
 
   return {
     config,
+    project,
     isLoaded,
     isLoading,
     loadError,

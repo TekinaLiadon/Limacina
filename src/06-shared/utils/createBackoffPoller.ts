@@ -45,7 +45,8 @@ export function createBackoffPoller<T>(config: BackoffPollerConfig<T>): BackoffP
 
   let pollTimeout: ReturnType<typeof setTimeout> | null = null
   let pollGeneration = 0
-  let currentDelayMs = okIntervalMs
+  const initialDelayMs = Math.min(okIntervalMs, maxIntervalMs)
+  let currentDelayMs = initialDelayMs
   let consecutiveFailures = 0
   let syncStarted = false
   let watchScope: EffectScope | null = null
@@ -73,7 +74,7 @@ export function createBackoffPoller<T>(config: BackoffPollerConfig<T>): BackoffP
 
   const resetBackoff = (): void => {
     consecutiveFailures = 0
-    currentDelayMs = okIntervalMs
+    currentDelayMs = initialDelayMs
   }
 
   const runCycle = async (generation: number): Promise<void> => {

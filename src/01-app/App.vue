@@ -20,8 +20,9 @@ const { startLaunchStepsStream } = useLaunchStepsStream()
 void startLaunchStepsStream()
 const { startSystemNotifications } = useSystemNotifications()
 void startSystemNotifications()
-const { startSyncWarnings } = useOptionalMods()
+const { startSyncWarnings, startProjectSync } = useOptionalMods()
 void startSyncWarnings()
+startProjectSync()
 const { startServerStatusSync } = useServerStatus()
 void startServerStatusSync()
 const { startServerAvailabilitySync } = useServerAvailability()
@@ -47,10 +48,14 @@ const goSetupFromError = (): void => {
     <PushNotification
       :visible="notificationStore.visible"
       :message="notificationStore.message"
+      :tone="notificationStore.tone ?? 'neutral'"
     />
     <ConfirmPopup
       :visible="notificationStore.popupVisible"
       :message="notificationStore.popupMessage"
+      :tone="notificationStore.popupTone"
+      :confirm-label="notificationStore.popupConfirmLabel"
+      :cancel-label="notificationStore.popupCancelLabel"
       @confirm="notificationStore.resolvePopup(true)"
       @cancel="notificationStore.resolvePopup(false)"
     />
@@ -66,26 +71,13 @@ const goSetupFromError = (): void => {
       <AppLayout v-else-if="showLayout" :show-debug="isDebugTabVisible" />
       <router-view v-else />
     </transition>
-    <div v-if="coreStore.version" class="app__version">v{{ coreStore.version }}</div>
   </main>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/main';
-@use '@/01-app/assets/mixins';
 
 .app {
   height: 100%;
-
-  &__version {
-    @include mixins.eyebrow($line-height: null, $transform: none, $weight: null);
-
-    position: fixed;
-    top: var(--space-4);
-    right: var(--space-8);
-    font-family: var(--font-eyebrow);
-    font-variant-numeric: tabular-nums;
-    z-index: var(--z-version);
-  }
 }
 </style>

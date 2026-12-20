@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Button } from '@/06-shared'
-import type { UserContentItem } from '@/05-entities'
+import { Button, type UserContentItem } from '@/06-shared'
+
 import UserContentList from './UserContentList.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isDragOver: boolean
   isOffline: boolean
   offlineNotice: string
@@ -17,18 +17,28 @@ const props = defineProps<{
   isServerActionDisabled?: boolean
   isOfflineActionDisabled?: boolean
   resetLabel: string
+  dropHint?: string
+  modelName?: string
   formatHint: string
   listTitle: string
   items: UserContentItem[]
   isListLoading: boolean
   listError: string
-}>()
+  isMutating?: boolean
+}>(), {
+  isServerActionDisabled: false,
+  isOfflineActionDisabled: false,
+  dropHint: '',
+  modelName: '',
+  isMutating: false,
+})
 
 const emit = defineEmits<{
   select: []
   serverAction: []
   offlineAction: []
   reset: []
+  activate: [item: UserContentItem]
   copy: [url: string]
   delete: [id: number]
   retry: []
@@ -36,112 +46,146 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="user-content-viewer">
-    <div v-if="props.isDragOver" class="user-content-viewer__drop-overlay">Отпустите файл</div>
-
-    <div v-if="props.isOffline" class="user-content-viewer__notice">{{ props.offlineNotice }}</div>
-
-    <slot />
-
-    <div v-if="props.errorMessage" class="user-content-viewer__error">{{ props.errorMessage }}</div>
-
-    <slot name="below-error" />
-
-    <div class="user-content-viewer__actions">
-      <div v-if="$slots['actions-meta']" class="user-content-viewer__actions-meta">
-        <slot name="actions-meta" />
-      </div>
-      <Button class="btn-primary user-content-viewer__btn" @click="emit('select')">
-        {{ props.selectLabel }}
-      </Button>
-      <Button
-        v-if="props.hasContent && !props.isOffline && props.serverActionLabel !== null"
-        class="btn-secondary user-content-viewer__btn user-content-viewer__btn--upload"
-        :is-loading="props.isServerActionBusy"
-        :is-disabled="props.isServerActionBusy || (props.isServerActionDisabled ?? false)"
-        @click="emit('serverAction')"
-      >
-        {{ props.serverActionLabel }}
-      </Button>
-      <Button
-        v-if="props.hasContent && props.isOffline && props.offlineActionLabel !== null"
-        class="btn-secondary user-content-viewer__btn user-content-viewer__btn--upload"
-        :is-loading="props.isOfflineActionBusy"
-        :is-disabled="props.isOfflineActionBusy || (props.isOfflineActionDisabled ?? false)"
-        @click="emit('offlineAction')"
-      >
-        {{ props.offlineActionLabel }}
-      </Button>
-      <Button
-        v-if="props.hasContent"
-        class="btn-danger user-content-viewer__btn user-content-viewer__btn--reset"
-        @click="emit('reset')"
-      >
-        {{ props.resetLabel }}
-      </Button>
+  <div class="user-content-viewer" :class="{ 'user-content-viewer--single': !$slots.viewer }">
+    <div v-if="$slots.viewer" class="user-content-viewer__viewer">
+      <slot name="viewer" />
+      <div v-if="props.isDragOver" class="user-content-viewer__drop-overlay">Отпустите файл</div>
     </div>
+    <div v-else-if="props.isDragOver" class="user-content-viewer__drop-overlay">Отпустите файл</div>
 
-    <p class="user-content-viewer__hint">{{ props.formatHint }}</p>
+    <div class="user-content-viewer__side">
+      <p v-if="props.dropHint !== ''" class="user-content-viewer__hint">{{ props.dropHint }}</p>
+      <p v-if="props.isOffline" class="user-content-viewer__notice">{{ props.offlineNotice }}</p>
 
-    <UserContentList
-      v-if="!props.isOffline && (props.isListLoading || props.listError || props.items.length > 0)"
-      :title="props.listTitle"
-      :items="props.items"
-      :is-loading="props.isListLoading"
-      :error="props.listError"
-      @copy="emit('copy', $event)"
-      @delete="emit('delete', $event)"
-      @retry="emit('retry')"
-    >
-      <template v-if="$slots['item-actions']" #item-actions="listSlot">
-        <slot name="item-actions" v-bind="listSlot" />
-      </template>
-    </UserContentList>
+      <div class="user-content-viewer__actions">
+        <Button class="btn-primary user-content-viewer__btn" @click="emit('select')">
+          {{ props.selectLabel }}
+        </Button>
+        <Button
+          v-if="props.hasContent && !props.isOffline && props.serverActionLabel !== null"
+          class="btn-secondary user-content-viewer__btn user-content-viewer__btn--upload"
+          :is-loading="props.isServerActionBusy"
+          :is-disabled="props.isServerActionBusy || (props.isServerActionDisabled ?? false)"
+          @click="emit('serverAction')"
+        >
+          {{ props.serverActionLabel }}
+        </Button>
+        <Button
+          v-if="props.hasContent && props.isOffline && props.offlineActionLabel !== null"
+          class="btn-secondary user-content-viewer__btn user-content-viewer__btn--upload"
+          :is-loading="props.isOfflineActionBusy"
+          :is-disabled="props.isOfflineActionBusy || (props.isOfflineActionDisabled ?? false)"
+          @click="emit('offlineAction')"
+        >
+          {{ props.offlineActionLabel }}
+        </Button>
+        <Button
+          v-if="props.hasContent"
+          class="btn-quiet user-content-viewer__btn user-content-viewer__btn--reset"
+          @click="emit('reset')"
+        >
+          {{ props.resetLabel }}
+        </Button>
+      </div>
+
+      <p v-if="props.hasContent && props.modelName !== ''" class="user-content-viewer__model-name">
+        {{ props.modelName }}
+      </p>
+
+      <p class="user-content-viewer__format">{{ props.formatHint }}</p>
+      <slot name="details" />
+
+      <p v-if="props.errorMessage !== ''" class="user-content-viewer__error" role="alert">
+        {{ props.errorMessage }}
+      </p>
+
+      <UserContentList
+        v-if="!props.isOffline"
+        :title="props.listTitle"
+        :items="props.items"
+        :is-loading="props.isListLoading"
+        :error="props.listError"
+        :is-mutating="props.isMutating"
+        @activate="emit('activate', $event)"
+        @copy="emit('copy', $event)"
+        @delete="emit('delete', $event)"
+        @retry="emit('retry')"
+      />
+    </div>
   </div>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
+@use '@/01-app/assets/breakpoints';
 
 .user-content-viewer {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--element-gap);
+  display: grid;
+  grid-template-columns: calc(var(--space-48) * 5) minmax(0, 1fr);
+  gap: var(--space-20);
+  align-items: start;
+  width: 100%;
+
+  &--single {
+    display: flex;
+    flex-direction: column;
+    gap: var(--element-gap);
+  }
+
+  &__viewer {
+    position: relative;
+    min-width: 0;
+  }
 
   &__drop-overlay {
     @include mixins.drop-overlay;
   }
 
+  &__side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+
+  &__hint {
+    @include mixins.caption-hint(left);
+  }
+
   &__notice {
-    padding: var(--space-12);
-    border-radius: var(--radius-badge);
-    background: var(--accent-subtle);
-    color: var(--accent-text);
+    @include mixins.notice(accent);
+
+    margin: 0;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  &__model-name {
+    margin: 0;
     font-size: var(--text-body-sm);
-    text-align: left;
+    line-height: var(--leading-body-sm);
+    font-weight: var(--weight-medium);
+    color: var(--login-text-primary);
+  }
+
+  &__format {
+    @include mixins.caption-hint(left);
   }
 
   &__error {
     @include mixins.error-box;
+
+    margin: 0;
   }
 
-  &__actions {
-    @include mixins.viewer-actions-row('.user-content-viewer__btn');
-
-    align-items: center;
-    flex-wrap: wrap;
-  }
-
-  &__actions-meta {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    margin-right: auto;
-  }
-
-  &__hint {
-    @include mixins.caption-hint;
+  @include breakpoints.media-under-md {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

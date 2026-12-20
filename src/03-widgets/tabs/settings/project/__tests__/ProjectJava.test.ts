@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import ProjectJava from '../ProjectJava.vue'
-import AlternativeJavaButton from '../../AlternativeJavaButton.vue'
 import AlternativeJavaPopup from '../../AlternativeJavaPopup.vue'
+import PathPicker from '../../PathPicker.vue'
 
 const openPopup = vi.fn().mockResolvedValue(undefined)
 const closePopup = vi.fn()
@@ -63,9 +63,12 @@ beforeEach((): void => {
 })
 
 describe('ProjectJava', () => {
-  it('shows the configured java path and asks the page to browse', async () => {
+  it('shows the configured java path in the shared path picker and asks the page to browse', async () => {
     const wrapper = mountJava()
+    const picker = wrapper.findComponent(PathPicker)
 
+    expect(picker.exists()).toBe(true)
+    expect(picker.props('buttonLabel')).toBe('Выбрать')
     expect((wrapper.find('input.input__text').element as HTMLInputElement).value).toBe('/usr/lib/jvm/java-21/bin/java')
 
     await wrapper.find('.path-picker__browse-btn').trigger('click')
@@ -76,15 +79,15 @@ describe('ProjectJava', () => {
   it('opens the alternative java popup for the current minecraft version', async () => {
     const wrapper = mountJava()
 
-    await wrapper.find('.alt-java-button__btn').trigger('click')
+    await wrapper.find('.project-java__download-btn').trigger('click')
 
     expect(openPopup).toHaveBeenCalledWith('1.20.1')
   })
 
-  it('closes the popup through the alternative java button', async () => {
+  it('closes the popup through the alternative java popup', async () => {
     const wrapper = mountJava()
 
-    wrapper.findComponent(AlternativeJavaButton).vm.$emit('close-popup')
+    wrapper.findComponent(AlternativeJavaPopup).vm.$emit('close')
     await flushPromises()
 
     expect(closePopup).toHaveBeenCalled()
@@ -94,7 +97,7 @@ describe('ProjectJava', () => {
     startDownload.mockResolvedValue('replaced')
     const wrapper = mountJava()
 
-    wrapper.findComponent(AlternativeJavaButton).vm.$emit('download')
+    wrapper.findComponent(AlternativeJavaPopup).vm.$emit('download')
     await flushPromises()
 
     expect(wrapper.emitted('java-replaced')).toHaveLength(1)
@@ -103,7 +106,7 @@ describe('ProjectJava', () => {
   it('stays quiet when the download did not replace the default java', async () => {
     const wrapper = mountJava()
 
-    wrapper.findComponent(AlternativeJavaButton).vm.$emit('download')
+    wrapper.findComponent(AlternativeJavaPopup).vm.$emit('download')
     await flushPromises()
 
     expect(wrapper.emitted('java-replaced')).toBeUndefined()

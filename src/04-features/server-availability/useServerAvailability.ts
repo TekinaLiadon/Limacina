@@ -1,4 +1,4 @@
-import { useServerStore } from '@/05-entities'
+import { useCoreStore, useServerStore } from '@/05-entities'
 import { pingLauncherServer } from '@/06-shared/api'
 import type { BackoffPoller } from '@/06-shared'
 import { createServerPoller } from '../server-polling/createServerPoller'
@@ -10,6 +10,7 @@ let poller: BackoffPoller | null = null
 export function useServerAvailability(): {
   startServerAvailabilitySync: () => void
 } {
+  const coreStore = useCoreStore()
   const serverStore = useServerStore()
 
   if (poller === null) {
@@ -21,16 +22,16 @@ export function useServerAvailability(): {
         return reachable
       },
       applySuccess: (reachable: boolean): void => {
-        serverStore.setReachable(reachable)
+        serverStore.setReachable(coreStore.currentProject, reachable)
       },
       applyError: (): void => {
-        serverStore.setReachable(false)
+        serverStore.setReachable(coreStore.currentProject, false)
       },
       onFailureStreak: (): void => {
-        serverStore.setReachable(false)
+        serverStore.setReachable(coreStore.currentProject, false)
       },
       applyIdle: (): void => {
-        serverStore.setReachable(null)
+        serverStore.setReachable(coreStore.currentProject, null)
       },
     })
   }

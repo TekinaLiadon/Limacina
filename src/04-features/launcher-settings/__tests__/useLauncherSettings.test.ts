@@ -2,10 +2,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { saveLauncherSettings, saveLauncherConfig, getAppInitData } from '@/06-shared/api'
-import { isAutostartEnabled, enableAutostart, disableAutostart, selectDirectory } from '@/06-shared'
-import { useCoreStore, useNotificationStore, useSettingsDirtyStore, type AppInitData, type LauncherBehaviorForm, type LauncherConfig, type LauncherSettingsPayload } from '@/05-entities'
+import {
+  isAutostartEnabled,
+  enableAutostart,
+  disableAutostart,
+  selectDirectory,
+  type AppInitData,
+  type LauncherConfig,
+  type LauncherSettingsPayload,
+} from '@/06-shared'
+import {
+  useCoreStore,
+  useNotificationStore,
+  useSettingsDirtyStore,
+  type LauncherBehaviorForm,
+} from '@/05-entities'
 import { useLauncherSettings } from '../useLauncherSettings'
+import { makeLauncherConfig } from '@/test-support/fixtures'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -22,24 +37,16 @@ vi.mock('@/06-shared', async (importOriginal) => ({
   selectDirectory: vi.fn(),
 }))
 
-const makeLauncherConfig = (debugMode: boolean): LauncherConfig => ({
+const LAUNCHER_SETTINGS_CONFIG: Partial<LauncherConfig> = {
   launcherPath: '/launcher',
-  installId: null,
-  discordActivity: false,
   keepOldConfigs: false,
-  downloadSpeedLimit: null,
   autoUpdate: true,
   systemNotifications: false,
-  debugMode,
-  startWithSystem: false,
-  closeAfterLaunch: false,
+  debugMode: false,
   minimizeToTray: false,
-  theme: 'default-dark',
-  animationsEnabled: true,
   projectNames: ['Alpha'],
   currentProject: 'Alpha',
-  projects: {},
-})
+}
 
 const makeAppInitData = (config: LauncherConfig): AppInitData => ({
   launcherName: 'Limacina',
@@ -67,7 +74,7 @@ describe('useLauncherSettings', () => {
 
   it('hydrates from the store without a backend fetch when the config is already loaded', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -97,14 +104,14 @@ describe('useLauncherSettings', () => {
     expect(settings.loadError.value).toBe('')
     expect(settings.isDirty.value).toBe(false)
 
-    resolveInit(makeAppInitData(makeLauncherConfig(true)))
+    resolveInit(makeAppInitData(makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true })))
     await flushPromises()
 
     expect(settings.isLoading.value).toBe(false)
     expect(settings.loadError.value).toBe('')
     expect(settings.behaviorForm.value.debugMode).toBe(true)
     expect(settings.launcherPath.value).toBe('/launcher')
-    expect(useCoreStore().launcherConfig).toEqual(makeLauncherConfig(true))
+    expect(useCoreStore().launcherConfig).toEqual(makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true }))
     expect(settings.isDirty.value).toBe(false)
 
     unmount()
@@ -119,7 +126,7 @@ describe('useLauncherSettings', () => {
           releaseFirst = resolve
         }),
     )
-    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(false)))
+    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)))
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     expect(settings.isLoading.value).toBe(true)
@@ -129,7 +136,7 @@ describe('useLauncherSettings', () => {
     expect(settings.behaviorForm.value.debugMode).toBe(false)
     expect(settings.isLoading.value).toBe(false)
 
-    releaseFirst(makeAppInitData(makeLauncherConfig(true)))
+    releaseFirst(makeAppInitData(makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true })))
     await flushPromises()
 
     expect(settings.behaviorForm.value.debugMode).toBe(false)
@@ -153,7 +160,7 @@ describe('useLauncherSettings', () => {
     expect(settings.isLoading.value).toBe(true)
 
     unmount()
-    releaseInit(makeAppInitData(makeLauncherConfig(true)))
+    releaseInit(makeAppInitData(makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true })))
     await flushPromises()
 
     expect(settings.behaviorForm.value.debugMode).toBe(false)
@@ -164,7 +171,7 @@ describe('useLauncherSettings', () => {
   it('blocks the save while the load failed and recovers through retry', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     vi.mocked(getAppInitData).mockRejectedValueOnce(new Error('disk locked'))
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -177,7 +184,7 @@ describe('useLauncherSettings', () => {
     await settings.handleSave()
     expect(saveLauncherSettings).not.toHaveBeenCalled()
 
-    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(false)))
+    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)))
     await settings.retryLoad()
     await flushPromises()
 
@@ -193,7 +200,7 @@ describe('useLauncherSettings', () => {
 
   it('live-dirties when a field changes and cleans up when reverted', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -211,8 +218,8 @@ describe('useLauncherSettings', () => {
 
   it('resets dirty state after a successful save', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -231,7 +238,7 @@ describe('useLauncherSettings', () => {
   it('keeps an edit made during the save dirty and persists it on the next save', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     let resolveSave: (config: LauncherConfig) => void = () => {}
     vi.mocked(saveLauncherSettings).mockImplementationOnce(
       () =>
@@ -247,7 +254,7 @@ describe('useLauncherSettings', () => {
     const savePromise = settings.handleSave()
     settings.behaviorForm.value.keepOldConfigs = true
 
-    resolveSave(makeLauncherConfig(false))
+    resolveSave(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     await savePromise
     await flushPromises()
 
@@ -257,7 +264,7 @@ describe('useLauncherSettings', () => {
     expect(settings.isDirty.value).toBe(true)
     expect(useNotificationStore().message).toBe('Настройки сохранены')
 
-    vi.mocked(saveLauncherSettings).mockResolvedValueOnce(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValueOnce(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     await settings.handleSave()
 
     const { calls } = vi.mocked(saveLauncherSettings).mock
@@ -274,7 +281,7 @@ describe('useLauncherSettings', () => {
   it('keeps edits made during a failed save dirty without capturing a baseline', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     let rejectSave: (error: Error) => void = () => {}
     vi.mocked(saveLauncherSettings).mockImplementationOnce(
       () =>
@@ -282,7 +289,7 @@ describe('useLauncherSettings', () => {
           rejectSave = reject
         }),
     )
-    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(false)))
+    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)))
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -308,11 +315,11 @@ describe('useLauncherSettings', () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     const core = useCoreStore()
     core.setLauncherConfig({
-      ...makeLauncherConfig(false),
+      ...makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG),
       projectNames: ['Alpha', 'Beta'],
       currentProject: 'Beta',
     })
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(true))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true }))
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -331,7 +338,7 @@ describe('useLauncherSettings', () => {
 
   it('applies the OS autostart state on mount when the toggle is untouched', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(true)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -350,7 +357,7 @@ describe('useLauncherSettings', () => {
           releaseAutostart = resolve
         }),
     )
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
 
@@ -371,7 +378,7 @@ describe('useLauncherSettings', () => {
 
   it('keeps the user choice when the toggle happens before the autostart sync', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
 
@@ -392,10 +399,10 @@ describe('useLauncherSettings', () => {
           releaseAutostart = resolve
         }),
     )
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
-    useCoreStore().currentProject = 'other'
+    setProjectScope(useCoreStore(), 'other')
 
     releaseAutostart(true)
     await flushPromises()
@@ -408,9 +415,9 @@ describe('useLauncherSettings', () => {
 
   it('applies the OS autostart before writing the settings and aborts the save when it fails', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -433,11 +440,11 @@ describe('useLauncherSettings', () => {
   it('saves the other fields without touching a broken autostart plugin when the toggle is untouched', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     vi.mocked(saveLauncherSettings).mockResolvedValue({
-      ...makeLauncherConfig(true),
+      ...makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true }),
       startWithSystem: false,
     })
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -463,7 +470,7 @@ describe('useLauncherSettings', () => {
     let osAutostart = false
     vi.mocked(saveLauncherSettings).mockImplementation(async () => {
       calls.push('save')
-      return makeLauncherConfig(true)
+      return makeLauncherConfig({ ...LAUNCHER_SETTINGS_CONFIG, debugMode: true })
     })
     vi.mocked(isAutostartEnabled).mockImplementation(async () => osAutostart)
     vi.mocked(enableAutostart).mockImplementation(async () => {
@@ -471,7 +478,7 @@ describe('useLauncherSettings', () => {
       osAutostart = true
     })
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -498,9 +505,9 @@ describe('useLauncherSettings', () => {
       osAutostart = false
     })
     vi.mocked(saveLauncherSettings).mockRejectedValueOnce(new Error('disk full'))
-    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(false)))
+    vi.mocked(getAppInitData).mockResolvedValueOnce(makeAppInitData(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)))
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -521,9 +528,9 @@ describe('useLauncherSettings', () => {
   it('patches only the saved fields and keeps newer fields from another save', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     vi.mocked(saveLauncherSettings).mockResolvedValue({
-      ...makeLauncherConfig(false),
+      ...makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG),
       theme: 'stale-theme',
       animationsEnabled: false,
       debugMode: true,
@@ -545,8 +552,8 @@ describe('useLauncherSettings', () => {
 
   it('saves whole positive speed limits and treats an empty field as no limit', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -574,8 +581,8 @@ describe('useLauncherSettings', () => {
 
   it('blocks the save for non-positive, fractional and oversized speed limits', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -601,7 +608,7 @@ describe('useLauncherSettings', () => {
 
   it('does not nest the launcher folder when the selected path already ends with the launcher name', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     useCoreStore().launcherName = 'Limacina'
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
@@ -620,9 +627,9 @@ describe('useLauncherSettings', () => {
 
   it('requires a confirmation to save a changed launcher path and restores the previous value on decline', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     core.launcherName = 'Limacina'
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
@@ -647,13 +654,13 @@ describe('useLauncherSettings', () => {
 
   it('saves the changed launcher path after the confirmation', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     vi.mocked(saveLauncherConfig).mockResolvedValue({
-      ...makeLauncherConfig(false),
+      ...makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG),
       launcherPath: '/other/Limacina',
     })
     const core = useCoreStore()
-    core.launcherConfig = makeLauncherConfig(false)
+    core.launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
     core.launcherName = 'Limacina'
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
@@ -678,8 +685,8 @@ describe('useLauncherSettings', () => {
 
   it('saves without a confirmation dialog when the launcher path is unchanged', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -698,8 +705,8 @@ describe('useLauncherSettings', () => {
 
   it('blocks the save while the speed limit input is invalid', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -720,7 +727,7 @@ describe('useLauncherSettings', () => {
 
   it('tracks launcher path changes through the dirty snapshot', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -736,7 +743,7 @@ describe('useLauncherSettings', () => {
 
   it('registers the dirty tab in the settings registry and cleans up on unmount', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValue(false)
-    useCoreStore().launcherConfig = makeLauncherConfig(false)
+    useCoreStore().launcherConfig = makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG)
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())
     await flushPromises()
@@ -761,7 +768,7 @@ describe('useLauncherSettings', () => {
 
   it('hydrates and saves every behavior field through the single form object', async () => {
     vi.mocked(isAutostartEnabled).mockResolvedValueOnce(true).mockResolvedValue(false)
-    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(false))
+    vi.mocked(saveLauncherSettings).mockResolvedValue(makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG))
     const samples: Pick<LauncherConfig, keyof LauncherBehaviorForm> = {
       discordActivity: true,
       autoUpdate: true,
@@ -774,7 +781,7 @@ describe('useLauncherSettings', () => {
       downloadSpeedLimit: 512,
     }
     vi.mocked(getAppInitData).mockResolvedValue(
-      makeAppInitData({ ...makeLauncherConfig(false), ...samples }),
+      makeAppInitData({ ...makeLauncherConfig(LAUNCHER_SETTINGS_CONFIG), ...samples }),
     )
 
     const { result: settings, unmount } = withSetup(() => useLauncherSettings())

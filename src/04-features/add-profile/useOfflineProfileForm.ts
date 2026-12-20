@@ -2,17 +2,22 @@ import { computed, ref, watch, type Ref } from 'vue'
 import {
   useNotificationStore,
   LOADER_LABELS,
-  type ModLoaderKind,
   type OfflineProfileForm,
   type ProfileKind,
-  type ProjectConfig,
 } from '@/05-entities'
 import {
   createOfflineProfile,
   getLoaderVersions,
   getMinecraftVersions,
 } from '@/06-shared/api'
-import { objectKeys, runScopedAction, useAsyncRaceGuard, type DropdownOption } from '@/06-shared'
+import {
+  objectKeys,
+  runScopedAction,
+  useAsyncRaceGuard,
+  type DropdownOption,
+  type ModLoaderKind,
+  type ProjectConfig,
+} from '@/06-shared'
 import { applyCreatedProfile } from './applyCreatedProfile'
 import { isProfileCreationBlocked } from './isProfileCreationBlocked'
 

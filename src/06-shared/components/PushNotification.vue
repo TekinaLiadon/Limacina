@@ -1,37 +1,78 @@
 <script setup lang="ts">
-defineProps<{
+import type { NotificationTone } from '@/06-shared/types'
+
+const props = withDefaults(defineProps<{
   message: string
   visible: boolean
-}>()
+  tone?: NotificationTone
+}>(), {
+  tone: 'neutral',
+})
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="push-notification">
-      <div v-if="visible" class="push-notification" role="status" aria-live="polite">
-        <span class="push-notification__text">{{ message }}</span>
+      <div
+        v-if="props.visible"
+        class="push-notification"
+        :class="`push-notification--${props.tone}`"
+        role="status"
+        aria-live="polite"
+      >
+        <span
+          v-if="props.tone !== 'neutral'"
+          class="push-notification__glyph"
+          aria-hidden="true"
+        />
+        <span class="push-notification__text">{{ props.message }}</span>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .push-notification {
   position: fixed;
-  top: var(--space-24);
-  right: var(--space-24);
+  top: var(--notification-offset-top);
+  right: var(--notification-offset-right);
   z-index: var(--z-notification);
-  background: var(--login-bg-form);
-  border-radius: var(--radius-card);
-  padding: var(--space-16) var(--space-20);
-  box-shadow: var(--elevation-modal);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-8) + var(--space-2));
+  min-height: var(--control-height-lg);
   max-width: var(--notification-max-width);
+  padding: 0 var(--space-16);
+  background: var(--surface-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-raised), inset 0 0 0 1px var(--border-subtle);
+
+  &__glyph {
+    @include mixins.status-glyph(info, var(--icon-size));
+
+    color: var(--accent-text);
+  }
 
   &__text {
     font-size: var(--text-body-sm);
     line-height: var(--leading-body-sm);
     font-weight: var(--weight-medium);
     color: var(--login-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  &--success &__glyph {
+    @include mixins.status-glyph(check, var(--icon-size));
+
+    color: var(--success);
+  }
+
+  &--error &__glyph {
+    @include mixins.status-glyph(alert, var(--icon-size));
+
+    color: var(--error);
   }
 }
 

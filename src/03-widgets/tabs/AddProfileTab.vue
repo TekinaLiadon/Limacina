@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, useRovingTabs } from '@/06-shared'
+import { SegmentedControl, type SegmentedOption, type ProjectConfig } from '@/06-shared'
 import { useAddProfile, useOfflineProfileForm } from '@/04-features'
 import ServerProfileForm from '@/03-widgets/tabs/profile/ServerProfileForm.vue'
 import OfflineProfileForm from '@/03-widgets/tabs/profile/OfflineProfileForm.vue'
-import type { ProfileKind, ProjectConfig } from '@/05-entities'
+import type { ProfileKind } from '@/05-entities'
 
 const props = defineProps<{
   embedded?: boolean
@@ -37,19 +37,14 @@ const {
   submitOffline,
 } = useOfflineProfileForm({ isSubmitting, errorMessage })
 
-const kindTabs: { key: ProfileKind; label: string }[] = [
-  { key: 'server', label: 'Сервер' },
-  { key: 'offline', label: 'Одиночная игра' },
+const kindTabs: SegmentedOption<ProfileKind>[] = [
+  { value: 'server', label: 'Сервер' },
+  { value: 'offline', label: 'Одиночная игра' },
 ]
 
-const { handleKeydown: handleKindKeydown } = useRovingTabs<ProfileKind>({
-  tabs: (): { key: ProfileKind; label: string }[] => kindTabs,
-  isActive: (key: ProfileKind): boolean => kind.value === key,
-  tabId: (key: ProfileKind): string => `add-profile-kind-${key}`,
-  select: (key: ProfileKind): void => {
-    void selectKind(key)
-  },
-})
+const handleKindSelect = (nextKind: ProfileKind): void => {
+  void selectKind(nextKind)
+}
 
 const isEmbedded = computed((): boolean => props.embedded ?? false)
 
@@ -74,28 +69,22 @@ const handleOfflineSubmit = async (): Promise<void> => {
 
 <template>
   <div class="add-profile-tab" :class="{ 'add-profile-tab--embedded': isEmbedded }">
-    <template v-if="isEmbedded">
-      <span class="add-profile-tab__eyebrow eyebrow">Первый запуск</span>
-      <h1 class="add-profile-tab__title heading-display">Добавить профиль</h1>
-    </template>
-    <h2 v-else class="add-profile-tab__title heading-display">Добавить профиль</h2>
+    <header class="add-profile-tab__header">
+      <span v-if="isEmbedded" class="add-profile-tab__eyebrow eyebrow">Первый запуск</span>
+      <h1 v-if="isEmbedded" class="add-profile-tab__title">Добавить профиль</h1>
+      <h2 v-else class="add-profile-tab__title">Добавить профиль</h2>
+    </header>
 
-    <div class="add-profile-tab__switch" role="tablist" aria-label="Тип профиля" @keydown="handleKindKeydown">
-      <Button
-        v-for="tab in kindTabs"
-        :id="`add-profile-kind-${tab.key}`"
-        :key="tab.key"
-        class="add-profile-tab__kind"
-        :class="{ 'add-profile-tab__kind--active': kind === tab.key }"
-        role="tab"
-        :aria-selected="kind === tab.key"
-        :tabindex="kind === tab.key ? 0 : -1"
-        aria-controls="add-profile-kind-panel"
-        @click="selectKind(tab.key)"
-      >
-        {{ tab.label }}
-      </Button>
-    </div>
+    <SegmentedControl
+      class="add-profile-tab__switch"
+      semantics="tabs"
+      aria-label="Тип профиля"
+      panel-id="add-profile-kind-panel"
+      id-prefix="add-profile-kind"
+      :options="kindTabs"
+      :model-value="kind"
+      @update:model-value="handleKindSelect"
+    />
 
     <div
       id="add-profile-kind-panel"
@@ -142,7 +131,14 @@ const handleOfflineSubmit = async (): Promise<void> => {
 @use '@/01-app/assets/mixins';
 
 .add-profile-tab {
-  @include mixins.page-scaffold;
+  @include mixins.page-scaffold(none);
+
+  text-align: left;
+
+  &__header {
+    display: flex;
+    flex-direction: column;
+  }
 
   &__eyebrow {
     display: block;
@@ -150,27 +146,24 @@ const handleOfflineSubmit = async (): Promise<void> => {
   }
 
   &__title {
-    margin-bottom: var(--title-gap);
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-title);
+    color: var(--login-text-primary);
   }
 
   &__switch {
-    @include mixins.segmented;
-
-    margin-bottom: var(--space-12);
-  }
-
-  &__kind {
-    @include mixins.segmented-item($disabled-opacity: 0.4);
-
-    flex: 1 1 0;
-    min-width: 0;
-    box-shadow: none;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    align-self: flex-start;
+    max-width: 100%;
+    margin-top: var(--space-8);
   }
 
   &__form {
     width: 100%;
+    margin-top: var(--space-16);
   }
 
   &--embedded {
@@ -179,8 +172,8 @@ const handleOfflineSubmit = async (): Promise<void> => {
     padding: 0;
     height: auto;
 
-    .add-profile-tab__title {
-      margin: 0 0 var(--space-12) 0;
+    .add-profile-tab__switch {
+      margin-top: var(--space-12);
     }
   }
 }

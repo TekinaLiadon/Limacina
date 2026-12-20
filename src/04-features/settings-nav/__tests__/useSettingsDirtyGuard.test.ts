@@ -97,4 +97,23 @@ describe('useSettingsDirtyGuard', () => {
     expect(router.currentRoute.value.name).toBe('Accounts')
     expect(useNotificationStore().popupVisible).toBe(false)
   })
+
+  it.each([
+    ['launcher', '/settings/launcher', 'SettingsLauncher'],
+    ['game', '/settings/game', 'SettingsGame'],
+  ] as const)('asks the same leave confirmation on the dirty %s tab and stays on decline', async (tab, start, routeName) => {
+    useSettingsDirtyStore().setTabDirty(tab, true)
+    const { unmount } = await mountGuard(start)
+
+    const pending = router.push('/accounts')
+    await vi.waitFor(() => expect(useNotificationStore().popupVisible).toBe(true))
+
+    expect(useNotificationStore().popupMessage).toBe('На вкладке есть несохранённые изменения. Покинуть её?')
+
+    useNotificationStore().resolvePopup(false)
+    await pending
+
+    expect(router.currentRoute.value.name).toBe(routeName)
+    unmount()
+  })
 })

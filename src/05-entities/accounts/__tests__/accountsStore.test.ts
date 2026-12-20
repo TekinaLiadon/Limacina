@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { useCoreStore } from '@/05-entities'
+import { setProjectScope } from '@/test-support/projectScope'
 import { useAccountsStore } from '../accountsStore'
 
 describe('useAccountsStore', () => {
@@ -36,6 +38,52 @@ describe('useAccountsStore', () => {
     store.applySession({ uuid: 'u1', username: 'Steve' })
     expect(store.session).toEqual({ uuid: 'u1', username: 'Steve' })
     expect(store.isLoggedIn).toBe(true)
+    expect(store.selectedUsername).toBe('Steve')
+    expect(store.currentUsername).toBe('Steve')
+  })
+
+  it('derives the current username with the session, selection and login list priority', () => {
+    setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha')
+    const store = useAccountsStore()
+    expect(store.currentUsername).toBe('')
+
+    store.setLogins('Alpha', ['alice', 'bob'])
+    expect(store.currentUsername).toBe('alice')
+
+    store.selectedUsername = 'bob'
+    expect(store.currentUsername).toBe('bob')
+
+    store.session = { uuid: 'u1', username: 'carol' }
+    expect(store.currentUsername).toBe('carol')
+
+    store.session = null
+    store.selectedUsername = ''
+    store.setLogins('Alpha', [])
+    expect(store.currentUsername).toBe('')
+  })
+
+  it('keeps the saved logins per project and shows only the current project list', () => {
+    setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha', ['Alpha', 'Beta'])
+    const store = useAccountsStore()
+    store.setLogins('Alpha', ['alice'])
+    store.setLogins('Beta', ['bob'])
+
+    expect(store.logins).toEqual(['alice'])
+    setProjectScope(useCoreStore(), 'Beta', ['Alpha', 'Beta'])
+    expect(store.logins).toEqual(['bob'])
+  })
+
+  it('does not show the logins of another project when the current one has none', () => {
+    setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha', ['Alpha', 'Beta'])
+    const store = useAccountsStore()
+    store.setLogins('Alpha', ['alice'])
+
+    setProjectScope(useCoreStore(), 'Beta', ['Alpha', 'Beta'])
+
+    expect(store.logins).toEqual([])
   })
 
   it('derives isLoggedIn from the stored session', () => {
@@ -110,10 +158,11 @@ describe('useAccountsStore', () => {
 
   it('resets every accounts field to its initial value', () => {
     setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha')
     const store = useAccountsStore()
     store.isLoading = true
     store.errorMessage = 'boom'
-    store.logins = ['alice']
+    store.setLogins('Alpha', ['alice'])
     store.loginsError = 'ipc down'
     store.isLoginsLoading = true
     store.selectedUsername = 'alice'
@@ -146,7 +195,8 @@ describe('useAccountsStore', () => {
 
   it('keeps state across accesses within the same pinia', () => {
     setActivePinia(createPinia())
-    useAccountsStore().logins = ['alice']
+    setProjectScope(useCoreStore(), 'Alpha')
+    useAccountsStore().setLogins('Alpha', ['alice'])
     expect(useAccountsStore().logins).toEqual(['alice'])
   })
 })

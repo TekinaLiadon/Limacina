@@ -6,6 +6,7 @@ import { useJvmPresets } from '@/04-features'
 const props = defineProps<{
   jvmArgs: string
   javaVersion: number | null
+  ariaLabelledby?: string
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +33,7 @@ const { presetOptions, activePresetId, applyPreset } = useJvmPresets(jvmConfig)
       class="jvm-preset__control"
       :options="presetOptions"
       :model-value="activePresetId"
+      :aria-labelledby="props.ariaLabelledby"
       @update:model-value="applyPreset"
     />
   </div>

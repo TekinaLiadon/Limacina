@@ -13,6 +13,7 @@ use crate::utils::allowlisted_read::AllowlistedRead;
 use crate::utils::download_file::{download_file_limited, write_atomic};
 use crate::utils::env_info::{ensure_safe_relative_path, launcher_path};
 use crate::utils::hex::digest_hex;
+use crate::utils::ipc_headers::required_text_header;
 use crate::utils::tauri_err::CommandResult;
 use crate::{log_err, log_info};
 
@@ -40,6 +41,9 @@ pub async fn clear_session(state: State<'_, Mutex<GlobalState>>) -> CommandResul
     Ok(())
 }
 
+const SKIN_MODEL_HEADER: &str = "Skin-Model";
+const PROJECT_NAME_HEADER: &str = "Project-Name";
+
 #[tauri::command]
 pub async fn upload_skin(
     state: State<'_, Mutex<GlobalState>>,
@@ -58,7 +62,7 @@ fn parse_skin_request(
 ) -> Result<(Option<String>, Vec<u8>)> {
     let model = request
         .headers()
-        .get("Skin-Model")
+        .get(SKIN_MODEL_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| match value {
             "slim" => Some("slim".to_string()),
@@ -218,7 +222,7 @@ fn ensure_skin_size(len: u64) -> Result<()> {
 
 #[tauri::command]
 pub async fn read_skin_file(path: String) -> CommandResult<tauri::ipc::Response> {
-    let bytes = SKIN_FILE_READ.read(&path).await?;
+    let bytes = SKIN_FILE_READ.read_selected(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -237,12 +241,17 @@ pub async fn list_models(
     uuid: String,
 ) -> CommandResult<Vec<UserContentItem>> {
     let project_name = current_project_config(&state).await?.project_name;
-    let formats = crate::commands::cpm_models::formats_by_server_id(&project_name)
+    let states = crate::commands::cpm_models::model_state_by_server_id(&project_name)
         .await
         .unwrap_or_default();
     let mut items = user_content::list_models(&state, uuid).await?;
     for item in items.iter_mut() {
-        item.format = item.id.and_then(|id| formats.get(&id).copied());
+        if let Some(id) = item.id {
+            if let Some((format, active)) = states.get(&id) {
+                item.format = Some(*format);
+                item.active = *active;
+            }
+        }
     }
     Ok(items)
 }
@@ -254,13 +263,29 @@ pub async fn delete_model(state: State<'_, Mutex<GlobalState>>, id: i64) -> Comm
 }
 
 #[tauri::command]
-pub async fn save_offline_skin(
-    project_name: String,
-    model: String,
-    file_data: Vec<u8>,
-) -> CommandResult<()> {
+pub async fn save_offline_skin(request: tauri::ipc::Request<'_>) -> CommandResult<()> {
+    let (project_name, model, file_data) =
+        parse_save_offline_skin_request(request.headers(), request.body())?;
     save_offline_skin_inner(&project_name, &model, file_data).await?;
     Ok(())
+}
+
+fn parse_save_offline_skin_request(
+    headers: &tauri::http::HeaderMap,
+    body: &tauri::ipc::InvokeBody,
+) -> Result<(String, String, Vec<u8>)> {
+    let project_name = required_text_header(headers, PROJECT_NAME_HEADER)?;
+    let model = required_text_header(headers, SKIN_MODEL_HEADER)?;
+    let file_data = match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err(LauncherError::InvalidInput(
+                "Скин должен передаваться бинарным телом запроса".to_string(),
+            )
+            .into());
+        }
+    };
+    Ok((project_name, model, file_data))
 }
 
 async fn save_offline_skin_inner(
@@ -648,10 +673,101 @@ mod profile_skin_tests {
 }
 
 #[cfg(test)]
+mod read_guard_tests {
+    use super::read_skin_file;
+    use crate::test_support::TempDir;
+
+    #[tokio::test]
+    async fn read_skin_file_rejects_unapproved_path() {
+        let dir = TempDir::new("read_skin_unapproved");
+        let path = dir.0.join("skin.png");
+        std::fs::write(&path, b"png").expect("файл-заглушка");
+
+        let error = read_skin_file(path.to_string_lossy().into_owned())
+            .await
+            .err()
+            .expect("путь вне разрешённых каталогов должен отклоняться");
+
+        assert_eq!(
+            error.code, "invalid_input",
+            "ожидается InvalidInput: {error:?}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod offline_skin_tests {
-    use super::{save_offline_skin_inner, SKIN_MAX_BYTES};
+    use super::{parse_save_offline_skin_request, save_offline_skin_inner, SKIN_MAX_BYTES};
     use crate::test_support::LauncherDirGuard;
     use crate::utils::errors::LauncherError;
+
+    fn offline_skin_headers(project: &str, model: &str) -> tauri::http::HeaderMap {
+        let mut headers = tauri::http::HeaderMap::new();
+        headers.insert(
+            "Project-Name",
+            tauri::http::HeaderValue::from_str(project).expect("заголовок проекта"),
+        );
+        headers.insert(
+            "Skin-Model",
+            tauri::http::HeaderValue::from_str(model).expect("заголовок модели"),
+        );
+        headers
+    }
+
+    #[test]
+    fn parse_save_offline_skin_request_reads_headers_and_raw_body() {
+        let headers = offline_skin_headers("%D0%90%D0%BB%D1%8C%D1%84%D0%B0", "slim");
+        let body = tauri::ipc::InvokeBody::Raw(vec![137, 80, 78, 71]);
+
+        let (project_name, model, file_data) =
+            parse_save_offline_skin_request(&headers, &body).expect("разбор raw-body запроса");
+
+        assert_eq!(project_name, "Альфа");
+        assert_eq!(model, "slim");
+        assert_eq!(file_data, vec![137, 80, 78, 71]);
+    }
+
+    #[test]
+    fn parse_save_offline_skin_request_rejects_json_body() {
+        let headers = offline_skin_headers("Alpha", "classic");
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "projectName": "Alpha",
+            "model": "classic",
+            "fileData": [1, 2, 3]
+        }));
+
+        let error = parse_save_offline_skin_request(&headers, &body)
+            .expect_err("JSON-тело должно отклоняться");
+
+        assert!(
+            error.to_string().contains("бинарным телом"),
+            "ошибка: {error}"
+        );
+        assert!(matches!(
+            error.downcast_ref::<LauncherError>(),
+            Some(LauncherError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn parse_save_offline_skin_request_requires_project_and_model_headers() {
+        let body = tauri::ipc::InvokeBody::Raw(vec![1]);
+
+        let mut without_project = offline_skin_headers("Alpha", "slim");
+        without_project.remove("Project-Name");
+        let error = parse_save_offline_skin_request(&without_project, &body)
+            .expect_err("Project-Name обязателен");
+        assert!(
+            error.to_string().contains("Project-Name"),
+            "ошибка: {error}"
+        );
+
+        let mut without_model = offline_skin_headers("Alpha", "slim");
+        without_model.remove("Skin-Model");
+        let error = parse_save_offline_skin_request(&without_model, &body)
+            .expect_err("Skin-Model обязателен");
+        assert!(error.to_string().contains("Skin-Model"), "ошибка: {error}");
+    }
 
     #[tokio::test]
     async fn save_offline_skin_writes_into_the_named_project_dir() {

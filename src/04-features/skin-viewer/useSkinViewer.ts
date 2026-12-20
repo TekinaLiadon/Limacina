@@ -150,6 +150,7 @@ function buildPlayerModel(texture: THREE.Texture, slim: boolean): THREE.Group {
 
 export interface SkinViewerOptions {
   onTextureError?: (url: string) => void
+  background?: number | string | undefined
 }
 
 export function useSkinViewer(
@@ -170,6 +171,7 @@ export function useSkinViewer(
       onTextureError: (url: string): void => {
         options.onTextureError?.(url)
       },
+      background: options.background,
     },
   )
 

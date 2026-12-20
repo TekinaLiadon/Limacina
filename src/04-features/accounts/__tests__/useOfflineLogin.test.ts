@@ -6,6 +6,7 @@ import { useOfflineLogin } from '../useOfflineLogin'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
 import { useAccountsStore, useCoreStore, useNotificationStore } from '@/05-entities'
+import { seedProjectConfig } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -39,8 +40,7 @@ describe('useOfflineLogin', () => {
   }
 
   it('does not require a password for an offline project', () => {
-    useCoreStore().currentProject = 'proj'
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     useAccountsStore().loginFormData.username = 'user'
     const { offline, unmount } = setupAuth()
 
@@ -50,8 +50,7 @@ describe('useOfflineLogin', () => {
   })
 
   it('validates the offline login by its trimmed length', () => {
-    useCoreStore().currentProject = 'proj'
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     useAccountsStore().loginFormData.username = '  ab  '
     const { offline, unmount } = setupAuth()
 
@@ -63,7 +62,6 @@ describe('useOfflineLogin', () => {
   })
 
   it('requires a project for the offline login', () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
     useAccountsStore().loginFormData.username = 'user'
     const { offline, unmount } = setupAuth()
 
@@ -72,8 +70,7 @@ describe('useOfflineLogin', () => {
   })
 
   it('falls back to the server validation for an online project', () => {
-    useCoreStore().currentProject = 'proj'
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     useAccountsStore().loginFormData.username = 'user'
     const { offline, unmount } = setupAuth()
 
@@ -86,7 +83,7 @@ describe('useOfflineLogin', () => {
   })
 
   it('does not submit an invalid offline login', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     const { offline, unmount } = setupAuth()
 
     await offline.handleLogin()
@@ -97,8 +94,7 @@ describe('useOfflineLogin', () => {
 
   it('logs in without a password for an offline project', async () => {
     vi.mocked(getSessionInfo).mockResolvedValue({ uuid: 'u-1', username: 'user' })
-    useCoreStore().currentProject = 'proj'
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     useAccountsStore().loginFormData.username = 'user'
     const { offline, unmount } = setupAuth()
 
@@ -112,8 +108,7 @@ describe('useOfflineLogin', () => {
 
   it('trims the nickname before an offline login', async () => {
     vi.mocked(getSessionInfo).mockResolvedValue(null)
-    useCoreStore().currentProject = 'proj'
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     useAccountsStore().loginFormData.username = '  user  '
     const { offline, unmount } = setupAuth()
 

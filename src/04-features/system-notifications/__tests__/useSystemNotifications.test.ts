@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useCoreStore, useNotificationStore, type GameExitInfo, type LauncherConfig, type StepEvent } from '@/05-entities'
-import { STEP_IDS } from '@/06-shared'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
+import { STEP_IDS, type GameExitInfo, type StepEvent } from '@/06-shared'
+import { flushAsync } from '@/test-support/async'
+import { makeGameExitInfo, makeLauncherConfig } from '@/test-support/fixtures'
 
 const api = vi.hoisted(() => ({
   listenLaunchSteps: vi.fn(),
@@ -46,34 +48,6 @@ const loadNotifications = async (): Promise<NotificationsApi> => {
   const { useSystemNotifications } = await import('../useSystemNotifications')
   return useSystemNotifications()
 }
-
-const makeLauncherConfig = (systemNotifications: boolean): LauncherConfig => ({
-  launcherPath: '',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-})
-
-const exitInfo = (overrides: Partial<GameExitInfo>): GameExitInfo => ({
-  success: false,
-  code: 1,
-  reason: null,
-  username: 'Steve',
-  killedByLauncher: false,
-  ...overrides,
-})
 
 const setVisibility = (state: 'visible' | 'hidden'): void => {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
@@ -127,11 +101,6 @@ describe('useSystemNotifications', () => {
   }
 
   describe('launch step failures', () => {
-    const flushAsync = async (): Promise<void> => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0)
-      })
-    }
     const failStep = async (event: StepEvent): Promise<void> => {
       emitStep?.(event)
       await flushAsync()
@@ -141,7 +110,7 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await failStep({ type: 'failed', id: STEP_IDS.modsClean, message: 'cleanup failed' })
+      await failStep({ type: 'failed', id: STEP_IDS.syncClean, message: 'cleanup failed' })
 
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Не удалось запустить игру',
@@ -181,7 +150,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ reason: 'Недостаточно выделенной памяти (OutOfMemoryError)' }))
+      await emitExit?.(makeGameExitInfo({ reason: 'Недостаточно выделенной памяти (OutOfMemoryError)' }))
 
       expect(notification.visible).toBe(true)
       expect(notification.message).toBe('Игра Steve: Недостаточно выделенной памяти (OutOfMemoryError)')
@@ -191,7 +160,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ code: 1 }))
+      await emitExit?.(makeGameExitInfo({ code: 1 }))
 
       expect(notification.visible).toBe(true)
       expect(notification.message).toBe('Игра Steve завершилась с ошибкой (код 1)')
@@ -201,7 +170,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ code: null }))
+      await emitExit?.(makeGameExitInfo({ code: null }))
 
       expect(notification.visible).toBe(true)
       expect(notification.message).toBe('Игра Steve была аварийно завершена')
@@ -211,7 +180,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ code: 1, killedByLauncher: true }))
+      await emitExit?.(makeGameExitInfo({ code: 1, killedByLauncher: true }))
 
       expect(notification.visible).toBe(false)
       expect(api.sendOsNotification).not.toHaveBeenCalled()
@@ -222,7 +191,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ code: null, killedByLauncher: true }))
+      await emitExit?.(makeGameExitInfo({ code: null, killedByLauncher: true }))
 
       expect(notification.visible).toBe(false)
       expect(api.sendOsNotification).not.toHaveBeenCalled()
@@ -232,7 +201,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
 
       expect(notification.visible).toBe(false)
       expect(api.sendOsNotification).not.toHaveBeenCalled()
@@ -243,7 +212,7 @@ describe('useSystemNotifications', () => {
       await start()
       const notification = useNotificationStore()
 
-      await emitExit?.(exitInfo({ reason: 'Недостаточно выделенной памяти (OutOfMemoryError)' }))
+      await emitExit?.(makeGameExitInfo({ reason: 'Недостаточно выделенной памяти (OutOfMemoryError)' }))
 
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Игра завершилась с ошибкой',
@@ -256,7 +225,7 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await emitExit?.(exitInfo({ code: -1 }))
+      await emitExit?.(makeGameExitInfo({ code: -1 }))
 
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Игра завершилась с ошибкой',
@@ -268,7 +237,7 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await emitExit?.(exitInfo({ code: null }))
+      await emitExit?.(makeGameExitInfo({ code: null }))
 
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Игра завершилась с ошибкой',
@@ -280,7 +249,7 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
 
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Игра завершена',
@@ -292,8 +261,8 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await emitExit?.(exitInfo({ success: true, code: 0, username: 'alice' }))
-      await emitExit?.(exitInfo({ success: false, code: 1, username: 'bob' }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0, username: 'alice' }))
+      await emitExit?.(makeGameExitInfo({ success: false, code: 1, username: 'bob' }))
 
       expect(api.sendOsNotification).toHaveBeenCalledTimes(2)
       expect(api.sendOsNotification).toHaveBeenNthCalledWith(1, {
@@ -356,7 +325,7 @@ describe('useSystemNotifications', () => {
       await vi.waitFor(() => expect(api.sendOsNotification).toHaveBeenCalledTimes(1))
 
       setVisibility('visible')
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
       await emitStarted?.('alice')
       setVisibility('hidden')
 
@@ -371,7 +340,7 @@ describe('useSystemNotifications', () => {
       await start()
 
       await emitStarted?.('alice')
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
       setVisibility('hidden')
       await vi.waitFor(() => expect(api.sendOsNotification).not.toHaveBeenCalled())
     })
@@ -394,12 +363,12 @@ describe('useSystemNotifications', () => {
     })
 
     it('sends nothing when system notifications are disabled', async () => {
-      useCoreStore().launcherConfig = makeLauncherConfig(false)
+      useCoreStore().launcherConfig = makeLauncherConfig({ launcherPath: '', systemNotifications: false })
       windowApi.minimized = true
       await start()
 
       await emitStarted?.('alice')
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
 
       expect(api.sendOsNotification).not.toHaveBeenCalled()
     })
@@ -413,13 +382,13 @@ describe('useSystemNotifications', () => {
         .mockResolvedValue('/icon.png')
       await start()
 
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
       expect(api.sendOsNotification).toHaveBeenCalledWith({
         title: 'Игра завершена',
         body: 'Игра Steve закрыта, лаунчер ждёт в трее',
       })
 
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
 
       expect(api.getNotificationIcon).toHaveBeenCalledTimes(2)
       expect(api.sendOsNotification).toHaveBeenLastCalledWith({
@@ -433,8 +402,8 @@ describe('useSystemNotifications', () => {
       windowApi.minimized = true
       await start()
 
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
-      await emitExit?.(exitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
+      await emitExit?.(makeGameExitInfo({ success: true, code: 0 }))
 
       expect(api.getNotificationIcon).toHaveBeenCalledTimes(1)
     })

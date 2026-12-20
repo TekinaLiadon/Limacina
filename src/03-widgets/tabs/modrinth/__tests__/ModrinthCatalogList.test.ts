@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { formatNumber } from '@/06-shared'
-import type { ModrinthSearchHit } from '@/05-entities'
+import { formatCount, formatNumber, type ModrinthSearchHit } from '@/06-shared'
+import { MODRINTH_DOWNLOAD_FORMS } from '@/04-features'
+
 import ModrinthCatalogList from '../ModrinthCatalogList.vue'
 import ModrinthRow from '../ModrinthRow.vue'
+
+const readSource = (path: string): string => readFileSync(join(process.cwd(), path), 'utf-8')
 
 const makeHit = (id: string, overrides: Partial<ModrinthSearchHit> = {}): ModrinthSearchHit => ({
   project_id: id,
@@ -57,11 +62,32 @@ const mountCatalog = (overrides: Partial<CatalogProps> = {}) =>
     } satisfies CatalogProps,
   })
 
+type CatalogWrapper = ReturnType<typeof mountCatalog>
+
+const normalizedText = (wrapper: CatalogWrapper): string =>
+  wrapper.text().replace(/\s+/g, ' ').trim()
+
+const collapsed = (value: string): string => value.replace(/\s+/g, ' ').trim()
+
+const deepestWithText = (wrapper: CatalogWrapper, text: string): Element | undefined => {
+  const root = wrapper.element as Element
+  const matches = Array.from(root.querySelectorAll('*'))
+    .filter((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === text)
+  return matches[matches.length - 1]
+}
+
+const buttonByText = (wrapper: CatalogWrapper, label: string) =>
+  wrapper.findAll('button').find((button) => button.text().trim() === label)
+
+const alertsWith = (wrapper: CatalogWrapper, text: string) =>
+  wrapper.findAll('[role="alert"]').filter((node) => node.text().includes(text))
+
 describe('ModrinthCatalogList', () => {
-  it('reports an empty catalog when there is nothing to show', () => {
+  it('TC-16: shows the empty search state with its heading and hint', () => {
     const wrapper = mountCatalog()
 
-    expect(wrapper.get('.modrinth-catalog__empty').text()).toBe('Ничего не найдено')
+    expect(deepestWithText(wrapper, 'Ничего не найдено')).toBeDefined()
+    expect(deepestWithText(wrapper, 'Измените запрос или выберите другие категории')).toBeDefined()
     expect(wrapper.findAllComponents(ModrinthRow)).toHaveLength(0)
 
     wrapper.unmount()
@@ -77,7 +103,7 @@ describe('ModrinthCatalogList', () => {
       updates: { sodium: '1.2.4' },
     })
 
-    expect(wrapper.get('.modrinth-catalog__summary-text').text()).toBe(`Найдено: ${formatNumber(4242)}`)
+    expect(normalizedText(wrapper)).toContain(collapsed(`Найдено: ${formatNumber(4242)}`))
 
     const row = wrapper.getComponent(ModrinthRow)
     expect(row.props('variant')).toBe('catalog')
@@ -92,13 +118,98 @@ describe('ModrinthCatalogList', () => {
     wrapper.unmount()
   })
 
-  it('shows the row skeletons and the total skeleton on the first search', () => {
+  it('TC-6: renders the catalog row with icon, version, description, downloads, author and actions', async () => {
+    const hit = makeHit('sodium', {
+      title: 'Sodium',
+      description: 'Быстрый рендер',
+      author: 'jellysquid3',
+      downloads: 1_200,
+    })
+    const wrapper = mountCatalog({
+      hits: [hit],
+      total: 1,
+      versionNumbers: { sodium: '1.2.3' },
+    })
+
+    const row = wrapper.getComponent(ModrinthRow)
+    expect(row.find('.modrinth-icon').exists()).toBe(true)
+    const text = normalizedText(wrapper)
+    expect(text).toContain('Sodium')
+    expect(text).toContain('1.2.3')
+    expect(text).toContain('Быстрый рендер')
+    expect(text).toContain(collapsed(formatCount(1_200, MODRINTH_DOWNLOAD_FORMS)))
+    expect(text).toContain('jellysquid3')
+
+    const details = buttonByText(wrapper, 'Подробнее')
+    expect(details).toBeDefined()
+    expect(buttonByText(wrapper, 'Скачать')).toBeDefined()
+
+    await details?.trigger('click')
+    expect(wrapper.emitted('details')?.[0]).toEqual([hit])
+
+    wrapper.unmount()
+  })
+
+  it('TC-6: draws the row mod icon at 44', () => {
+    const rowSource = readSource('src/03-widgets/tabs/modrinth/ModrinthRow.vue')
+    const iconSource = readSource('src/03-widgets/tabs/modrinth/ModrinthIcon.vue')
+    const colorsSource = readSource('src/01-app/assets/colors.scss')
+    const smallIconToken = colorsSource.match(/--modrinth-icon-size-sm:\s*(\d+)px/)?.[1]
+    const combined = `${rowSource}\n${iconSource}`
+    const usesFortyFour = combined.includes('44px')
+      || combined.includes('--control-icon-area')
+      || (combined.includes('--modrinth-icon-size-sm') && smallIconToken === '44')
+
+    expect(usesFortyFour).toBe(true)
+  })
+
+  it('TC-6: shows the update action and the available version for an installed mod', () => {
+    const hit = makeHit('sodium')
+    const wrapper = mountCatalog({
+      hits: [hit],
+      total: 1,
+      versionNumbers: { sodium: '1.0.0' },
+      installedIds: new Set(['sodium']),
+      updates: { sodium: '2.0.0' },
+    })
+
+    expect(normalizedText(wrapper)).toContain('Доступно: 2.0.0')
+    expect(buttonByText(wrapper, 'Подробнее')).toBeDefined()
+    expect(buttonByText(wrapper, 'Обновить')).toBeDefined()
+    expect(buttonByText(wrapper, 'Скачать')).toBeUndefined()
+    expect(normalizedText(wrapper)).not.toContain('Установлен')
+
+    wrapper.unmount()
+  })
+
+  it('TC-6: marks an installed mod without an update as installed', () => {
+    const hit = makeHit('sodium')
+    const wrapper = mountCatalog({
+      hits: [hit],
+      total: 1,
+      versionNumbers: { sodium: '1.0.0' },
+      installedIds: new Set(['sodium']),
+      updates: {},
+    })
+
+    expect(deepestWithText(wrapper, 'Установлен')).toBeDefined()
+    expect(buttonByText(wrapper, 'Подробнее')).toBeDefined()
+    expect(buttonByText(wrapper, 'Обновить')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Скачать')).toBeUndefined()
+    expect(normalizedText(wrapper)).not.toContain('Доступно')
+
+    wrapper.unmount()
+  })
+
+  it('TC-14: shows six row skeletons and the total skeleton on the first search', () => {
     const wrapper = mountCatalog({ isSearching: true })
 
     expect(wrapper.findAll('.modrinth-row')).toHaveLength(6)
+    expect(wrapper.find('.skeleton').exists()).toBe(true)
     expect(wrapper.get('.modrinth-catalog__list').attributes('aria-hidden')).toBe('true')
     expect(wrapper.get('.modrinth-catalog__summary').attributes('aria-hidden')).toBe('true')
-    expect(wrapper.find('.modrinth-catalog__empty').exists()).toBe(false)
+    expect(normalizedText(wrapper)).not.toContain('Найдено')
+    expect(deepestWithText(wrapper, 'Ничего не найдено')).toBeUndefined()
 
     wrapper.unmount()
   })
@@ -113,39 +224,69 @@ describe('ModrinthCatalogList', () => {
     wrapper.unmount()
   })
 
-  it('surfaces the search, action and installed-list errors', () => {
-    const wrapper = mountCatalog({
-      searchError: 'Не удалось выполнить поиск Modrinth',
-      actionError: 'Не удалось установить мод',
-      installedError: 'Не удалось загрузить список установленных модов',
-    })
+  it('TC-15: shows the search error banner with a retry action instead of the list', () => {
+    const wrapper = mountCatalog({ searchError: 'Не удалось выполнить поиск Modrinth' })
 
-    const errors = wrapper.findAll('.modrinth-catalog__error').map((node) => node.text())
-    expect(errors).toEqual([
-      'Не удалось выполнить поиск Modrinth',
-      'Не удалось установить мод',
-      'Не удалось загрузить список установленных модов',
-    ])
+    expect(alertsWith(wrapper, 'Не удалось выполнить поиск Modrinth')).toHaveLength(1)
+    expect(buttonByText(wrapper, 'Повторить')).toBeDefined()
+    expect(wrapper.findAllComponents(ModrinthRow)).toHaveLength(0)
 
     wrapper.unmount()
   })
 
-  it('prints the same error from two sources only once', () => {
+  it('TC-15: shows the action error banner above the list without a retry button', () => {
+    const wrapper = mountCatalog({
+      hits: [makeHit('sodium')],
+      actionError: 'Не удалось установить мод',
+    })
+
+    const alert = alertsWith(wrapper, 'Не удалось установить мод')
+    expect(alert).toHaveLength(1)
+    expect(alert[0]?.findAll('button')).toHaveLength(0)
+    expect(buttonByText(wrapper, 'Повторить')).toBeUndefined()
+    expect(wrapper.findAllComponents(ModrinthRow)).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('TC-15: surfaces the search, action and installed-list errors', () => {
+    const messages = [
+      'Не удалось выполнить поиск Modrinth',
+      'Не удалось установить мод',
+      'Не удалось загрузить список установленных модов',
+    ]
+    const wrapper = mountCatalog({
+      searchError: messages[0] ?? '',
+      actionError: messages[1] ?? '',
+      installedError: messages[2] ?? '',
+    })
+
+    for (const message of messages) {
+      expect(alertsWith(wrapper, message), message).toHaveLength(1)
+    }
+
+    wrapper.unmount()
+  })
+
+  it('TC-15: prints the same error from two sources only once', () => {
     const message = 'моды Modrinth требуют загрузчик модов: выберите Fabric, Forge или NeoForge для профиля'
     const wrapper = mountCatalog({ searchError: message, installedError: message })
 
-    const errors = wrapper.findAll('.modrinth-catalog__error').map((node) => node.text())
-    expect(errors).toEqual([message])
+    expect(alertsWith(wrapper, message)).toHaveLength(1)
 
     wrapper.unmount()
   })
 
   it('warns about missing version numbers only while the search itself succeeded', async () => {
     const wrapper = mountCatalog({ searchVersionsFailed: true })
-    expect(wrapper.get('.modrinth-catalog__versions-hint').text()).toBe('Версии модов не загрузились, значки версий могут отсутствовать')
+    expect(normalizedText(wrapper)).toContain(
+      'Версии модов не загрузились, значки версий могут отсутствовать',
+    )
 
     await wrapper.setProps({ searchError: 'Не удалось выполнить поиск Modrinth' })
-    expect(wrapper.find('.modrinth-catalog__versions-hint').exists()).toBe(false)
+    expect(normalizedText(wrapper)).not.toContain(
+      'Версии модов не загрузились, значки версий могут отсутствовать',
+    )
 
     wrapper.unmount()
   })

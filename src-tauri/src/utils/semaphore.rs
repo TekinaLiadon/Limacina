@@ -78,17 +78,25 @@ where
         let on_done = on_done.clone();
 
         download_futures.push(async move {
-            let _permit = match sem.acquire_owned().await {
-                Ok(permit) => permit,
-                Err(_) => {
-                    return Err(
-                        LauncherError::Download("Семафор скачивания закрыт".to_string()).into(),
-                    );
+            let _permit = tokio::select! {
+                permit = sem.acquire_owned() => match permit {
+                    Ok(permit) => permit,
+                    Err(_) => {
+                        return Err(
+                            LauncherError::Download("Семафор скачивания закрыт".to_string()).into(),
+                        );
+                    }
+                },
+                _ = crate::state::launch_state::wait_until_cancelled(None) => {
+                    return Err(LauncherError::Cancelled.into());
                 }
             };
             let start_time = Instant::now();
             let mut attempt = 1usize;
             let final_result: Result<(), Error> = loop {
+                if crate::state::launch_state::is_launch_cancelled() {
+                    break Err(LauncherError::Cancelled.into());
+                }
                 match download_fn(el.url.clone(), path.clone()).await {
                     Ok(_) => {
                         log_info!("[semaphore] Успешно скачан: {}", el.url);
@@ -112,7 +120,12 @@ where
                             delay.as_millis(),
                             el.url
                         );
-                        sleep(delay).await;
+                        tokio::select! {
+                            _ = sleep(delay) => {}
+                            _ = crate::state::launch_state::wait_until_cancelled(None) => {
+                                break Err(LauncherError::Cancelled.into());
+                            }
+                        }
                         attempt += 1;
                     }
 

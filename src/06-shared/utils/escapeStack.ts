@@ -5,7 +5,7 @@ let isListenerBound = false
 
 const handleWindowKeydown = (event: KeyboardEvent): void => {
   if (event.key !== 'Escape') return
-  if (event.defaultPrevented) return
+  if (event.repeat || event.defaultPrevented) return
   const topHandler = escapeStack[escapeStack.length - 1]
   if (!topHandler) return
   topHandler()

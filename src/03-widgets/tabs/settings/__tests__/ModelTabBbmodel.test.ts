@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { listModels, readCpmProjectFile, savePlayerModel } from '@/06-shared/api'
+import { deleteModel, listModels, readCpmProjectFile, savePlayerModel } from '@/06-shared/api'
 import { useAccountsStore, useCoreStore, useNotificationStore } from '@/05-entities'
+import type { UserContentItem } from '@/06-shared'
 import ModelTabBbmodel from '../model-tab/ModelTabBbmodel.vue'
 import { BLOCKBENCH_CARD_HINT, EMPTY_STATES, FORMAT_HINTS, LIST_TITLES } from '../model-tab/copy'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const MODEL_MAX_BYTES = 4 * 1024 * 1024
 
 const shared = vi.hoisted(() => ({
+  copyToClipboard: vi.fn(),
   selectFile: vi.fn(),
 }))
 
@@ -21,6 +24,7 @@ vi.mock('@/06-shared/utils/reportError', () => ({ reportError: vi.fn() }))
 
 vi.mock('@/06-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared')>()),
+  copyToClipboard: shared.copyToClipboard,
   selectFile: shared.selectFile,
 }))
 
@@ -102,15 +106,58 @@ const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
   return copy.buffer
 }
 
-const mountPanel = (): VueWrapper => mount(ModelTabBbmodel)
+const normalizedText = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-const findButton = (wrapper: VueWrapper, label: string) =>
-  wrapper.findAll('button').find((item) => item.text() === label)
+const accessibleName = (element: Element): string => {
+  const text = normalizedText(element.textContent ?? '')
+  const aria = element.getAttribute('aria-label') ?? ''
+  const title = element.getAttribute('title') ?? ''
+  return `${text} ${aria} ${title}`.trim()
+}
 
-const button = (wrapper: VueWrapper, label: string) => {
+const makeItem = (id: number, name: string, active: boolean): UserContentItem => ({
+  id,
+  url: `https://cdn.example.com/models/${name}`,
+  active,
+  format: 'bbmodel',
+  createdAt: '2026-12-12T12:00:00',
+})
+
+const CpmViewerStub = {
+  name: 'CpmViewer',
+  props: ['cpmData', 'activeLayers'],
+  emits: ['playing-changed', 'animation-finished', 'load-error'],
+  template: '<div class="cpm-viewer__canvas" />',
+}
+
+const mountPanel = (): VueWrapper => mount(ModelTabBbmodel, {
+  global: { stubs: { CpmViewer: CpmViewerStub } },
+})
+
+const findButton = (scope: { findAll(selector: string): DOMWrapper<Element>[] }, label: string) =>
+  scope.findAll('button').find((item) => normalizedText(item.text()) === label)
+
+const button = (wrapper: VueWrapper, label: string): DOMWrapper<Element> => {
   const found = findButton(wrapper, label)
   if (!found) throw new Error(`кнопка «${label}» не найдена`)
   return found
+}
+
+const buttonsByPattern = (
+  scope: { findAll(selector: string): DOMWrapper<Element>[] },
+  pattern: RegExp,
+): DOMWrapper<Element>[] =>
+  scope.findAll('button').filter((item) => pattern.test(accessibleName(item.element)))
+
+const rowFor = (wrapper: VueWrapper, name: string, otherNames: string[]): DOMWrapper<Element> => {
+  const matches = wrapper.findAll('div, li, article, section, tr').filter((element) => {
+    const text = element.text()
+    return text.includes(name) && otherNames.every((other) => !text.includes(other))
+  })
+  matches.sort((left, right) => (left.element.textContent ?? '').length - (right.element.textContent ?? '').length)
+  const [row] = matches
+  if (!row) throw new Error(`Строка «${name}» не найдена`)
+  return row
 }
 
 interface DialogOptions {
@@ -143,8 +190,8 @@ const waitForDropHandler = async (): Promise<(event: unknown) => void> => {
 
 const online = (): void => {
   const core = useCoreStore()
-  core.currentProject = 'proj'
-  core.projectConfig = makeProjectConfig({ online: true })
+  setProjectScope(core, 'proj')
+  core.setProjectConfig(makeProjectConfig({ online: true }))
   useAccountsStore().session = { uuid: 'u-1', username: 'alice' }
 }
 
@@ -154,12 +201,16 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn((): string => 'blob:mock-texture')
   URL.revokeObjectURL = vi.fn()
   shared.selectFile.mockReset()
+  shared.copyToClipboard.mockReset()
+  shared.copyToClipboard.mockResolvedValue(undefined)
   dropHandler.current = undefined
   vi.mocked(listModels).mockReset()
   vi.mocked(listModels).mockResolvedValue([])
   vi.mocked(readCpmProjectFile).mockReset()
   vi.mocked(savePlayerModel).mockReset()
   vi.mocked(savePlayerModel).mockResolvedValue(undefined)
+  vi.mocked(deleteModel).mockReset()
+  vi.mocked(deleteModel).mockResolvedValue(undefined)
   online()
 })
 
@@ -171,16 +222,16 @@ describe('ModelTabBbmodel empty state', () => {
   it('shows the bbmodel empty label and no model card', () => {
     const wrapper = mountPanel()
 
+    expect(wrapper.find('.model-tab__panel').exists()).toBe(true)
     expect(wrapper.find('.model-tab__viewer-empty').text()).toBe(EMPTY_STATES.blockbench)
     expect(wrapper.find('.model-tab__bbmodel-card').exists()).toBe(false)
   })
 
   it('hints only the bbmodel format with the 4 MB cap', () => {
     const wrapper = mountPanel()
-    const hint = wrapper.find('.user-content-viewer__hint').text()
 
-    expect(hint).toBe(FORMAT_HINTS.blockbench(MODEL_MAX_BYTES))
-    expect(hint).not.toContain('.cpmproject')
+    expect(wrapper.text()).toContain(FORMAT_HINTS.blockbench(MODEL_MAX_BYTES))
+    expect(wrapper.text()).not.toContain('.cpmproject')
   })
 
   it('hides the upload and reset actions until a model is loaded', () => {
@@ -193,7 +244,7 @@ describe('ModelTabBbmodel empty state', () => {
 })
 
 describe('ModelTabBbmodel conversion', () => {
-  it('converts a cube model into the card with element and animation counts', async () => {
+  it('TC-10: converts a cube model into the summary card with the file name, counts and hint', async () => {
     const wrapper = mountPanel()
     await flushPromises()
 
@@ -201,10 +252,12 @@ describe('ModelTabBbmodel conversion', () => {
 
     expect(wrapper.find('.model-tab__bbmodel-card').exists()).toBe(true)
     expect(wrapper.find('.model-tab__viewer-empty').exists()).toBe(false)
-    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('hero')
+    expect(wrapper.find('.model-tab__viewer .viewer-3d').exists()).toBe(true)
+    expect(wrapper.find('.model-tab__viewer .cpm-viewer__canvas').exists()).toBe(true)
+    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('hero.bbmodel')
     expect(wrapper.findAll('.model-tab__bbmodel-value').map((node) => node.text())).toEqual(['1', '0'])
     expect(wrapper.find('.model-tab__bbmodel-hint').text()).toBe(BLOCKBENCH_CARD_HINT)
-    expect(wrapper.find('.user-content-viewer__error').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('counts every root element and animation of the converted model', async () => {
@@ -236,7 +289,7 @@ describe('ModelTabBbmodel conversion', () => {
 
     await pickBbmodel(wrapper, model, 'hero.bbmodel')
 
-    const error = wrapper.find('.user-content-viewer__error')
+    const error = wrapper.find('[role="alert"]')
     expect(error.exists()).toBe(true)
     expect(error.text()).toContain('Конвертер поддерживает только кубы')
     expect(error.text()).toContain('Curl')
@@ -250,7 +303,7 @@ describe('ModelTabBbmodel conversion', () => {
 
     await pickBbmodel(wrapper, makeBbmodel({ textures: [] }), 'hero.bbmodel')
 
-    expect(wrapper.find('.user-content-viewer__error').text()).toBe(
+    expect(wrapper.find('[role="alert"]').text()).toBe(
       'В файле .bbmodel нет текстуры модели',
     )
     expect(wrapper.find('.model-tab__bbmodel-card').exists()).toBe(false)
@@ -265,7 +318,7 @@ describe('ModelTabBbmodel conversion', () => {
     await lastDialogOptions().onLoad({ name: 'villain.bbmodel' }, toArrayBuffer(encode(makeBbmodel())))
     await flushPromises()
 
-    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('villain')
+    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('villain.bbmodel')
   })
 })
 
@@ -291,7 +344,7 @@ describe('ModelTabBbmodel format routing', () => {
     handler({ payload: { type: 'drop', paths: ['/models/hero.cpmproject'] } })
     await flushPromises()
 
-    expect(wrapper.find('.user-content-viewer__error').text()).toBe('Допустимый формат: .bbmodel')
+    expect(wrapper.find('[role="alert"]').text()).toBe('Допустимый формат: .bbmodel')
     expect(wrapper.find('.model-tab__bbmodel-card').exists()).toBe(false)
     expect(wrapper.find('.model-tab__viewer-empty').text()).toBe(EMPTY_STATES.blockbench)
     expect(readCpmProjectFile).not.toHaveBeenCalled()
@@ -308,25 +361,71 @@ describe('ModelTabBbmodel format routing', () => {
 
     expect(readCpmProjectFile).toHaveBeenCalledWith('/models/hero.bbmodel')
     expect(wrapper.find('.model-tab__bbmodel-card').exists()).toBe(true)
-    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('hero')
+    expect(wrapper.find('.model-tab__bbmodel-name').text()).toBe('hero.bbmodel')
   })
 
   it('lists only bbmodel records and titles the list for blockbench', async () => {
     vi.mocked(listModels).mockResolvedValue([
-      { id: 1, url: 'https://cdn/1.cpm' },
-      { id: 2, url: 'https://cdn/2.cpm', format: 'bbmodel' },
+      { id: 1, url: 'https://cdn.example.com/models/1.cpm' },
+      makeItem(2, 'steve.bbmodel', true),
     ])
     const wrapper = mountPanel()
 
     await vi.waitFor(() => {
-      expect(wrapper.findAll('.user-content-list__item')).toHaveLength(1)
+      expect(wrapper.text()).toContain('steve.bbmodel')
     })
-    expect(wrapper.find('.user-content-list__url').text()).toBe('https://cdn/2.cpm')
-    expect(wrapper.find('.user-content-list__title').text()).toBe(LIST_TITLES.blockbench)
+    const row = rowFor(wrapper, 'steve.bbmodel', ['1.cpm'])
+    expect(row.text()).not.toContain('https://')
+    expect(wrapper.text()).not.toContain('1.cpm')
+    expect(wrapper.text()).toContain(LIST_TITLES.blockbench)
   })
 
-  it('shows no list and no error when only cpm records exist', async () => {
-    vi.mocked(listModels).mockResolvedValue([{ id: 1, url: 'https://cdn/1.cpm' }])
+  it('TC-10: keeps the cpm row actions for bbmodel models', async () => {
+    const active = makeItem(1, 'steve-fancy.bbmodel', true)
+    const inactive = makeItem(2, 'alex-casual.bbmodel', false)
+    vi.mocked(listModels)
+      .mockResolvedValueOnce([active, inactive])
+      .mockResolvedValueOnce([active])
+    const wrapper = mountPanel()
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('alex-casual.bbmodel')
+    })
+
+    const activeRow = rowFor(wrapper, 'steve-fancy.bbmodel', ['alex-casual.bbmodel'])
+    const inactiveRow = rowFor(wrapper, 'alex-casual.bbmodel', ['steve-fancy.bbmodel'])
+    expect(activeRow.text()).toContain('Выбрана')
+    expect(activeRow.text()).toContain('12 декабря 2026')
+    expect(activeRow.text()).not.toContain('https://')
+    expect(findButton(activeRow, 'Активировать')).toBeUndefined()
+    expect(inactiveRow.text()).toContain('Активировать')
+    expect(inactiveRow.text()).not.toContain('https://')
+    expect(findButton(inactiveRow, 'Активировать')).toBeDefined()
+    expect(buttonsByPattern(inactiveRow, /копир/i)).toHaveLength(1)
+    expect(buttonsByPattern(inactiveRow, /удал/i)).toHaveLength(1)
+
+    await buttonsByPattern(inactiveRow, /копир/i)[0]!.trigger('click')
+    await vi.waitFor(() => {
+      expect(shared.copyToClipboard).toHaveBeenCalledWith(inactive.url)
+    })
+
+    await buttonsByPattern(inactiveRow, /удал/i)[0]!.trigger('click')
+    const notification = useNotificationStore()
+    await vi.waitFor(() => {
+      expect(notification.popupVisible).toBe(true)
+    })
+    notification.resolvePopup(true)
+    await flushPromises()
+    await vi.waitFor(() => {
+      expect(vi.mocked(deleteModel)).toHaveBeenCalledWith(2)
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).not.toContain('alex-casual.bbmodel')
+    })
+    expect(vi.mocked(listModels)).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no error when only cpm records exist', async () => {
+    vi.mocked(listModels).mockResolvedValue([{ id: 1, url: 'https://cdn.example.com/models/1.cpm' }])
     const wrapper = mountPanel()
 
     await vi.waitFor(() => {
@@ -334,15 +433,14 @@ describe('ModelTabBbmodel format routing', () => {
     })
     await flushPromises()
 
-    expect(wrapper.find('.user-content-list').exists()).toBe(false)
-    expect(wrapper.find('.load-error-row').exists()).toBe(false)
-    expect(wrapper.find('.user-content-viewer__error').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('1.cpm')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 })
 
 describe('ModelTabBbmodel offline saving', () => {
   beforeEach(() => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    useCoreStore().setProjectConfig(makeProjectConfig({ online: false }))
   })
 
   it('offers the offline save action instead of the server upload', async () => {

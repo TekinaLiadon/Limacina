@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import anime from 'animejs'
-import { cssDurationMs, isAnimationsEnabled } from '@/06-shared'
-import type { StepProgressItem } from '@/05-entities'
+import { cssDurationMs, isAnimationsEnabled, type StepProgressItem } from '@/06-shared'
+
 import StepCounter from './StepCounter.vue'
 
 const props = withDefaults(defineProps<{

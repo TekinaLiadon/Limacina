@@ -352,6 +352,11 @@ where
 
     let results = download_targets(base_path, &step, broken, download_fn).await;
 
+    if crate::state::launch_state::is_launch_cancelled() {
+        step.fail("Загрузка отменена");
+        return Err(LauncherError::Cancelled.into());
+    }
+
     let (repaired, failed) =
         settle_results(base_path, results, failed, DownloadCheck::Reverify).await;
 
@@ -460,6 +465,10 @@ pub async fn ensure_files(
         download_file(&url, &dest).await
     })
     .await;
+
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
 
     let (repaired, failed) = settle_results(
         base_path,
