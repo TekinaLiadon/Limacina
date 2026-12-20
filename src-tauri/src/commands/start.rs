@@ -75,6 +75,10 @@ async fn start_minecraft_inner(
         log_err!("[start] Не удалось подготовить options.txt: {}", e);
     }
 
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+
     let process_step = StepHandle::start("launch.process", "Запуск процесса игры");
     let spawn_app = app.clone();
     let authlib_server_url = authlib.server_url().map(str::to_owned);
@@ -99,11 +103,19 @@ async fn start_minecraft_inner(
         .await
         .and_then(|inner| inner)
     );
+    if crate::state::launch_state::is_launch_cancelled() {
+        crate::minecraft::process::kill_game_process_for(&ctx.username).ok();
+        return Err(LauncherError::Cancelled.into());
+    }
     process_step.finish(false);
 
     authlib.stop_on_game_exit(process.exited_flag());
 
     wait_for_game_window(&process, &ctx.project).await?;
+    if crate::state::launch_state::is_launch_cancelled() {
+        crate::minecraft::process::kill_game_process_for(&ctx.username).ok();
+        return Err(LauncherError::Cancelled.into());
+    }
     crate::tray::add_game_session(&app, &ctx.username);
     let _ = app.emit("game-started", ctx.username.clone());
     notify_game_activity(&process, &ctx);
@@ -432,6 +444,11 @@ pub async fn get_game_state() -> CommandResult<Vec<String>> {
 #[tauri::command]
 pub async fn get_launch_state() -> CommandResult<bool> {
     Ok(crate::state::launch_state::launch_in_progress())
+}
+
+#[tauri::command]
+pub async fn cancel_launch() -> CommandResult<bool> {
+    Ok(crate::state::launch_state::request_launch_cancel())
 }
 
 #[tauri::command]

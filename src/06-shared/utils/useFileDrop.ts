@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { reportError } from './reportError'
 import { matchesExtension } from './utils'
@@ -7,16 +7,31 @@ interface FileDropOptions {
   accept: readonly string[]
   onDrop: (path: string) => void
   onError: (message: string) => void
+  enabled?: (() => boolean) | undefined
 }
 
 export function useFileDrop(options: FileDropOptions): { isDragOver: Ref<boolean> } {
   const isDragOver = ref<boolean>(false)
   let unlisten: (() => void) | null = null
   let disposed = false
+  let starting = false
+  let mounted = false
 
-  onMounted(async (): Promise<void> => {
+  const isEnabled = (): boolean => options.enabled?.() ?? true
+
+  const stop = (): void => {
+    isDragOver.value = false
+    if (unlisten !== null) {
+      unlisten()
+      unlisten = null
+    }
+  }
+
+  const start = async (): Promise<void> => {
+    if (starting || unlisten !== null || !isEnabled()) return
+    starting = true
     try {
-      const stop = await getCurrentWebview().onDragDropEvent((event) => {
+      const stopListening = await getCurrentWebview().onDragDropEvent((event) => {
         const { payload } = event
         if (payload.type === 'enter') {
           if (payload.paths.some((path) => matchesExtension(path, options.accept))) {
@@ -40,19 +55,37 @@ export function useFileDrop(options: FileDropOptions): { isDragOver: Ref<boolean
           }
         }
       })
-      if (disposed) {
-        stop()
+      if (disposed || !isEnabled()) {
+        stopListening()
         return
       }
-      unlisten = stop
+      unlisten = stopListening
     } catch (e: unknown) {
       reportError('Не удалось включить приём файлов перетаскиванием', e)
+    } finally {
+      starting = false
     }
+  }
+
+  onMounted((): void => {
+    mounted = true
+    if (isEnabled()) void start()
   })
+
+  if (options.enabled !== undefined) {
+    watch(options.enabled, (enabled: boolean): void => {
+      if (!mounted) return
+      if (enabled) {
+        void start()
+      } else {
+        stop()
+      }
+    })
+  }
 
   onBeforeUnmount((): void => {
     disposed = true
-    if (unlisten !== null) unlisten()
+    stop()
   })
 
   return { isDragOver }

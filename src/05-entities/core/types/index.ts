@@ -1,34 +1,4 @@
-import type { ModLoaderKind } from '@/06-shared/types/ipc'
-
-export type {
-  LauncherConfig,
-  AppInitData,
-  UpdateInfo,
-  ServerStatus,
-  StepEvent,
-  UserContentItem,
-  ModelFormat,
-  SkinModelMode,
-  SessionInfo,
-  ConsoleLog,
-  ProjectConfig,
-  OptionalModEntry,
-  JavaDistribution,
-  GameExitInfo,
-  IntegrityReport,
-  GameCloudsMode,
-  GameChatVisibility,
-  GameOptions,
-  GameOptionsData,
-  LauncherSettingsPayload,
-  FiguraAvatarEntry,
-  FiguraAvatarData,
-} from '@/06-shared/types/ipc'
-
-export type { StepProgressItem } from '@/06-shared/utils/stepEvents'
-export type { ModLoaderKind }
-
-export type TabKey = 'accounts' | 'add-profile' | 'mods' | 'settings' | 'debug'
+import type { ModLoaderKind } from '@/06-shared'
 
 export type AuthSubTab = 'login' | 'register'
 

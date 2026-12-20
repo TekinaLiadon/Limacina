@@ -4,13 +4,12 @@ import {
   useCoreStore,
   useLaunchStore,
   useNotificationStore,
-  type IntegrityReport,
-  type StepEvent,
 } from '@/05-entities'
-import { STEP_IDS } from '@/06-shared'
+import { STEP_IDS, type IntegrityReport, type StepEvent } from '@/06-shared'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
 import type { useIntegrityCheck } from '../useIntegrityCheck'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 const api = vi.hoisted(() => ({
   checkFilesIntegrity: vi.fn(),
@@ -72,7 +71,7 @@ describe('useIntegrityCheck', () => {
   }
 
   it('prefills the full plan for an online project and stores the report', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -99,7 +98,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('derives the report summary and the running phase', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport(['a', 'b']))
     const { check } = await setupCheck()
 
@@ -120,7 +119,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('lists only the non-zero counters in the report summary', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     api.checkFilesIntegrity.mockResolvedValue({ total: 10, broken: 0, repaired: 3, missing: 2, failed: [] })
     const { check } = await setupCheck()
 
@@ -132,7 +131,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('drops the server steps for an offline project', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -143,7 +142,6 @@ describe('useIntegrityCheck', () => {
   })
 
   it('prefills only the vanilla plan while the project config is missing', async () => {
-    useCoreStore().projectConfig = null
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -154,7 +152,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('applies natives events to the planned step instead of appending it untracked', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     const { release } = deferredReport()
     const { check } = await setupCheck()
 
@@ -180,7 +178,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('applies step events while the check is running', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     const { release } = deferredReport()
     const { check } = await setupCheck()
 
@@ -204,7 +202,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('ignores step events after the check completes', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -216,13 +214,12 @@ describe('useIntegrityCheck', () => {
 
   it('aborts with a toast and a clean state when the project switches mid-check', async () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
-    core.currentProject = 'alpha'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'alpha', online: true }))
     const { release } = deferredReport()
     const { check } = await setupCheck()
 
     const pending = check.handleCheck()
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     emitStep?.({ type: 'started', id: STEP_IDS.mcJar, label: 'Клиент игры' })
 
     expect(check.steps.value.find((step) => step.key === STEP_IDS.mcJar)?.status).toBe('pending')
@@ -239,7 +236,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('shares the running progress and the final result with a second composable instance', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     const { release } = deferredReport()
     const first = await setupCheck()
 
@@ -262,14 +259,13 @@ describe('useIntegrityCheck', () => {
 
   it('applies step events and the report on a rerun after the project switches between checks', async () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
-    core.currentProject = 'alpha'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'alpha', online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
     await check.handleCheck()
 
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     const pending = check.handleCheck()
     emitStep?.({ type: 'started', id: STEP_IDS.mcJar, label: 'Клиент игры' })
     emitStep?.({ type: 'finished', id: STEP_IDS.mcJar, skipped: false })
@@ -284,7 +280,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('surfaces the command error and shows a toast for the hidden popup', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockRejectedValue(new Error('ipc down'))
     const { check } = await setupCheck()
 
@@ -300,7 +296,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('keeps the error without a toast while the popup is visible', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockRejectedValue(new Error('ipc down'))
     const { check } = await setupCheck()
 
@@ -311,7 +307,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('keeps the popup hidden and toasts the summary when closed mid-check', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport(['client.jar', 'notes.txt']))
     const { check } = await setupCheck()
 
@@ -327,7 +323,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('toasts the all-good summary when the popup was hidden', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -339,7 +335,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('clears the result on close after completion', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockResolvedValue(makeReport())
     const { check } = await setupCheck()
 
@@ -354,7 +350,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('does not start a second check while one is running', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     api.checkFilesIntegrity.mockReturnValue(new Promise(() => {}))
     const { check } = await setupCheck()
 
@@ -365,7 +361,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('does not start a second backend check after remount while one is running', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     const { release } = deferredReport()
     const first = await setupCheck()
     const pending = first.check.handleCheck()
@@ -389,7 +385,7 @@ describe('useIntegrityCheck', () => {
   })
 
   it('blocks the check while the game launch is running and allows it after', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     useLaunchStore().beginLaunch()
     const { check } = await setupCheck()
 

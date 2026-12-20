@@ -52,12 +52,5 @@ export function generateIdenticon(username: string): string {
     }
   }
 
-  context.save()
-  context.globalCompositeOperation = 'destination-in'
-  context.beginPath()
-  context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
-  context.fill()
-  context.restore()
-
   return canvas.toDataURL('image/png')
 }

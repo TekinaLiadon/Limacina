@@ -6,6 +6,9 @@ import JvmPreset from '../JvmPreset.vue'
 const mountPreset = (jvmArgs = '', javaVersion: number | null = 21) =>
   mount(JvmPreset, { props: { jvmArgs, javaVersion } })
 
+const mountLabelledPreset = (ariaLabelledby: string) =>
+  mount(JvmPreset, { props: { jvmArgs: '', javaVersion: 21, ariaLabelledby } })
+
 const dropdownValues = (jvmArgs: string, javaVersion: number | null): unknown[] =>
   (mountPreset(jvmArgs, javaVersion).findComponent(Dropdown).props('options') as { value: string }[])
     .map((option) => option.value)
@@ -21,6 +24,12 @@ describe('JvmPreset', () => {
     expect(dropdownValues('', 8)).toEqual(['default', 'g1', 'serial'])
     expect(dropdownValues('', 21)).toEqual(['default', 'g1', 'serial', 'zgc'])
     expect(dropdownValues('', null)).toEqual(['default', 'g1', 'serial'])
+  })
+
+  it('forwards the row label id to the dropdown', () => {
+    const wrapper = mountLabelledPreset('preset-row-label')
+
+    expect(wrapper.findComponent(Dropdown).props('ariaLabelledby')).toBe('preset-row-label')
   })
 
   it('emits the arguments of the chosen preset', () => {

@@ -17,7 +17,7 @@ const emit = defineEmits<{
 <template>
   <Button
     v-if="updateVersion"
-    class="btn-primary"
+    class="btn-secondary"
     :is-loading="isBusy"
     :is-disabled="isBusyAny"
     @click="emit('update')"
@@ -40,7 +40,7 @@ const emit = defineEmits<{
 @use '@/01-app/assets/mixins';
 
 .modrinth-install-actions__badge {
-  @include mixins.badge($color: var(--accent-text));
+  @include mixins.badge($tone: success);
 
   flex-shrink: 0;
 }

@@ -63,7 +63,7 @@ fn emit_step_event(channel: StepChannel, event: &StepEvent) {
 #[cfg(test)]
 pub(crate) mod test_capture {
     use super::{StepChannel, StepEvent};
-    use crate::test_support::{step_event_id, LauncherDirGuard};
+    use crate::test_support::{step_event_id, LauncherDirGuard, TEST_LOCK_TIMEOUT};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
@@ -72,13 +72,31 @@ pub(crate) mod test_capture {
     static EVENTS: Mutex<Vec<(StepChannel, StepEvent)>> = Mutex::new(Vec::new());
     static WINDOW: Mutex<()> = Mutex::new(());
 
+    pub(crate) fn lock_window(timeout: std::time::Duration) -> std::sync::MutexGuard<'static, ()> {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            match WINDOW.try_lock() {
+                Ok(window) => return window,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => return poisoned.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if std::time::Instant::now() >= deadline {
+                        panic!(
+                            "Таймаут захвата WINDOW ({timeout:?}): возможна инверсия порядка блокировок CaptureGuard и LauncherDirGuard"
+                        );
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+        }
+    }
+
     pub(crate) struct CaptureGuard {
         _window: std::sync::MutexGuard<'static, ()>,
     }
 
     impl CaptureGuard {
         pub(crate) fn new() -> Self {
-            let _window = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+            let _window = lock_window(TEST_LOCK_TIMEOUT);
             EVENTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             ENABLED.store(true, Ordering::SeqCst);
             Self { _window }
@@ -427,6 +445,75 @@ mod tests {
             events,
             vec![(512, 0)],
             "без total скачанные байты не должны клэмпиться в ноль"
+        );
+    }
+
+    #[test]
+    fn capture_guard_times_out_instead_of_hanging() {
+        use super::test_capture;
+        use std::any::Any;
+        use std::sync::mpsc;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        fn panic_payload_text(payload: Box<dyn Any + Send>) -> String {
+            if let Some(message) = payload.downcast_ref::<String>() {
+                return message.clone();
+            }
+            if let Some(message) = payload.downcast_ref::<&str>() {
+                return (*message).to_string();
+            }
+            String::new()
+        }
+
+        let (acquired_tx, acquired_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let holder = thread::spawn(move || {
+            let _capture = test_capture::CaptureGuard::new();
+            acquired_tx
+                .send(())
+                .expect("сигнал о захвате WINDOW в отдельном потоке");
+            let _ = release_rx.recv();
+        });
+        acquired_rx
+            .recv()
+            .expect("WINDOW должен быть захвачен в отдельном потоке");
+
+        let (done_tx, done_rx) = mpsc::channel();
+        let started = Instant::now();
+        let caller = thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = test_capture::lock_window(Duration::from_millis(50));
+            }));
+            let _ = done_tx.send(result.map_err(panic_payload_text));
+        });
+        let outcome = done_rx.recv_timeout(Duration::from_secs(1));
+        let elapsed = started.elapsed();
+
+        let _ = release_tx.send(());
+        holder.join().expect("поток захвата WINDOW");
+        let _ = caller.join();
+
+        let payload =
+            outcome.expect("захват WINDOW должен завершаться паникой меньше чем за секунду");
+        let message = payload
+            .expect_err("захват WINDOW при занятом локе должен паниковать по таймауту")
+            .to_lowercase();
+        assert!(
+            message.contains("таймаут"),
+            "сообщение должно упоминать таймаут: {message}"
+        );
+        assert!(
+            message.contains("инверси"),
+            "сообщение должно упоминать возможную инверсию блокировок: {message}"
+        );
+        assert!(
+            message.contains("блокиров"),
+            "сообщение должно упоминать блокировки: {message}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "захват должен ограниченно ждать и завершаться быстро, прошло {elapsed:?}"
         );
     }
 }

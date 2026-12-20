@@ -16,12 +16,13 @@ import {
   useNotificationStore,
   useProjectSettingsStore,
   useSettingsDirtyStore,
-  type IntegrityReport,
 } from '@/05-entities'
+import type { IntegrityReport } from '@/06-shared'
 import { useKillGame } from '@/04-features/game-session/useKillGame'
 import { useIntegrityCheck } from '@/04-features/integrity-check/useIntegrityCheck'
 import { makeProjectConfig } from '@/test-support/fixtures'
 import { isProjectDeleting, useProjectSwitch } from '../useProjectSwitch'
+import { seedProjectConfig, setProjectNames, setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -56,7 +57,7 @@ describe('useProjectSwitch', () => {
 
   it('maps projects into options and allows switching with several projects', () => {
     const core = useCoreStore()
-    core.projects = ['alpha', 'beta']
+    setProjectNames(core, ['alpha', 'beta'])
     const ps = setup()
 
     expect(ps.projectOptions.value).toEqual([
@@ -65,16 +66,15 @@ describe('useProjectSwitch', () => {
     ])
     expect(ps.canSwitch.value).toBe(true)
 
-    core.projects = ['alpha']
+    setProjectNames(core, ['alpha'])
     expect(ps.canSwitch.value).toBe(false)
   })
 
   it('loads the config and logins and resets the auth and launch state', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     const accounts = useAccountsStore()
-    accounts.logins = ['stale']
+    accounts.setLogins('alpha', ['stale'])
     accounts.loginFormData.username = 'stale'
     accounts.showAuthForm = true
     const launch = useLaunchStore()
@@ -105,9 +105,9 @@ describe('useProjectSwitch', () => {
     expect(ps.isSwitching.value).toBe(false)
   })
 
-  it('adopts the settings form from the committed project config', async () => {
+  it('loads the committed project config into the core store and seeds the settings draft', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     vi.mocked(saveCurrentProject).mockResolvedValue(undefined)
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta', online: true }))
     vi.mocked(authLogins).mockResolvedValue([])
@@ -117,16 +117,14 @@ describe('useProjectSwitch', () => {
 
     const settings = useProjectSettingsStore()
     expect(settings.isLoaded).toBe(true)
-    expect(settings.loadedProject).toBe('beta')
-    expect(settings.config.projectName).toBe('beta')
+    expect(core.projectConfig?.projectName).toBe('beta')
     expect(settings.isDirty).toBe(false)
     expect(loadSettingsProject).toHaveBeenCalledTimes(1)
   })
 
   it('sets and releases isProjectSwitching around a standalone applyProjectSwitch and blocks selectProject meanwhile', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     let releaseLoad: () => void = () => {}
     vi.mocked(loadSettingsProject).mockImplementationOnce(
       () =>
@@ -158,8 +156,7 @@ describe('useProjectSwitch', () => {
 
   it('blocks the switch while a project deletion is in flight', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     isProjectDeleting.value = true
     const ps = setup()
 
@@ -172,7 +169,7 @@ describe('useProjectSwitch', () => {
 
   it('ignores a no-op or empty selection', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     const ps = setup()
 
     await ps.selectProject('alpha')
@@ -183,7 +180,7 @@ describe('useProjectSwitch', () => {
 
   it('blocks the switch while a game session is active', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     useLaunchStore().gameUsernames = ['alice']
     const ps = setup()
 
@@ -195,8 +192,7 @@ describe('useProjectSwitch', () => {
 
   it('clears a ghost game session via reset and unblocks the switch', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     const launch = useLaunchStore()
     launch.gameUsernames = ['alice']
     const ps = setup()
@@ -219,8 +215,7 @@ describe('useProjectSwitch', () => {
 
   it('releases the switch guard after a kill without a game-exit event', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     const launch = useLaunchStore()
     launch.gameUsernames = ['alice']
     vi.mocked(killGameProcess).mockResolvedValue(undefined)
@@ -241,7 +236,7 @@ describe('useProjectSwitch', () => {
 
   it('blocks the switch while the game is launching', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     useLaunchStore().isLaunching = true
     const ps = setup()
 
@@ -253,8 +248,7 @@ describe('useProjectSwitch', () => {
 
   it('blocks the switch while an integrity check is running and allows it after', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta', online: true }))
     vi.mocked(authLogins).mockResolvedValue(['carol'])
     vi.mocked(listenIntegritySteps).mockResolvedValue(() => {})
@@ -286,7 +280,7 @@ describe('useProjectSwitch', () => {
 
   it('blocks the switch while a login or an account select is in flight', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     const accounts = useAccountsStore()
 
     accounts.authLoading = true
@@ -306,26 +300,9 @@ describe('useProjectSwitch', () => {
 
   it('asks for confirmation when the project settings are dirty and proceeds on accept', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'alpha', online: true }))
     const settings = useProjectSettingsStore()
-    settings.startLoading('alpha')
-    settings.applyLoaded('alpha', {
-      projectName: 'alpha',
-      mcVersion: '1.20.1',
-      modLoader: 'vanilla',
-      loaderVersion: '',
-      javaPath: '',
-      javaVersion: null,
-      jvmArgs: '',
-      memoryRange: [512, 4096],
-      cpuCores: null,
-      online: true,
-      initialized: true,
-      serverUrl: null,
-      autoJoinServer: false,
-      optionalMods: [],
-    })
     settings.config.jvmArgs = '-XX:+UseG1GC'
     expect(settings.isDirty).toBe(true)
 
@@ -344,26 +321,9 @@ describe('useProjectSwitch', () => {
 
   it('keeps the project when the dirty-settings confirmation is declined', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'alpha', online: true }))
     const settings = useProjectSettingsStore()
-    settings.startLoading('alpha')
-    settings.applyLoaded('alpha', {
-      projectName: 'alpha',
-      mcVersion: '1.20.1',
-      modLoader: 'vanilla',
-      loaderVersion: '',
-      javaPath: '',
-      javaVersion: null,
-      jvmArgs: '',
-      memoryRange: [512, 4096],
-      cpuCores: null,
-      online: true,
-      initialized: true,
-      serverUrl: null,
-      autoJoinServer: false,
-      optionalMods: [],
-    })
     settings.config.javaPath = '/java/custom'
 
     const ps = setup()
@@ -379,26 +339,9 @@ describe('useProjectSwitch', () => {
 
   it('rechecks the guards after the dirty confirmation and keeps the launch state intact', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'alpha', online: true }))
     const settings = useProjectSettingsStore()
-    settings.startLoading('alpha')
-    settings.applyLoaded('alpha', {
-      projectName: 'alpha',
-      mcVersion: '1.20.1',
-      modLoader: 'vanilla',
-      loaderVersion: '',
-      javaPath: '',
-      javaVersion: null,
-      jvmArgs: '',
-      memoryRange: [512, 4096],
-      cpuCores: null,
-      online: true,
-      initialized: true,
-      serverUrl: null,
-      autoJoinServer: false,
-      optionalMods: [],
-    })
     settings.config.jvmArgs = '-XX:+UseG1GC'
     const launch = useLaunchStore()
     const ps = setup()
@@ -417,8 +360,7 @@ describe('useProjectSwitch', () => {
 
   it('asks for confirmation when other settings tabs have unsaved edits', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     useSettingsDirtyStore().setTabDirty('game', true)
     const ps = setup()
 
@@ -433,8 +375,7 @@ describe('useProjectSwitch', () => {
 
   it('switches without confirmation when nothing is dirty', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta', online: true }))
     vi.mocked(authLogins).mockResolvedValue(['carol'])
     const ps = setup()
@@ -447,8 +388,7 @@ describe('useProjectSwitch', () => {
 
   it('completes the switch when the session finalization fails', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
-    core.projects = ['alpha', 'beta']
+    setProjectScope(core, 'alpha', ['alpha', 'beta'])
     const accounts = useAccountsStore()
     accounts.session = { uuid: 'u-1', username: 'alice' }
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta', online: true }))
@@ -467,7 +407,7 @@ describe('useProjectSwitch', () => {
 
   it('ignores a repeated switch while one is in flight', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha', ['alpha', 'beta', 'gamma'])
     let releaseSave: () => void = () => {}
     vi.mocked(saveCurrentProject).mockImplementationOnce(
       () =>
@@ -489,7 +429,7 @@ describe('useProjectSwitch', () => {
 
   it('shows the command error and keeps the current project on failure', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     vi.mocked(saveCurrentProject).mockRejectedValue(new Error('disk full'))
     const ps = setup()
 
@@ -503,7 +443,7 @@ describe('useProjectSwitch', () => {
 
   it('restores the saved project when the switch fails during the load', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     vi.mocked(loadSettingsProject).mockRejectedValue(new Error('config locked'))
     const ps = setup()
 
@@ -518,7 +458,7 @@ describe('useProjectSwitch', () => {
 
   it('warns about the diverged project when the rollback restore also fails', async () => {
     const core = useCoreStore()
-    core.currentProject = 'alpha'
+    setProjectScope(core, 'alpha')
     vi.mocked(saveCurrentProject)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('rollback failed'))

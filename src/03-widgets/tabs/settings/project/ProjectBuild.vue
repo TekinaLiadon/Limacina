@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Button, Checkbox, Input } from '@/06-shared'
-import { LOADER_LABELS, type ModLoaderKind } from '@/05-entities'
+import { Button, Checkbox, Input, type ModLoaderKind } from '@/06-shared'
+import { LOADER_LABELS } from '@/05-entities'
 import SettingsSection from '../SettingsSection.vue'
+import SettingsRow from '../SettingsRow.vue'
 import SettingsInfoRow from '../SettingsInfoRow.vue'
 
 defineProps<{
@@ -22,18 +23,21 @@ const emit = defineEmits<{
 
 <template>
   <SettingsSection title="Сборка" storage-key="project-build">
-    <div class="settings-grid">
-      <div class="project-build__info">
-        <SettingsInfoRow label="Версия Minecraft" :value="mcVersion" />
-        <SettingsInfoRow label="Загрузчик модов" :value="LOADER_LABELS[modLoader]" />
-      </div>
+    <SettingsInfoRow label="Версия Minecraft" :value="mcVersion" />
+    <SettingsInfoRow label="Загрузчик модов" :value="LOADER_LABELS[modLoader]" />
 
-      <Input
-        :model-value="loaderVersion"
-        :options="{ label: 'Версия загрузчика', placeholder: 'Не указана' }"
-        @update:model-value="emit('update:loaderVersion', $event)"
-      />
+    <SettingsRow label="Версия загрузчика">
+      <template #default="{ labelId }">
+        <Input
+          :model-value="loaderVersion"
+          placeholder="Не указана"
+          :aria-labelledby="labelId"
+          @update:model-value="emit('update:loaderVersion', $event)"
+        />
+      </template>
+    </SettingsRow>
 
+    <SettingsRow label="Списки версий" hint="Версии Minecraft и загрузчиков">
       <Button
         class="btn-secondary project-build__refresh-btn"
         :is-loading="isRefreshing"
@@ -42,34 +46,43 @@ const emit = defineEmits<{
       >
         Обновить списки версий
       </Button>
+    </SettingsRow>
 
-      <Checkbox
-        class="project-build__autojoin"
-        :model-value="autoJoinServer"
-        label="Автозаход на сервер при запуске"
-        @update:model-value="emit('update:autoJoinServer', $event)"
-      />
-    </div>
+    <SettingsRow label="Автозаход на сервер при запуске">
+      <template #default="{ labelId }">
+        <Checkbox
+          class="project-build__switch"
+          :model-value="autoJoinServer"
+          :aria-labelledby="labelId"
+          @update:model-value="emit('update:autoJoinServer', $event)"
+        />
+      </template>
+    </SettingsRow>
   </SettingsSection>
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/breakpoints';
+
 .project-build {
-  &__info {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    height: 100%;
-  }
-
   &__refresh-btn {
-    align-self: start;
-    width: 100%;
-    max-width: var(--settings-row-width);
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
   }
 
-  &__autojoin {
-    align-self: center;
+  &__switch {
+    width: 100%;
+    justify-content: flex-end;
+
+    @include breakpoints.media-under-sm {
+      justify-content: flex-start;
+    }
   }
+}
+
+.settings-row__field > .project-build__refresh-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 </style>

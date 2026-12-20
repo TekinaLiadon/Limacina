@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { GameOptions } from '../core/types'
+import type { GameOptions } from '@/06-shared'
 
 interface PendingGameOptions {
   project: string

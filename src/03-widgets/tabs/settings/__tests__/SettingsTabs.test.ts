@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { stubMatchMedia, stubOffsetParent } from '@/test-support/dom'
 import SettingsTabs from '../SettingsTabs.vue'
+import { SegmentedControl } from '@/06-shared'
 
 const routeState = vi.hoisted(() => ({ name: 'SettingsLauncher' }))
 const routerPush = vi.hoisted(() => vi.fn())
@@ -25,18 +27,15 @@ vi.mock('@/04-features', async (importOriginal) => {
   }
 })
 
-const originalOffsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
+let restoreOffsetParent: () => void = () => {}
 
 beforeAll((): void => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
-    configurable: true,
-    get: (): Element | null => document.body,
-  })
-  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
+  restoreOffsetParent = stubOffsetParent()
+  stubMatchMedia()
 })
 
 afterAll((): void => {
-  if (originalOffsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', originalOffsetParent)
+  restoreOffsetParent()
   vi.unstubAllGlobals()
 })
 
@@ -59,6 +58,40 @@ describe('SettingsTabs', () => {
   afterEach((): void => {
     document.body.innerHTML = ''
     routerPush.mockClear()
+  })
+
+  it('renders the tabs through the shared segmented control with manual activation', () => {
+    const wrapper = mountTabs()
+
+    const control = wrapper.findComponent(SegmentedControl)
+    expect(control.exists()).toBe(true)
+    const controlProps = control.vm.$props as unknown as Record<string, unknown>
+    expect(controlProps.semantics).toBe('tabs')
+    expect(controlProps.activation).toBe('manual')
+    expect(controlProps.stretch).toBe(true)
+    expect(control.classes()).toContain('settings-tabs__list')
+
+    wrapper.unmount()
+  })
+
+  it('names an unavailable tab by its reason and enables it once it becomes available', () => {
+    const wrapper = mountTabs()
+
+    const bubbles = wrapper.findAll('[role="tooltip"]')
+    expect(bubbles.map((node) => node.text())).toEqual(['', '', 'Проект ещё не инициализирован'])
+    expect(wrapper.find('#settings-tab-game').attributes('disabled')).toBeDefined()
+
+    wrapper.unmount()
+    document.body.innerHTML = ''
+
+    setGameTabAvailable()
+    const reopened = mountTabs()
+
+    expect(reopened.findAll('[role="tooltip"]').map((node) => node.text())).toEqual(['', '', ''])
+    expect(reopened.find('#settings-tab-game').attributes('disabled')).toBeUndefined()
+
+    reopened.unmount()
+    document.body.innerHTML = ''
   })
 
   it('labels the tablist and gives every tab an id, controls and roving tabindex', () => {
@@ -117,6 +150,7 @@ describe('SettingsTabs', () => {
     ;(first.element as HTMLElement).focus()
     first.trigger('keydown', { key: 'ArrowLeft' })
     expect(document.activeElement?.id).toBe('settings-tab-game')
+    expect(routerPush).not.toHaveBeenCalled()
 
     wrapper.unmount()
   })
@@ -144,6 +178,9 @@ describe('SettingsTabs', () => {
     expect(routerPush).toHaveBeenCalledWith({ name: 'SettingsProject' })
 
     await wrapper.find('#settings-tab-game').trigger('click')
+    expect(routerPush).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('#settings-tab-launcher').trigger('click')
     expect(routerPush).toHaveBeenCalledTimes(1)
 
     wrapper.unmount()

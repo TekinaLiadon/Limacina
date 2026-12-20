@@ -1,32 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { saveAnimationsEnabled } from '@/06-shared/api'
-import { useCoreStore, useNotificationStore, useSettingsStore, type LauncherConfig } from '@/05-entities'
+import { useCoreStore, useNotificationStore, useSettingsStore } from '@/05-entities'
+import type { LauncherConfig } from '@/06-shared'
 import { useAnimationSettings } from '../useAnimationSettings'
+import { makeLauncherConfig } from '@/test-support/fixtures'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
   saveAnimationsEnabled: vi.fn(),
 }))
 
-const makeConfig = (animationsEnabled: boolean): LauncherConfig => ({
+const ANIMATION_CONFIG: Partial<LauncherConfig> = {
   launcherPath: '/launcher',
-  installId: null,
-  discordActivity: false,
   keepOldConfigs: false,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
   systemNotifications: false,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
   minimizeToTray: false,
-  theme: 'default-dark',
-  animationsEnabled,
   projectNames: [],
   currentProject: null,
-  projects: {},
-})
+}
 
 describe('useAnimationSettings', () => {
   beforeEach(() => {
@@ -41,7 +33,7 @@ describe('useAnimationSettings', () => {
   })
 
   it('persists the new value through the command', async () => {
-    vi.mocked(saveAnimationsEnabled).mockResolvedValue(makeConfig(false))
+    vi.mocked(saveAnimationsEnabled).mockResolvedValue(makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: false }))
     const animations = useAnimationSettings()
 
     await animations.setAnimationsEnabled(false)
@@ -52,7 +44,7 @@ describe('useAnimationSettings', () => {
   })
 
   it('flips the current value on toggle', async () => {
-    vi.mocked(saveAnimationsEnabled).mockResolvedValue(makeConfig(false))
+    vi.mocked(saveAnimationsEnabled).mockResolvedValue(makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: false }))
     const animations = useAnimationSettings()
 
     await animations.toggleAnimations()
@@ -99,12 +91,12 @@ describe('useAnimationSettings', () => {
   it('saves without rolling back the live project scope', async () => {
     const core = useCoreStore()
     core.setLauncherConfig({
-      ...makeConfig(true),
+      ...makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: true }),
       projectNames: ['alpha', 'beta'],
       currentProject: 'beta',
     })
     vi.mocked(saveAnimationsEnabled).mockResolvedValue({
-      ...makeConfig(false),
+      ...makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: false }),
       projectNames: ['alpha'],
       currentProject: 'alpha',
     })
@@ -119,9 +111,9 @@ describe('useAnimationSettings', () => {
 
   it('patches only the animations flag without overwriting a newer theme', async () => {
     const core = useCoreStore()
-    core.setLauncherConfig({ ...makeConfig(true), theme: 'lime-dark' })
+    core.setLauncherConfig({ ...makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: true }), theme: 'lime-dark' })
     vi.mocked(saveAnimationsEnabled).mockResolvedValue({
-      ...makeConfig(false),
+      ...makeLauncherConfig({ ...ANIMATION_CONFIG, animationsEnabled: false }),
       theme: 'default-dark',
     })
     const animations = useAnimationSettings()

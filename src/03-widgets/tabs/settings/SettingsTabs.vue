@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Button, Tooltip, useRovingTabs } from '@/06-shared'
+import { SegmentedControl, type SegmentedOption } from '@/06-shared'
 import { useSettingsNav } from '@/04-features'
 
 const router = useRouter()
@@ -18,38 +18,35 @@ const activeTabKey = computed<string | null>(() => {
   return active?.key ?? null
 })
 
-const { handleKeydown: handleTabsKeydown } = useRovingTabs<string>({
-  tabs: (): typeof tabs.value => tabs.value,
-  isActive: (key: string): boolean => activeTabKey.value === key,
-  tabId,
-})
+const options = computed<SegmentedOption<string>[]>(() =>
+  tabs.value.map((tab) => ({
+    value: tab.key,
+    label: tab.label,
+    disabled: !tab.isAvailable,
+    tooltip: tab.isAvailable ? undefined : tab.reason,
+  })),
+)
+
+const openTab = (key: string): void => {
+  const tab = tabs.value.find((candidate) => candidate.key === key)
+  if (tab?.isAvailable) router.push({ name: tab.routeName })
+}
 </script>
 
 <template>
   <div class="settings-tabs">
-    <div class="settings-tabs__list" role="tablist" aria-label="Настройки" @keydown="handleTabsKeydown">
-      <Tooltip
-        v-for="tab in tabs"
-        :key="tab.key"
-        class="settings-tabs__tab-tooltip"
-        :content="tab.reason"
-        :disabled="tab.isAvailable"
-      >
-        <Button
-          :id="tabId(tab.key)"
-          class="settings-tabs__tab"
-          :class="{ 'settings-tabs__tab--active': route.name === tab.routeName }"
-          role="tab"
-          :aria-selected="route.name === tab.routeName"
-          :tabindex="route.name === tab.routeName ? 0 : -1"
-          :aria-controls="settingsTabPanelId"
-          :is-disabled="!tab.isAvailable"
-          @click="tab.isAvailable && router.push({ name: tab.routeName })"
-        >
-          {{ tab.label }}
-        </Button>
-      </Tooltip>
-    </div>
+    <SegmentedControl
+      class="settings-tabs__list"
+      semantics="tabs"
+      activation="manual"
+      aria-label="Настройки"
+      :panel-id="settingsTabPanelId"
+      id-prefix="settings-tab"
+      :options="options"
+      :model-value="activeTabKey ?? ''"
+      stretch
+      @update:model-value="openTab"
+    />
 
     <div
       :id="settingsTabPanelId"
@@ -63,35 +60,12 @@ const { handleKeydown: handleTabsKeydown } = useRovingTabs<string>({
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
 @use '@/01-app/assets/breakpoints';
 
 .settings-tabs {
-  &__list {
-    @include mixins.segmented;
-
+  .settings-tabs__list {
     display: none;
     margin-bottom: var(--tabs-gap);
-  }
-
-  &__tab-tooltip {
-    flex: 1 1 0;
-    min-width: 0;
-    display: inline-flex;
-
-    .settings-tabs__tab {
-      flex: 1;
-      width: 100%;
-    }
-  }
-
-  &__tab {
-    @include mixins.segmented-item($disabled-opacity: 0.4);
-
-    flex: 1 1 0;
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   &__panel {
@@ -101,19 +75,19 @@ const { handleKeydown: handleTabsKeydown } = useRovingTabs<string>({
   }
 
   @include breakpoints.media-under-lg {
-    &__list {
+    .settings-tabs__list {
       display: flex;
       gap: var(--space-4);
     }
 
-    &__tab {
+    .segmented__item {
       padding: var(--space-4) var(--space-8);
       font-size: var(--text-caption);
     }
   }
 
   @include breakpoints.media-under-sm {
-    &__list {
+    .settings-tabs__list {
       padding: var(--space-4);
     }
   }

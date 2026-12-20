@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref, type Ref } from 'vue'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type * as THREE from 'three'
-import { useCoreStore } from '@/05-entities'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { useFiguraAvatarUpload, useFiguraAvatars, type FiguraAvatarsApi, type FiguraViewerSource } from '@/04-features'
 import ModelTabFigura from '../model-tab/ModelTabFigura.vue'
-import { EMPTY_STATES, ERRORS, FIGURA_UPLOAD_LABEL, MODEL_TAB_TITLES } from '../model-tab/copy'
+import { EMPTY_STATES, ERRORS, FIGURA_UPLOAD_LABEL, FIGURA_REFRESH_LABEL, MODEL_TAB_TITLES } from '../model-tab/copy'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const onDragDropEvent = vi.hoisted(() => vi.fn(async (): Promise<() => void> => () => {}))
+const sharedMock = vi.hoisted(() => ({
+  selectFile: vi.fn(),
+}))
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: (): unknown => ({ onDragDropEvent }),
@@ -20,6 +24,7 @@ vi.mock('@/06-shared', async (importOriginal) => {
   const three = await import('three')
   return {
     ...actual,
+    selectFile: sharedMock.selectFile,
     useThreeScene: vi.fn((): Record<string, unknown> => {
       const scene = shallowRef<THREE.Scene | null>(null)
       const camera = shallowRef<THREE.PerspectiveCamera | null>(null)
@@ -39,11 +44,15 @@ vi.mock('@/06-shared', async (importOriginal) => {
 
 const listFiguraAvatars = vi.hoisted(() => vi.fn())
 const readFiguraAvatar = vi.hoisted(() => vi.fn())
+const readFiguraArchive = vi.hoisted(() => vi.fn())
+const installFiguraAvatar = vi.hoisted(() => vi.fn())
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
   listFiguraAvatars,
   readFiguraAvatar,
+  readFiguraArchive,
+  installFiguraAvatar,
 }))
 
 vi.mock('@/04-features', async (importOriginal) => ({
@@ -146,6 +155,20 @@ const avatarButtons = (wrapper: VueWrapper) => wrapper.findAll('.model-tab__figu
 const avatarButton = (wrapper: VueWrapper, name: string) =>
   avatarButtons(wrapper).find((item) => item.text().includes(name))
 
+const normalizedText = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+const buttonByText = (
+  scope: { findAll(selector: string): DOMWrapper<Element>[] },
+  text: string,
+): DOMWrapper<Element> | undefined =>
+  scope.findAll('button').find((item) => normalizedText(item.text()) === text)
+
+const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  return copy.buffer
+}
+
 beforeEach((): void => {
   setActivePinia(createPinia())
   state = createState()
@@ -169,11 +192,13 @@ describe('ModelTabFigura', () => {
     expect(wrapper.find('.model-tab__figura-error').exists()).toBe(false)
   })
 
-  it('renders one list item per avatar of the project', () => {
-    state.avatars.value = [makeEntry('alpha'), makeEntry('beta')]
+  it('renders one list item per avatar of the project with names and authors', () => {
+    state.avatars.value = [makeEntry('alpha', { authors: ['tekina', 'lima'] }), makeEntry('beta')]
     const wrapper = mountPanel()
 
     expect(avatarButtons(wrapper)).toHaveLength(2)
+    expect(avatarButton(wrapper, 'alpha')?.text()).toContain('alpha')
+    expect(avatarButton(wrapper, 'alpha')?.text()).toContain('tekina, lima')
     expect(wrapper.text()).not.toContain(EMPTY_STATES.figuraNoAvatars)
   })
 
@@ -185,20 +210,39 @@ describe('ModelTabFigura', () => {
     expect(openArchiveSpy).toHaveBeenCalledOnce()
   })
 
-  it('labels the upload button and shows the archive hint under the viewer', () => {
+  it('labels the upload and refresh buttons and shows the archive hint under the viewer', () => {
     const wrapper = mountPanel()
 
     expect(wrapper.find('.model-tab__figura-upload').text()).toBe(FIGURA_UPLOAD_LABEL)
+    expect(wrapper.find('.model-tab__figura-refresh').text()).toBe(FIGURA_REFRESH_LABEL)
     expect(wrapper.text()).toContain('model.bbmodel')
+  })
+
+  it('does not load or mount the viewer while inactive', async () => {
+    const wrapper = mount(ModelTabFigura, { attachTo: document.body, props: { active: false } })
+    await nextTick()
+
+    expect(loadListSpy).not.toHaveBeenCalled()
+    expect(wrapper.find('.figura-viewer').exists()).toBe(false)
+
+    loadListSpy.mockClear()
+    setProjectScope(useCoreStore(), 'Avelmor')
+    await nextTick()
+    expect(loadListSpy).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ active: true })
+    await nextTick()
+    expect(loadListSpy).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.figura-viewer').exists()).toBe(true)
   })
 
   it('reloads the catalog when the active project changes', async () => {
     const core = useCoreStore()
-    core.currentProject = 'Cordelia'
+    setProjectScope(core, 'Cordelia')
     mountPanel()
     loadListSpy.mockClear()
 
-    core.currentProject = 'Avelmor'
+    setProjectScope(core, 'Avelmor')
     await nextTick()
 
     expect(loadListSpy).toHaveBeenCalledTimes(1)
@@ -232,13 +276,14 @@ describe('ModelTabFigura', () => {
     expect(wrapper.find('.model-tab__figura-card-description').text()).toBe('Морской слизень')
   })
 
-  it('marks the selected avatar with aria-pressed and leaves the rest unpressed', () => {
+  it('marks the selected avatar with aria-pressed and the Выбран badge and leaves the rest unpressed', () => {
     state.avatars.value = [makeEntry('alpha'), makeEntry('beta')]
     state.selectedName.value = 'beta'
     const wrapper = mountPanel()
 
     expect(avatarButtons(wrapper).map((item) => item.attributes('aria-pressed'))).toEqual(['false', 'true'])
     expect(avatarButton(wrapper, 'beta')?.classes()).toContain('model-tab__figura-avatar--active')
+    expect(wrapper.text()).toContain('Выбран')
   })
 
   it('labels the avatar group for screen readers', () => {
@@ -254,6 +299,26 @@ describe('ModelTabFigura', () => {
 
     expect(wrapper.text()).toContain(EMPTY_STATES.figuraNoSelection)
     expect(wrapper.text()).not.toContain(EMPTY_STATES.figuraNoAvatars)
+  })
+
+  it('hides the viewer panels while no avatar is selected', () => {
+    state.avatars.value = [makeEntry('alpha')]
+    const wrapper = mountPanel()
+
+    expect(wrapper.find('.viewer-3d').classes()).toContain('viewer-3d--empty')
+    expect(wrapper.find('.viewer-3d__pill').exists()).toBe(false)
+    expect(wrapper.find('.viewer-3d__panel').exists()).toBe(false)
+  })
+
+  it('brings the viewer panels back once an avatar is selected', () => {
+    state.avatars.value = [makeEntry('alpha')]
+    state.selectedName.value = 'alpha'
+    state.viewerSource.value = sourceOf()
+    const wrapper = mountPanel()
+
+    expect(wrapper.find('.viewer-3d').classes()).not.toContain('viewer-3d--empty')
+    expect(wrapper.find('.viewer-3d__pill').exists()).toBe(true)
+    expect(wrapper.find('.viewer-3d__panel').exists()).toBe(true)
   })
 
   it('builds its own three.js scene with zoom, not a shared cpm one', async () => {
@@ -275,11 +340,11 @@ describe('ModelTabFigura', () => {
     expect(vi.mocked(shared.useThreeScene)).toHaveBeenCalledTimes(2)
   })
 
-  it('does not reuse the shared cpm viewer chrome', () => {
+  it('renders the figura canvas inside the shared viewer chrome', () => {
     state.avatars.value = [makeEntry('alpha')]
     const wrapper = mountPanel()
 
-    expect(wrapper.find('.viewer-3d').exists()).toBe(false)
+    expect(wrapper.find('.viewer-3d').exists()).toBe(true)
     expect(wrapper.find('.cpm-viewer__canvas').exists()).toBe(false)
     expect(wrapper.find('.figura-viewer__canvas').exists()).toBe(true)
   })
@@ -293,11 +358,14 @@ describe('ModelTabFigura', () => {
   })
 
   it('opens the fullscreen overlay and closes it on Escape', async () => {
+    state.avatars.value = [makeEntry('alpha')]
+    state.selectedName.value = 'alpha'
+    state.viewerSource.value = sourceOf()
     const wrapper = mountPanel()
 
     await wrapper.find('[aria-label="Развернуть на весь экран"]').trigger('click')
 
-    const panel = document.body.querySelector('.figura-viewer__fullscreen-content')
+    const panel = document.body.querySelector('.viewer-3d-fullscreen__content')
     expect(panel).not.toBeNull()
     expect(panel?.getAttribute('aria-label')).toBe('Просмотр аватара Figura')
 
@@ -307,29 +375,32 @@ describe('ModelTabFigura', () => {
     expect(panel?.parentElement?.style.display).toBe('none')
   })
 
-  it('reports a missing model over the list and keeps the viewport mounted', () => {
+  it('TC-13: reports a missing model over the list and keeps the viewport mounted', () => {
     state.avatars.value = [makeEntry('alpha', { hasModel: false })]
     state.selectedName.value = 'alpha'
     state.modelError.value = ERRORS.figuraModelMissing
     const wrapper = mountPanel()
 
-    expect(wrapper.find('.model-tab__figura-error').text()).toContain(ERRORS.figuraModelMissing)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').text()).toContain(ERRORS.figuraModelMissing)
     expect(wrapper.find('.figura-viewer').exists()).toBe(true)
     expect(wrapper.find('.model-tab__figura-card').exists()).toBe(true)
+    expect(avatarButtons(wrapper)).toHaveLength(1)
   })
 
-  it('reports a missing texture while keeping the geometry on screen', () => {
+  it('TC-13: reports a missing texture while keeping the geometry on screen and the list', () => {
     state.avatars.value = [makeEntry('alpha', { hasTexture: false })]
     state.selectedName.value = 'alpha'
     state.viewerSource.value = sourceOf()
     state.textureError.value = ERRORS.figuraTextureMissing
     const wrapper = mountPanel()
 
-    expect(wrapper.text()).toContain(ERRORS.figuraTextureMissing)
+    expect(wrapper.find('[role="alert"]').text()).toContain(ERRORS.figuraTextureMissing)
     expect(wrapper.find('.figura-viewer').exists()).toBe(true)
+    expect(avatarButtons(wrapper)).toHaveLength(1)
   })
 
-  it('turns a viewer texture failure into the readable message', async () => {
+  it('TC-13: turns a viewer texture failure into the readable message', async () => {
     state.avatars.value = [makeEntry('alpha')]
     state.selectedName.value = 'alpha'
     const wrapper = mountPanel()
@@ -337,17 +408,26 @@ describe('ModelTabFigura', () => {
     wrapper.findComponent({ name: 'FiguraViewer' }).vm.$emit('texture-error')
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.text()).toContain(ERRORS.figuraTextureMissing)
+    expect(wrapper.find('[role="alert"]').text()).toContain(ERRORS.figuraTextureMissing)
   })
 
-  it('reports a failed catalog read above the list without dropping the viewport', () => {
+  it('TC-13: reports a failed catalog read with a retry and keeps the viewport', async () => {
     state.avatars.value = null
     state.listError.value = 'Ошибка файловой системы'
     const wrapper = mountPanel()
 
-    expect(wrapper.find('.model-tab__figura-error').text()).toContain('Ошибка файловой системы')
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('Ошибка файловой системы')
+    expect(alert.text()).toContain('Повторить')
     expect(wrapper.find('.figura-viewer').exists()).toBe(true)
     expect(avatarButtons(wrapper)).toHaveLength(0)
+
+    loadListSpy.mockClear()
+    const retry = buttonByText(alert, 'Повторить')
+    if (!retry) throw new Error('Кнопка «Повторить» не найдена')
+    await retry.trigger('click')
+    expect(loadListSpy).toHaveBeenCalledTimes(1)
   })
 
   it('shows a loading placeholder instead of an empty catalog caption', () => {
@@ -394,7 +474,7 @@ describe('ModelTabFigura with the real avatar composable', () => {
   beforeEach(async (): Promise<void> => {
     const features = await vi.importActual<typeof import('@/04-features')>('@/04-features')
     vi.mocked(useFiguraAvatars).mockImplementation(features.useFiguraAvatars)
-    useCoreStore().currentProject = 'Cordelia'
+    setProjectScope(useCoreStore(), 'Cordelia')
     listFiguraAvatars.mockReset()
     readFiguraAvatar.mockReset()
     listFiguraAvatars.mockResolvedValue([makeEntry('alpha')])
@@ -433,18 +513,19 @@ describe('ModelTabFigura with the real avatar composable', () => {
     expect(wrapper.text()).not.toContain(ERRORS.figuraModelMissing)
   })
 
-  it('reports a missing model.bbmodel without dropping the viewport', async () => {
+  it('TC-13: reports a missing model.bbmodel without dropping the viewport', async () => {
     listFiguraAvatars.mockResolvedValue([makeEntry('alpha', { hasModel: false })])
     const wrapper = mountPanel()
 
     await selectAvatarInList(wrapper)
 
-    expect(wrapper.text()).toContain(ERRORS.figuraModelMissing)
+    expect(wrapper.find('[role="alert"]').text()).toContain(ERRORS.figuraModelMissing)
     expect(wrapper.find('.figura-viewer').exists()).toBe(true)
     expect(wrapper.find('.model-tab__figura-card').exists()).toBe(true)
+    expect(avatarButtons(wrapper).length).toBeGreaterThan(0)
   })
 
-  it('reports a missing texture and still hands the geometry to the viewport', async () => {
+  it('TC-13: reports a missing texture and still hands the geometry to the viewport', async () => {
     listFiguraAvatars.mockResolvedValue([makeEntry('alpha', { hasTexture: false })])
     readFiguraAvatar.mockResolvedValue({
       name: 'alpha',
@@ -457,8 +538,60 @@ describe('ModelTabFigura with the real avatar composable', () => {
 
     await selectAvatarInList(wrapper)
 
-    expect(wrapper.text()).toContain(ERRORS.figuraTextureMissing)
+    expect(wrapper.find('[role="alert"]').text()).toContain(ERRORS.figuraTextureMissing)
     expect(wrapper.findComponent({ name: 'FiguraViewer' }).props('source')).not.toBeNull()
     expect(wrapper.text()).not.toContain(ERRORS.figuraModelMissing)
+  })
+})
+
+describe('ModelTabFigura archive overwrite', () => {
+  beforeEach(async (): Promise<void> => {
+    const features = await vi.importActual<typeof import('@/04-features')>('@/04-features')
+    vi.mocked(useFiguraAvatarUpload).mockImplementation(features.useFiguraAvatarUpload)
+    setProjectScope(useCoreStore(), 'Cordelia')
+    sharedMock.selectFile.mockReset()
+    installFiguraAvatar.mockReset()
+    installFiguraAvatar
+      .mockRejectedValueOnce({ code: 'figura_avatar_exists', message: 'Аватар Figura «alpha» уже существует' })
+      .mockResolvedValueOnce(undefined)
+  })
+
+  it('TC-11: confirms overwriting an existing avatar and retries the install', async () => {
+    state.avatars.value = [makeEntry('alpha')]
+    loadListSpy.mockClear()
+    const wrapper = mountPanel()
+    await wrapper.find('.model-tab__figura-upload').trigger('click')
+
+    const { calls } = sharedMock.selectFile.mock
+    const options = calls[calls.length - 1]?.[0] as {
+      onLoad: (file: { name: string }, result: ArrayBuffer) => Promise<void>
+    } | undefined
+    if (options === undefined) throw new Error('диалог выбора архива не открывался')
+    const pending = options.onLoad(
+      { name: 'alpha.zip' },
+      toArrayBuffer(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00])),
+    )
+    const notification = useNotificationStore()
+    await vi.waitFor((): void => {
+      if (!notification.popupVisible) throw new Error('подтверждение перезаписи не открылось')
+    })
+    expect(notification.popupMessage).toContain('alpha')
+
+    notification.resolvePopup(true)
+    await pending
+
+    await vi.waitFor((): void => {
+      expect(installFiguraAvatar).toHaveBeenCalledTimes(2)
+    })
+    expect(vi.mocked(installFiguraAvatar).mock.calls[1]).toEqual([
+      'Cordelia',
+      'alpha',
+      true,
+      expect.any(Uint8Array),
+    ])
+    await vi.waitFor((): void => {
+      expect(selectAvatarSpy).toHaveBeenCalledWith('alpha')
+    })
+    expect(loadListSpy).toHaveBeenCalledTimes(2)
   })
 })

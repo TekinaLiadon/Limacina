@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ModrinthModsetPopup from '../ModrinthModsetPopup.vue'
-import type { ModrinthExportReport, ModrinthImportPreview, ModrinthImportReport, ModrinthInstalledMod } from '@/05-entities'
+import type {
+  ModrinthExportReport,
+  ModrinthImportPreview,
+  ModrinthImportReport,
+  ModrinthInstalledMod,
+} from '@/06-shared'
 import type { ModrinthModsetView } from '@/04-features'
 
 const makeExportReport = (): ModrinthExportReport => ({
@@ -106,6 +111,7 @@ describe('ModrinthModsetPopup', () => {
     const wrapper = mountPopup({ view: 'export', exportReport: makeExportReport() })
 
     expect(wrapper.get('.modrinth-modset-popup__title').text()).toBe('Сохранить набор')
+    expect(wrapper.text()).toContain('В файл попадут установленные моды и их версии')
     const rows = wrapper.findAll('.modrinth-modset-popup__row')
     expect(rows).toHaveLength(2)
     expect(rows[0]?.text()).toContain('Sodium')
@@ -121,6 +127,7 @@ describe('ModrinthModsetPopup', () => {
     expect(reasons[1]?.text()).toContain('old.jar')
 
     expect(wrapper.get('.modrinth-modset-popup__confirm').text()).toBe('Сохранить')
+    expect(wrapper.get('.modrinth-modset-popup__close').text()).toBe('Закрыть')
 
     wrapper.unmount()
   })
@@ -150,6 +157,7 @@ describe('ModrinthModsetPopup', () => {
     })
 
     expect(wrapper.get('.modrinth-modset-popup__title').text()).toBe('Импорт набора')
+    expect(wrapper.text()).toContain('Проверьте состав перед установкой')
     const rows = wrapper.findAll('.modrinth-modset-popup__row')
     expect(rows).toHaveLength(3)
     expect(rows[0]?.text()).toContain('Sodium')

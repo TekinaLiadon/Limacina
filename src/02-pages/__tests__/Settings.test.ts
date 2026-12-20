@@ -1,6 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useCoreStore } from '@/05-entities'
+import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
+import { stubMatchMedia, stubOffsetParent } from '@/test-support/dom'
 import Settings from '../Settings.vue'
 
 const currentRoute = { name: 'SettingsLauncher' }
@@ -15,9 +20,6 @@ vi.mock('vue-router', () => ({
   useRoute: (): { name: string } => currentRoute,
 }))
 
-const projectConfig = ref({ online: true })
-const isLoaded = ref(true)
-
 const navItems = [
   { key: 'launcher', label: 'Лаунчер', routeName: 'SettingsLauncher', isAvailable: true, reason: '' },
   { key: 'project', label: 'Проект', routeName: 'SettingsProject', isAvailable: true, reason: '' },
@@ -28,31 +30,29 @@ vi.mock('@/04-features', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/04-features')>()
   return {
     ...actual,
-    useProjectSettings: () => ({ config: projectConfig, isLoaded }),
     useSettingsNav: () => ({ items: ref(navItems) }),
     useSettingsDirtyGuard: (): void => {},
   }
 })
 
-const originalOffsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
+let restoreOffsetParent: () => void = () => {}
 
 beforeAll((): void => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
-    configurable: true,
-    get: (): Element | null => document.body,
-  })
-  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
+  restoreOffsetParent = stubOffsetParent()
+  stubMatchMedia()
 })
 
 afterAll((): void => {
-  if (originalOffsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', originalOffsetParent)
+  restoreOffsetParent()
   vi.unstubAllGlobals()
 })
 
 beforeEach((): void => {
+  setActivePinia(createPinia())
   currentRoute.name = 'SettingsLauncher'
-  projectConfig.value = { online: true }
-  isLoaded.value = true
+  const core = useCoreStore()
+  setProjectScope(core, 'proj')
+  core.setProjectConfig(makeProjectConfig({ online: true }))
 })
 
 const mountSettings = () =>
@@ -72,21 +72,19 @@ describe('Settings', () => {
     routerReplace.mockClear()
   })
 
-  it('renders the page title and mounts the tabs widget over the route outlet', () => {
+  it('renders only the active section through the route outlet without an outer heading or tabs', () => {
     const wrapper = mountSettings()
 
-    expect(wrapper.find('.settings-page__title').text()).toBe('Настройки')
-
-    const panel = wrapper.find('.settings-tabs__panel')
-    expect(panel.attributes('role')).toBe('tabpanel')
-    expect(panel.find('router-view-stub').exists()).toBe(true)
+    expect(wrapper.find('.settings-page__title').exists()).toBe(false)
+    expect(wrapper.find('.settings-tabs').exists()).toBe(false)
+    expect(wrapper.find('router-view-stub').exists()).toBe(true)
 
     wrapper.unmount()
   })
 
   it('redirects off the account tab to the launcher tab when the project is offline', () => {
     currentRoute.name = 'SettingsAccount'
-    projectConfig.value = { online: false }
+    useCoreStore().setProjectConfig(makeProjectConfig({ online: false }))
     const wrapper = mountSettings()
 
     expect(routerReplace).toHaveBeenCalledWith({ name: 'SettingsLauncher' })
@@ -96,8 +94,7 @@ describe('Settings', () => {
 
   it('keeps the account tab until the project config is loaded', () => {
     currentRoute.name = 'SettingsAccount'
-    projectConfig.value = { online: false }
-    isLoaded.value = false
+    useCoreStore().dropProjectConfig('proj')
     const wrapper = mountSettings()
 
     expect(routerReplace).not.toHaveBeenCalled()
@@ -107,7 +104,7 @@ describe('Settings', () => {
 
   it('leaves the other tabs alone when the project is offline', () => {
     currentRoute.name = 'SettingsProject'
-    projectConfig.value = { online: false }
+    useCoreStore().setProjectConfig(makeProjectConfig({ online: false }))
     const wrapper = mountSettings()
 
     expect(routerReplace).not.toHaveBeenCalled()

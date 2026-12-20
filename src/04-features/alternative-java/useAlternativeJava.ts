@@ -9,8 +9,14 @@ import {
   listenJavaDownloadSteps,
   type UnlistenFn,
 } from '@/06-shared/api'
-import { reportError, STEP_IDS, useAsyncRaceGuard } from '@/06-shared'
-import { useNotificationStore, type JavaDistribution, type StepEvent } from '@/05-entities'
+import {
+  reportError,
+  STEP_IDS,
+  useAsyncRaceGuard,
+  type JavaDistribution,
+  type StepEvent,
+} from '@/06-shared'
+import { useNotificationStore } from '@/05-entities'
 import { useSystemNotifications } from '@/04-features/system-notifications/useSystemNotifications'
 
 export type AlternativeJavaDownloadResult =

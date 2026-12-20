@@ -71,6 +71,7 @@ pub async fn init_launcher(
 
     update_launcher_config(state, |config| {
         config.apply_default_project();
+        config.normalize_current_project();
         config.launcher_path = launcher_path;
     })
     .await

@@ -95,19 +95,25 @@ pub async fn run_loader_installer(
         command.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let output = timeout(INSTALLER_TIMEOUT, command.output())
-        .await
-        .map_err(|_| {
-            LauncherError::LoaderSetup(format!(
-                "{loader_name} инсталлер не завершился за {} сек и был прерван",
-                INSTALLER_TIMEOUT.as_secs()
-            ))
-        })?
-        .map_err(|e| {
-            LauncherError::LoaderSetup(format!(
-                "Не удалось запустить {loader_name} инсталлер: {e:#}"
-            ))
-        })?;
+    let installer = timeout(INSTALLER_TIMEOUT, command.output());
+    tokio::pin!(installer);
+    let output = tokio::select! {
+        result = &mut installer => result
+            .map_err(|_| {
+                LauncherError::LoaderSetup(format!(
+                    "{loader_name} инсталлер не завершился за {} сек и был прерван",
+                    INSTALLER_TIMEOUT.as_secs()
+                ))
+            })?
+            .map_err(|e| {
+                LauncherError::LoaderSetup(format!(
+                    "Не удалось запустить {loader_name} инсталлер: {e:#}"
+                ))
+            })?,
+        () = crate::state::launch_state::wait_until_cancelled(None) => {
+            return Err(LauncherError::Cancelled.into());
+        }
+    };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 

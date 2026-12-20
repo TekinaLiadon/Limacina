@@ -15,12 +15,13 @@ import {
   type CPMAnimation,
   type CPMChild,
   type CPMElement,
-  type UserContentItem,
 } from '@/05-entities'
+import type { UserContentItem } from '@/06-shared'
 import { useCpmSettings, type CpmLayerPanelData, type CpmLayerTabItem } from '../useCpmSettings'
 import { useModelUserContent } from '@/04-features/user-content/useUserContent'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const exporter = vi.hoisted(() => ({
   cpmProjectToLinkBase64: vi.fn(),
@@ -161,8 +162,8 @@ describe('useCpmSettings', () => {
     reportError.mockClear()
     createObjectURLMock.mockClear()
     const core = useCoreStore()
-    core.currentProject = 'proj'
-    core.projectConfig = makeProjectConfig()
+    setProjectScope(core, 'proj')
+    core.setProjectConfig(makeProjectConfig())
     useAccountsStore().session = { uuid: 'u-1', username: 'alice' }
   })
 
@@ -788,7 +789,7 @@ describe('useCpmSettings', () => {
     const pending = cpm.handleUploadModel()
     await vi.waitFor(() => expect(savePlayerModel).toHaveBeenCalledOnce())
 
-    core.currentProject = 'other'
+    setProjectScope(core, 'other')
     await nextTick()
     rejectSave(new Error('denied'))
     await pending
@@ -841,6 +842,30 @@ describe('useCpmSettings', () => {
     expect(deleteModel).toHaveBeenCalledWith(4)
   })
 
+  it('clears the activation flag when the project switches mid-activation', async () => {
+    const model = makeModel(2)
+    vi.mocked(listModels).mockResolvedValue([model])
+    let rejectSave: (error: Error) => void = () => {}
+    vi.mocked(savePlayerModel).mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject
+        }),
+    )
+    const core = useCoreStore()
+    const cpm = setupCpm()
+    await vi.waitFor(() => expect(cpm.uploadedModels.value).toHaveLength(1))
+
+    const pending = cpm.handleActivateModel(model)
+    await vi.waitFor(() => expect(cpm.isActivating.value).toBe(true))
+    setProjectScope(core, 'other')
+    await nextTick()
+    rejectSave(new Error('denied'))
+    await pending
+
+    expect(cpm.isActivating.value).toBe(false)
+  })
+
   it('resets the loaded model when the project switches', async () => {
     const bytes = new Uint8Array(8)
     vi.mocked(readCpmProjectFile).mockResolvedValue(bytes)
@@ -851,7 +876,7 @@ describe('useCpmSettings', () => {
     core.pendingCpmProjectPath = '/models/hero.cpmproject'
     await vi.waitFor(() => expect(cpm.cpmData.value).not.toBeNull())
 
-    core.currentProject = 'other'
+    setProjectScope(core, 'other')
     useAccountsStore().clearSessionState()
     await nextTick()
 

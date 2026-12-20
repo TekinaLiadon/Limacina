@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Button, Input } from '@/06-shared'
+import { ref, useId } from 'vue'
+import { Button, Input, getErrorMessage, reportError } from '@/06-shared'
 import { useSetup } from '@/04-features'
 
 const {
@@ -9,92 +10,175 @@ const {
   selectFolder,
   save,
 } = useSetup()
+
+const errorId = useId()
+const selectError = ref<string>('')
+
+const handleBrowse = async (): Promise<void> => {
+  selectError.value = ''
+  try {
+    await selectFolder()
+  } catch (e: unknown) {
+    reportError('Не удалось выбрать папку', e)
+    selectError.value = getErrorMessage(e)
+  }
+}
 </script>
 
 <template>
   <div class="setup-path-step">
-    <span class="setup-path-step__eyebrow eyebrow">Первый запуск</span>
-    <h1 class="setup-path-step__title heading-display">Настройка лаунчера</h1>
+    <span class="setup-path-step__eyebrow">Первый запуск</span>
+    <h1 class="setup-path-step__title">Настройка лаунчера</h1>
     <p class="setup-path-step__description">Укажите папку для хранения файлов лаунчера</p>
 
     <div class="setup-path-step__field">
       <Input
         v-model="selectedPath"
-        :options="{ placeholder: 'Выберите папку', readonly: true }"
+        class="setup-path-step__input"
+        :aria-describedby="selectError ? errorId : undefined"
+        label="Папка установки"
+        placeholder="Выберите папку"
+        readonly
+        :invalid="selectError !== ''"
       />
+      <Button class="btn-secondary setup-path-step__browse" @click="handleBrowse">
+        Обзор
+      </Button>
     </div>
 
+    <p
+      v-if="selectError"
+      :id="errorId"
+      class="setup-path-step__error"
+      role="status"
+      aria-live="polite"
+    >
+      {{ selectError }}
+    </p>
+
     <div v-if="fullDisplayPath" class="setup-path-step__preview">
-      <span class="setup-path-step__preview-label eyebrow">Путь установки</span>
+      <span class="setup-path-step__preview-label">Путь установки</span>
       <span class="setup-path-step__preview-path">{{ fullDisplayPath }}</span>
     </div>
 
-    <div class="setup-path-step__actions">
-      <Button class="btn-secondary btn-block" @click="selectFolder">
-        Обзор
-      </Button>
-
-      <Button
-        class="btn-primary btn-lg btn-block"
-        :is-loading="isLoading"
-        :is-disabled="isLoading || !selectedPath"
-        @click="save"
-      >
-        Сохранить
-      </Button>
-    </div>
+    <Button
+      class="btn-primary btn-lg btn-block setup-path-step__save"
+      :is-loading="isLoading"
+      :is-disabled="isLoading || !selectedPath"
+      @click="save"
+    >
+      Сохранить
+    </Button>
   </div>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
 .setup-path-step {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+
   &__eyebrow {
     display: block;
-    margin-bottom: var(--space-12);
+    margin: 0 0 var(--space-8);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    letter-spacing: var(--tracking-caption);
+    color: var(--login-text-muted);
   }
 
   &__title {
-    font-size: var(--text-heading);
-    margin: 0 0 var(--space-12) 0;
+    margin: 0 0 var(--space-12);
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-title);
+    color: var(--login-text-primary);
   }
 
   &__description {
-    color: var(--login-text-muted);
-    margin: 0 0 var(--title-gap) 0;
+    margin: 0 0 var(--space-24);
     font-size: var(--text-body-sm);
     line-height: var(--leading-body-sm);
+    letter-spacing: var(--tracking-body);
+    color: var(--login-text-muted);
   }
 
   &__field {
-    margin-bottom: var(--space-16);
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-24);
+  }
+
+  &__input {
+    flex: 1 1 0;
+    min-width: 0;
+
+    .input__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      border: 0;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  &__browse {
+    flex: 0 0 84px;
+    width: 84px;
+    min-width: 84px;
+    height: var(--control-height);
+  }
+
+  &__error {
+    margin: var(--space-8) 0 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    letter-spacing: var(--tracking-caption);
+    color: var(--error);
+    overflow-wrap: anywhere;
+    text-align: left;
   }
 
   &__preview {
-    @include mixins.subtle-card;
-
-    margin-bottom: var(--space-24);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: var(--settings-row-height);
+    margin-top: var(--space-20);
+    padding: calc(var(--space-8) + var(--space-2)) var(--space-16);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
   }
 
   &__preview-label {
     display: block;
-    margin-bottom: var(--space-4);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    letter-spacing: var(--tracking-caption);
+    color: var(--login-text-muted);
   }
 
   &__preview-path {
     display: block;
-    font-size: var(--text-caption);
-    color: var(--login-text-secondary);
-    word-break: break-all;
+    overflow-wrap: anywhere;
     font-family: var(--font-mono);
+    font-size: var(--text-mono);
+    line-height: var(--leading-mono);
     letter-spacing: normal;
+    color: var(--login-text-secondary);
   }
 
-  &__actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
+  &__save {
+    width: 100%;
+    margin-top: var(--space-20);
   }
 }
 </style>

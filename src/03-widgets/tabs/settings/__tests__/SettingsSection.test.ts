@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { compileString } from 'sass'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
@@ -7,17 +8,39 @@ import SettingsSection from '../SettingsSection.vue'
 
 const source = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/settings/SettingsSection.vue'), 'utf-8')
 
-const block = (selector: string): string => {
-  const start = source.indexOf(`${selector} {`)
-  if (start < 0) throw new Error(`Блок ${selector} не найден в SettingsSection.vue`)
-  const open = source.indexOf('{', start)
-  let depth = 0
-  for (let index = open; index < source.length; index += 1) {
-    if (source[index] === '{') depth += 1
-    if (source[index] === '}') depth -= 1
-    if (depth === 0) return source.slice(open + 1, index)
+const compiledStyle = (): string => {
+  const block = /<style[^>]*>([\s\S]*?)<\/style>/.exec(source)?.[1]
+  if (block === undefined) throw new Error('В SettingsSection.vue нет блока стилей')
+  return compileString(block.replace(/@\//g, 'src/'), { loadPaths: [process.cwd()] }).css
+}
+
+interface CssRule {
+  selector: string
+  declarations: Map<string, string>
+}
+
+const parseRules = (css: string): CssRule[] => {
+  const parsed: CssRule[] = []
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const declarations = new Map<string, string>()
+    for (const part of (match[2] ?? '').split(';')) {
+      const separator = part.indexOf(':')
+      if (separator < 0) continue
+      const property = part.slice(0, separator).trim()
+      const value = part.slice(separator + 1).trim()
+      if (property !== '') declarations.set(property, value)
+    }
+    parsed.push({ selector: (match[1] ?? '').trim(), declarations })
   }
-  throw new Error(`Блок ${selector} не закрыт`)
+  return parsed
+}
+
+const declarationsOf = (css: string, selector: string): Map<string, string> => {
+  const matching = parseRules(css).filter((rule) =>
+    rule.selector.split(',').some((part) => part.trim() === selector),
+  )
+  if (matching.length === 0) throw new Error(`Правило ${selector} не найдено в скомпилированных стилях`)
+  return new Map(matching.flatMap((rule) => [...rule.declarations]))
 }
 
 const mountSection = (storageKey = '') =>
@@ -81,13 +104,21 @@ describe('SettingsSection', () => {
     wrapper.unmount()
   })
 
-  it('resets min-height only while the body is clipped so WebKit does not keep a stale track height', () => {
-    const inner = block('&__inner')
-    const [base = '', clip = ''] = inner.split('&--clip')
-    const clipBody = clip.slice(0, clip.indexOf('}'))
+  it('resets min-height only while the body is clipped so WebKit does not keep a stale track height', async () => {
+    const css = compiledStyle()
+    const base = declarationsOf(css, '.settings-section__inner')
+    const clip = declarationsOf(css, '.settings-section__inner--clip')
 
-    expect(base).not.toContain('min-height')
-    expect(clipBody).toContain('min-height: 0')
-    expect(clipBody).toContain('overflow: hidden')
+    expect(base.has('min-height')).toBe(false)
+    expect(clip.get('overflow')).toBe('hidden')
+    expect(clip.get('min-height')).toMatch(/^0(?:px)?$/)
+
+    const wrapper = mountSection('game-chat')
+    expect(wrapper.find('.settings-section__inner').classes()).not.toContain('settings-section__inner--clip')
+
+    await wrapper.find('.settings-section__head').trigger('click')
+    expect(wrapper.find('.settings-section__inner').classes()).toContain('settings-section__inner--clip')
+
+    wrapper.unmount()
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { STEP_IDS, type StepPlanItem } from '@/06-shared'
-import { useLaunchStore, type StepEvent } from '@/05-entities'
+import { STEP_IDS, type StepPlanItem, type StepEvent } from '@/06-shared'
+import { useLaunchStore } from '@/05-entities'
 
 const api = vi.hoisted(() => ({
   listenLaunchSteps: vi.fn(),
@@ -121,7 +121,8 @@ describe('useLaunchStepsStream', () => {
     )
     api.getLaunchState.mockResolvedValue(true)
 
-    const pending = startStream()
+    const stream = await loadStream()
+    const pending = stream.startLaunchStepsStream()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(api.syncGameSession).toHaveBeenCalledTimes(1)

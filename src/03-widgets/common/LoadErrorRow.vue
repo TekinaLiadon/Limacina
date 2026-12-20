@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@/06-shared'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   message?: string
   isLoading?: boolean
 }>(), {
@@ -9,7 +9,12 @@ withDefaults(defineProps<{
   isLoading: false,
 })
 
-defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: [] }>()
+
+const handleRetry = (): void => {
+  if (props.isLoading) return
+  emit('retry')
+}
 </script>
 
 <template>
@@ -19,7 +24,7 @@ defineEmits<{ retry: [] }>()
       class="btn-secondary load-error-row__btn"
       :is-loading="isLoading ?? false"
       :is-disabled="isLoading ?? false"
-      @click="$emit('retry')"
+      @click="handleRetry"
     >
       Повторить
     </Button>
@@ -32,12 +37,15 @@ defineEmits<{ retry: [] }>()
 .load-error-row {
   @include mixins.load-error-row;
 
+  gap: var(--space-12);
+
   &__text {
     margin: 0;
   }
 
   &__btn {
     flex-shrink: 0;
+    margin-left: auto;
   }
 }
 </style>

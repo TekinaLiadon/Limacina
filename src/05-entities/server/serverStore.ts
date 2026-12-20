@@ -1,23 +1,37 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { ServerStatus } from '../core/types'
+import type { ServerStatus } from '@/06-shared'
+import { useCoreStore } from '../core/coreStore'
 
 export const useServerStore = defineStore('server', () => {
-  const serverStatus = ref<ServerStatus | null>(null)
-  const isServerReachable = ref<boolean | null>(null)
+  const coreStore = useCoreStore()
+  const statuses = ref<Record<string, ServerStatus>>({})
+  const reachability = ref<Record<string, boolean>>({})
 
-  function setServerStatus(status: ServerStatus | null): void {
-    serverStatus.value = status
+  const serverStatus = computed<ServerStatus | null>(() => statuses.value[coreStore.currentProject] ?? null)
+  const isServerReachable = computed<boolean | null>(() => reachability.value[coreStore.currentProject] ?? null)
+
+  function setServerStatus(project: string, status: ServerStatus | null): void {
+    if (status !== null) {
+      statuses.value = { ...statuses.value, [project]: status }
+      return
+    }
+    if (!(project in statuses.value)) return
+    const rest = { ...statuses.value }
+    delete rest[project]
+    statuses.value = rest
   }
 
-  function setReachable(reachable: boolean | null): void {
-    isServerReachable.value = reachable
+  function setReachable(project: string, reachable: boolean | null): void {
+    if (reachable !== null) {
+      reachability.value = { ...reachability.value, [project]: reachable }
+      return
+    }
+    if (!(project in reachability.value)) return
+    const rest = { ...reachability.value }
+    delete rest[project]
+    reachability.value = rest
   }
 
-  function resetServerState(): void {
-    serverStatus.value = null
-    isServerReachable.value = null
-  }
-
-  return { serverStatus, isServerReachable, setServerStatus, setReachable, resetServerState }
+  return { serverStatus, isServerReachable, setServerStatus, setReachable }
 })

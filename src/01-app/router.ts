@@ -40,7 +40,7 @@ const router = createRouter({
         {
           path: 'skin',
           name: 'SettingsSkin',
-          component: () => import('@/03-widgets/tabs/settings/SkinSettings.vue'),
+          component: () => import('@/02-pages/settings/AppearancePage.vue'),
         },
         {
           path: 'account',
@@ -50,7 +50,7 @@ const router = createRouter({
         {
           path: 'model',
           name: 'SettingsModel',
-          component: () => import('@/03-widgets/tabs/settings/ModelTab.vue'),
+          component: () => import('@/02-pages/settings/AppearancePage.vue'),
         },
       ],
     },
@@ -69,6 +69,15 @@ const router = createRouter({
       name: 'Setup',
       component: () => import('@/02-pages/Setup.vue'),
     },
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: '/controls-kit',
+            name: 'ControlsKit',
+            component: () => import('@/02-pages/ControlsKit.vue'),
+          },
+        ]
+      : []),
     {
       path: '/:pathMatch(.*)*',
       redirect: { name: 'Accounts' },

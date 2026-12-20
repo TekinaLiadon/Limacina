@@ -5,6 +5,7 @@ import { installFiguraAvatar, readFiguraArchive } from '@/06-shared/api'
 import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { useFiguraAvatarUpload } from '../useFiguraAvatarUpload'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const shared = vi.hoisted(() => ({
   selectFile: vi.fn(),
@@ -92,7 +93,7 @@ const dropArchive = async (path: string): Promise<void> => {
 }
 
 const setProject = (name: string): void => {
-  useCoreStore().currentProject = name
+  setProjectScope(useCoreStore(), name)
 }
 
 beforeEach(() => {

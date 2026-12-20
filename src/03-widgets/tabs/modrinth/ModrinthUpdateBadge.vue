@@ -12,8 +12,8 @@ defineProps<{
 @use '@/01-app/assets/mixins';
 
 .modrinth-update-badge {
-  @include mixins.badge;
+  @include mixins.badge($tone: accent);
 
-  color: var(--accent-text);
+  flex-shrink: 0;
 }
 </style>

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 interface ThreeSceneOptions {
-  background?: number | string
+  background?: number | string | undefined
   cameraPosition?: [number, number, number]
   cameraFov?: number
   enableZoom?: boolean
@@ -46,7 +46,7 @@ export function useThreeScene(
 
   const applyBackground = (s: THREE.Scene): void => {
     const cssBackground = resolveBackground()
-    s.background = cssBackground === '' ? null : new THREE.Color(cssBackground)
+    s.background = cssBackground === '' || cssBackground === 'transparent' ? null : new THREE.Color(cssBackground)
   }
 
   function initScene(): void {
@@ -63,7 +63,7 @@ export function useThreeScene(
     cam.position.set(...cameraPosition)
     camera.value = cam
 
-    const r = new THREE.WebGLRenderer({ antialias: true })
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: background === 'transparent' })
     r.setSize(w, h)
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     container.value.appendChild(r.domElement)

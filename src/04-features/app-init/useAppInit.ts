@@ -1,7 +1,12 @@
 import { onBeforeMount, ref } from 'vue'
-import { useCoreStore, useSettingsStore, useNotificationStore, useProjectSettingsStore, type AppInitData, type UpdateInfo } from '@/05-entities'
+import { useCoreStore, useSettingsStore, useNotificationStore, useProjectSettingsStore } from '@/05-entities'
 import { applyUpdateCmd, checkUpdate, getAppInitData, getErrorMessage } from '@/06-shared/api'
-import { captureProjectScope, reportError } from '@/06-shared'
+import {
+  captureProjectScope,
+  reportError,
+  type AppInitData,
+  type UpdateInfo,
+} from '@/06-shared'
 import { useRouter } from 'vue-router'
 import { preloadThemeFonts } from '@/04-features/theme/preloadThemeFonts'
 import { loadProjectConfig } from '@/04-features/project-settings/loadProjectConfig'

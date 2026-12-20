@@ -18,18 +18,18 @@ import {
   useLaunchStore,
   useNotificationStore,
   useProjectSettingsStore,
-  type LauncherConfig,
-  type ProjectConfig,
 } from '@/05-entities'
+import type { LauncherConfig, ProjectConfig } from '@/06-shared'
 import { useKillGame } from '@/04-features/game-session/useKillGame'
 import { useProjectSettings } from '../useProjectSettings'
 import { useProjectSwitch } from '@/04-features/project-switch/useProjectSwitch'
 import { withSetup } from '@/test-support/withSetup'
-import { makeProjectConfig as projectConfigFixture } from '@/test-support/fixtures'
+import { makeLauncherConfig, makeProjectConfig as projectConfigFixture } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
 const api = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
-  selectDirectory: vi.fn(),
+  selectJavaFolder: vi.fn(),
   probeJava: vi.fn(),
   availableCpuCores: vi.fn(),
 }))
@@ -53,12 +53,12 @@ vi.mock('@/06-shared/api', async (importOriginal) => ({
   refreshManifests: vi.fn(),
   saveCurrentProject: vi.fn(),
   saveSettingsProject: vi.fn(),
+  selectJavaFolder: api.selectJavaFolder,
 }))
 
 vi.mock('@/06-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared')>()),
   copyToClipboard: api.copyToClipboard,
-  selectDirectory: api.selectDirectory,
 }))
 
 vi.mock('vue-router', () => ({
@@ -78,25 +78,6 @@ const makeProjectConfig = (overrides: Partial<ProjectConfig> = {}): ProjectConfi
     ...overrides,
   })
 
-const makeLauncherConfig = (projectNames: string[]): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames,
-  currentProject: projectNames[0] ?? null,
-  projects: {},
-})
-
 describe('useProjectSettings', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -113,10 +94,10 @@ describe('useProjectSettings', () => {
     vi.mocked(saveSettingsProject).mockReset()
     api.probeJava.mockReset()
     api.copyToClipboard.mockReset()
-    api.selectDirectory.mockReset()
+    api.selectJavaFolder.mockReset()
     api.availableCpuCores.mockReset()
     api.availableCpuCores.mockResolvedValue(16)
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
   })
 
   afterEach(() => {
@@ -204,10 +185,10 @@ describe('useProjectSettings', () => {
     expect(settings.isLoaded.value).toBe(false)
     expect(settings.isLoading.value).toBe(false)
     expect(settings.loadError.value).toBe('config locked')
-    expect(useProjectSettingsStore().config.projectName).toBe('')
+    expect(useCoreStore().projectConfig).toBeNull()
   })
 
-  it('shows the loading state without the previous project values while a retry is in flight', async () => {
+  it('shows the loading state while a retry is in flight', async () => {
     const settings = await loadReady()
     let release: () => void = () => {}
     vi.mocked(loadSettingsProject).mockImplementationOnce(
@@ -220,18 +201,18 @@ describe('useProjectSettings', () => {
     const pending = settings.retryLoad()
 
     expect(settings.isLoading.value).toBe(true)
-    expect(useProjectSettingsStore().config.projectName).toBe('')
+    expect(settings.project.value?.projectName).toBe('proj')
 
     release()
     await pending
 
     expect(settings.isLoading.value).toBe(false)
-    expect(useProjectSettingsStore().config.projectName).toBe('proj')
+    expect(settings.project.value?.projectName).toBe('proj')
   })
 
   it('stores the java executable resolved inside the picked folder', async () => {
     const settings = await loadReady()
-    api.selectDirectory.mockResolvedValueOnce('/custom/jdk-21')
+    api.selectJavaFolder.mockResolvedValueOnce('/custom/jdk-21')
     api.probeJava.mockResolvedValueOnce({ javaPath: '/custom/jdk-21/bin/java', javaVersion: 21 })
 
     await settings.selectJavaFolder()
@@ -244,7 +225,7 @@ describe('useProjectSettings', () => {
 
   it('keeps the stored java path when the picked folder has no java', async () => {
     const settings = await loadReady()
-    api.selectDirectory.mockResolvedValueOnce('/broken/java')
+    api.selectJavaFolder.mockResolvedValueOnce('/broken/java')
     api.probeJava.mockRejectedValueOnce(new Error('no java found'))
 
     await settings.selectJavaFolder()
@@ -301,7 +282,7 @@ describe('useProjectSettings', () => {
 
   it('sends the probed java version when the java path changes', async () => {
     const settings = await loadReady()
-    api.selectDirectory.mockResolvedValueOnce('/custom/jdk-21')
+    api.selectJavaFolder.mockResolvedValueOnce('/custom/jdk-21')
     api.probeJava.mockResolvedValueOnce({ javaPath: '/custom/jdk-21/bin/java', javaVersion: 21 })
     await settings.selectJavaFolder()
 
@@ -483,7 +464,7 @@ describe('useProjectSettings', () => {
     const core = useCoreStore()
     const settings = await loadReady()
     vi.mocked(loadSettingsProject).mockImplementation(async () => {
-      core.currentProject = 'beta'
+      setProjectScope(core, 'beta')
       return makeProjectConfig({ projectName: 'beta' })
     })
     useProjectSettingsStore().config.javaPath = '/local/java'
@@ -500,7 +481,7 @@ describe('useProjectSettings', () => {
     const core = useCoreStore()
     const settings = await loadReady()
     vi.mocked(saveSettingsProject).mockImplementation(async () => {
-      core.currentProject = 'beta'
+      setProjectScope(core, 'beta')
       return makeProjectConfig({ projectName: 'beta' })
     })
     useProjectSettingsStore().config.javaPath = '/local/java'
@@ -583,7 +564,7 @@ describe('useProjectSettings', () => {
     )
 
     const pending = settings.handleGetConnectUrl()
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     release()
     await pending
 
@@ -700,7 +681,7 @@ describe('useProjectSettings', () => {
     vi.mocked(clearMinecraftConfig).mockResolvedValue('Папка удалена')
 
     const pending = settings.handleClearMinecraftConfig()
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     useNotificationStore().resolvePopup(true)
     await pending
 
@@ -742,7 +723,7 @@ describe('useProjectSettings', () => {
     await kill.killGame()
     expect(launch.gameUsernames).toEqual([])
 
-    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig(['beta']))
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: ['beta'], currentProject: 'beta' }))
     vi.mocked(authLogins).mockResolvedValue([])
     const settings = await loadReady()
 
@@ -763,11 +744,12 @@ describe('useProjectSettings', () => {
   })
 
   it('deletes the project and switches to the remaining one', async () => {
-    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig(['beta']))
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: ['beta'], currentProject: 'beta' }))
+    vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig())
+    const settings = setupSettings()
+    await vi.waitFor(() => expect(useCoreStore().hasProjectConfig('proj')).toBe(true))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta' }))
     vi.mocked(authLogins).mockResolvedValue([])
-    const settings = setupSettings()
-    await vi.waitFor(() => expect(useProjectSettingsStore().loadedProject).toBe('proj'))
 
     const pending = settings.handleDeleteProject()
     useNotificationStore().resolvePopup(true)
@@ -786,9 +768,9 @@ describe('useProjectSettings', () => {
 
   it('routes to the add-profile screen after deleting the last project', async () => {
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig())
-    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig([]))
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: [], currentProject: null }))
     const settings = setupSettings()
-    await vi.waitFor(() => expect(useProjectSettingsStore().loadedProject).toBe('proj'))
+    await vi.waitFor(() => expect(useCoreStore().hasProjectConfig('proj')).toBe(true))
 
     const pending = settings.handleDeleteProject()
     useNotificationStore().resolvePopup(true)
@@ -800,10 +782,10 @@ describe('useProjectSettings', () => {
   })
 
   it('switches to the project the user picked during the deletion instead of the first remaining one', async () => {
-    vi.mocked(deleteProject).mockResolvedValue({ ...makeLauncherConfig(['beta', 'gamma']), currentProject: 'gamma' })
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: ['beta', 'gamma'], currentProject: 'gamma' }))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig())
     const settings = setupSettings()
-    await vi.waitFor(() => expect(useProjectSettingsStore().loadedProject).toBe('proj'))
+    await vi.waitFor(() => expect(useCoreStore().hasProjectConfig('proj')).toBe(true))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'gamma' }))
     vi.mocked(authLogins).mockResolvedValue([])
 
@@ -821,10 +803,10 @@ describe('useProjectSettings', () => {
   })
 
   it('falls back to the first remaining project when the saved selection is gone after the deletion', async () => {
-    vi.mocked(deleteProject).mockResolvedValue({ ...makeLauncherConfig(['beta']), currentProject: 'proj' })
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: ['beta'], currentProject: 'proj' }))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig())
     const settings = setupSettings()
-    await vi.waitFor(() => expect(useProjectSettingsStore().loadedProject).toBe('proj'))
+    await vi.waitFor(() => expect(useCoreStore().hasProjectConfig('proj')).toBe(true))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta' }))
     vi.mocked(authLogins).mockResolvedValue([])
 
@@ -840,12 +822,12 @@ describe('useProjectSettings', () => {
     vi.mocked(deleteProject).mockImplementationOnce(
       () =>
         new Promise<LauncherConfig>((resolve) => {
-          releaseDelete = (): void => resolve(makeLauncherConfig(['beta']))
+          releaseDelete = (): void => resolve(makeLauncherConfig({ projectNames: ['beta'], currentProject: 'beta' }))
         }),
     )
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig())
     const settings = setupSettings()
-    await vi.waitFor(() => expect(useProjectSettingsStore().loadedProject).toBe('proj'))
+    await vi.waitFor(() => expect(useCoreStore().hasProjectConfig('proj')).toBe(true))
     vi.mocked(loadSettingsProject).mockResolvedValue(makeProjectConfig({ projectName: 'beta' }))
     vi.mocked(authLogins).mockResolvedValue([])
 
@@ -884,10 +866,10 @@ describe('useProjectSettings', () => {
   it('aborts the delete when the project switches during the confirmation', async () => {
     const core = useCoreStore()
     const settings = await loadReady()
-    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig(['beta']))
+    vi.mocked(deleteProject).mockResolvedValue(makeLauncherConfig({ projectNames: ['beta'], currentProject: 'beta' }))
 
     const pending = settings.handleDeleteProject()
-    core.currentProject = 'beta'
+    setProjectScope(core, 'beta')
     useNotificationStore().resolvePopup(true)
     await pending
 

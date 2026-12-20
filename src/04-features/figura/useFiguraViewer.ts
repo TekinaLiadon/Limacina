@@ -16,6 +16,7 @@ export interface FiguraViewerSource {
 export interface FiguraViewerOptions {
   onTextureError?: (url: string) => void
   enableZoom?: boolean
+  background?: number | string | undefined
 }
 
 export function useFiguraViewer(
@@ -52,6 +53,7 @@ export function useFiguraViewer(
         options.onTextureError?.(url)
       },
       enableZoom: options.enableZoom ?? false,
+      background: options.background,
     },
   )
 

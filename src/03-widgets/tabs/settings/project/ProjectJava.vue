@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { Button } from '@/06-shared'
 import { useAlternativeJava } from '@/04-features'
-import SettingsSection from '../SettingsSection.vue'
 import PathPicker from '../PathPicker.vue'
-import AlternativeJavaButton from '../AlternativeJavaButton.vue'
+import SettingsSection from '../SettingsSection.vue'
+import SettingsRow from '../SettingsRow.vue'
+import AlternativeJavaPopup from '../AlternativeJavaPopup.vue'
 
 const props = defineProps<{
   javaPath: string
@@ -45,43 +47,55 @@ const handleDownload = async (): Promise<void> => {
 
 <template>
   <SettingsSection title="Java" storage-key="project-java">
-    <div class="settings-grid">
-      <PathPicker
-        class="settings-row"
-        label="Путь к Java"
-        placeholder="Выберите папку"
-        :model-value="javaPath"
-        @browse="emit('browse')"
-      />
+    <PathPicker
+      label="Путь к Java"
+      :model-value="props.javaPath"
+      placeholder="Выберите папку"
+      button-label="Выбрать"
+      @browse="emit('browse')"
+    />
 
-      <AlternativeJavaButton
-        class="settings-row project-java__alt-java"
-        :distributions="distributions"
-        :is-downloading="isDownloading"
-        :popup-visible="isPopupOpen"
-        :downloaded="downloaded"
-        :total="total"
-        :phase="phase"
-        :is-distributions-loading="isDistributionsLoading"
-        :distributions-error="distributionsError"
-        :version-error="versionError"
-        v-model:selected-distribution="selectedDistribution"
-        v-model:replace-default="replaceDefault"
-        v-model:version-input="javaVersion"
-        @open-popup="handleOpenPopup"
-        @download="handleDownload"
-        @cancel="cancelDownload"
-        @retry="handleOpenPopup"
-        @close-popup="closePopup"
-      />
-    </div>
+    <SettingsRow label="Другая Java" hint="Сборка только для этого профиля">
+      <Button
+        class="btn-secondary project-java__download-btn"
+        :is-disabled="isDownloading"
+        @click="handleOpenPopup"
+      >
+        Загрузить другую Java
+      </Button>
+    </SettingsRow>
+
+    <AlternativeJavaPopup
+      :visible="isPopupOpen"
+      :distributions="distributions"
+      :is-downloading="isDownloading"
+      :downloaded="downloaded"
+      :total="total"
+      :phase="phase"
+      :is-distributions-loading="isDistributionsLoading"
+      :distributions-error="distributionsError"
+      :version-error="versionError"
+      v-model:selected-distribution="selectedDistribution"
+      v-model:replace-default="replaceDefault"
+      v-model:version-input="javaVersion"
+      @close="closePopup"
+      @download="handleDownload"
+      @cancel="cancelDownload"
+      @retry="handleOpenPopup"
+    />
   </SettingsSection>
 </template>
 
 <style lang="scss">
 .project-java {
-  &__alt-java {
-    align-self: end;
+  &__download-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
+}
+
+.settings-row__field > .project-java__download-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 </style>

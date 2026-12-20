@@ -208,4 +208,120 @@ describe('useDebugConsole', () => {
     debug.activeSession.value = 'Steve'
     expect(debug.activeLogs.value.map((log) => log.line)).toEqual(['steve old line'])
   })
+
+  it('TC-3: combines a case-insensitive search with the error filter and reports the result count', async () => {
+    api.getStartupLogs.mockResolvedValue([
+      { line: '12:00:00.000 INFO mod Sodium loaded', isError: false, session: null },
+      { line: '12:00:01.000 WARN mod Sodium fallback', isError: false, session: null },
+      { line: '12:00:02.000 ERROR mod Sodium failed', isError: true, session: null },
+      { line: '12:00:03.000 ERROR other failed', isError: true, session: null },
+    ])
+    const debug = await loadConsole()
+    await vi.advanceTimersByTimeAsync(500)
+
+    debug.searchQuery.value = 'sOdIuM'
+
+    expect(debug.filteredLogs.value.map((log) => log.line)).toEqual([
+      '12:00:00.000 INFO mod Sodium loaded',
+      '12:00:01.000 WARN mod Sodium fallback',
+      '12:00:02.000 ERROR mod Sodium failed',
+    ])
+    expect(debug.linesCount.value).toBe(3)
+
+    debug.onlyErrors.value = true
+
+    expect(debug.filteredLogs.value.map((log) => log.line)).toEqual([
+      '12:00:02.000 ERROR mod Sodium failed',
+    ])
+    expect(debug.linesCount.value).toBe(1)
+
+    debug.searchQuery.value = '[audio]'
+
+    expect(debug.filteredLogs.value).toEqual([])
+    expect(debug.linesCount.value).toBe(0)
+  })
+
+  it('TC-7: copies every filtered line joined by a newline through copyToClipboard', async () => {
+    api.getStartupLogs.mockResolvedValue([
+      { line: 'first error', isError: true, session: null },
+      { line: 'skip me', isError: false, session: null },
+      { line: 'second error', isError: true, session: null },
+    ])
+    shared.copyToClipboard.mockResolvedValue(undefined)
+    const debug = await loadConsole()
+    await vi.advanceTimersByTimeAsync(500)
+
+    debug.onlyErrors.value = true
+    await debug.handleCopy()
+
+    expect(shared.copyToClipboard).toHaveBeenCalledWith('first error\nsecond error')
+  })
+
+  it('TC-11: applies the active tab and filters to the lines arriving from the stream', async () => {
+    useLaunchStore().addGameSession('Steve')
+    const debug = await loadConsole()
+    await vi.advanceTimersByTimeAsync(500)
+
+    debug.activeSession.value = 'Steve'
+    debug.onlyErrors.value = true
+
+    ingest?.({ line: 'steve info', isError: false, session: 'Steve' })
+    ingest?.({ line: 'steve error', isError: true, session: 'Steve' })
+    ingest?.({ line: 'alex error', isError: true, session: 'Alex' })
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(debug.logs.value).toHaveLength(6)
+    expect(debug.sessionTabs.value).toEqual([
+      { name: 'Steve', isLive: true },
+      { name: 'Alex', isLive: false },
+    ])
+    expect(debug.filteredLogs.value.map((log) => log.line)).toEqual(['steve error'])
+    expect(debug.linesCount.value).toBe(1)
+
+    debug.activeSession.value = 'Alex'
+
+    expect(debug.filteredLogs.value.map((log) => log.line)).toEqual(['alex error'])
+
+    debug.activeSession.value = null
+    debug.onlyErrors.value = false
+
+    expect(debug.activeLogs.value.map((log) => log.line)).toEqual([
+      '[main] started',
+      '[render] texture missing',
+      '[audio] ready',
+      'steve info',
+      'steve error',
+      'alex error',
+    ])
+  })
+
+  it('TC-15: shows all lines on Все, only the session lines on a session tab and drops a closed session', async () => {
+    api.getStartupLogs.mockResolvedValue([
+      { line: 'steve line', isError: false, session: 'Steve' },
+      { line: 'alex line', isError: false, session: 'Alex' },
+      { line: 'launcher line', isError: false, session: null },
+    ])
+    const debug = await loadConsole()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(debug.sessionTabs.value).toEqual([
+      { name: 'Steve', isLive: false },
+      { name: 'Alex', isLive: false },
+    ])
+    expect(debug.activeLogs.value.map((log) => log.line)).toEqual([
+      'steve line',
+      'alex line',
+      'launcher line',
+    ])
+
+    debug.activeSession.value = 'Steve'
+    expect(debug.activeLogs.value.map((log) => log.line)).toEqual(['steve line'])
+
+    debug.closeSession('Steve')
+
+    expect(debug.activeSession.value).toBeNull()
+    expect(debug.logs.value.map((log) => log.line)).toEqual(['alex line', 'launcher line'])
+    expect(debug.sessionTabs.value).toEqual([{ name: 'Alex', isLive: false }])
+    expect(debug.activeLogs.value.map((log) => log.line)).toEqual(['alex line', 'launcher line'])
+  })
 })

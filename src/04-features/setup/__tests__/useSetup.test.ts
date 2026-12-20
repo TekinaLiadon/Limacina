@@ -5,9 +5,10 @@ import {
   useCoreStore,
   useNotificationStore,
   useSettingsStore,
-  type LauncherConfig,
 } from '@/05-entities'
+import type { LauncherConfig } from '@/06-shared'
 import { useSetup } from '../useSetup'
+import { makeLauncherConfig } from '@/test-support/fixtures'
 import { withSetup } from '@/test-support/withSetup'
 
 const shared = vi.hoisted(() => ({
@@ -26,26 +27,6 @@ vi.mock('@/06-shared', async (importOriginal) => ({
   prefersReducedMotion: shared.prefersReducedMotion,
   selectDirectory: shared.selectDirectory,
 }))
-
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
 
 describe('useSetup', () => {
   beforeEach(() => {

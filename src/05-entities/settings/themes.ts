@@ -72,3 +72,8 @@ export function normalizeTheme(theme: string | null | undefined): string {
   if (!theme) return DEFAULT_THEME
   return isKnownTheme(theme) ? theme : DEFAULT_THEME
 }
+
+export function resolveActiveTheme(savedTheme: string): string {
+  const { mode } = parseThemeId(normalizeTheme(savedTheme))
+  return buildThemeId(DEFAULT_THEME_FAMILY, mode)
+}

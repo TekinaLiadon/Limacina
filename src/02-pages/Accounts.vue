@@ -1,25 +1,24 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAccountsPage, useProjectConfig, useProjectSwitch } from '@/04-features'
-import { useAccountsStore, useCoreStore, useLaunchStore } from '@/05-entities'
+import { useAccountsPage, useProjectSwitch, useServerStatus, useShellMenus } from '@/04-features'
+import { useAccountsStore, useCoreStore, useLaunchStore, useServerStore, LOADER_LABELS } from '@/05-entities'
 import { Preloader } from '@/06-shared'
 import { LaunchScene, NoProjectsState } from '@/03-widgets'
-
-useProjectConfig()
 
 const router = useRouter()
 const coreStore = useCoreStore()
 const accountsStore = useAccountsStore()
 const launchStore = useLaunchStore()
+const serverStore = useServerStore()
 const { isSwitching } = useProjectSwitch()
+const { refreshServerStatus, isRefreshing } = useServerStatus()
+const shellMenus = useShellMenus()
 const {
   isLoading,
   errorMessage,
-  logins,
   loginsError,
   loadAccounts,
-  selectedUsername,
-  handleSelect,
   isLaunching,
   showAuth,
   activeSubTab,
@@ -27,32 +26,87 @@ const {
   activeProgress,
   launchInterrupted,
   loginError,
+  copyError,
   sceneUsername,
   isCancelPending,
   isServerOffline,
   sessionViewDismissed,
   dismissSessionView,
   handleLaunch,
-  showLoginForm,
   goToAccounts,
-  handleDeleteAccount,
   showBack,
-} = useAccountsPage()
+  readiness,
+  characterSource,
+  isCharacterLoading,
+} = useAccountsPage({ withCharacter: true, withReadiness: true })
+
+const SHEET_WIDE_MIN_WIDTH = 800
+
+const pageRef = ref<HTMLElement | null>(null)
+const pageWidth = ref<number>(window.innerWidth)
+const isNarrowSheet = ref<boolean>(window.innerWidth < SHEET_WIDE_MIN_WIDTH)
+let pageObserver: ResizeObserver | null = null
+
+const observePageWidth = (): void => {
+  const element = pageRef.value
+  if (element === null || typeof ResizeObserver === 'undefined') return
+  pageObserver = new ResizeObserver((entries: ResizeObserverEntry[]): void => {
+    const [entry] = entries
+    if (entry === undefined) return
+    const borderSize = entry.borderBoxSize?.[0]?.inlineSize
+    const sheetWidth = borderSize ?? element.clientWidth
+    if (sheetWidth > 0) isNarrowSheet.value = sheetWidth < SHEET_WIDE_MIN_WIDTH
+    pageWidth.value = entry.contentRect.width
+  })
+  pageObserver.observe(element)
+}
+
+onMounted(observePageWidth)
+
+onBeforeUnmount(() => {
+  pageObserver?.disconnect()
+  pageObserver = null
+})
+
+const projectName = computed((): string => coreStore.currentProject)
+
+const versionLine = computed((): string => {
+  const config = coreStore.projectConfig
+  if (config === null) return ''
+  return `Minecraft ${config.mcVersion} с ${LOADER_LABELS[config.modLoader]}`
+})
+
+const isSingleProfile = computed((): boolean => coreStore.isOfflineProject)
+
+const goToAddProfile = (): void => {
+  void router.push({ name: 'AddProfile' })
+}
+
+const goToProjectSettings = (): void => {
+  void router.push({ name: 'SettingsProject' })
+}
+
+const openAccountMenu = (rect: DOMRect): void => {
+  shellMenus?.openAccountMenu(rect)
+}
+
+const openProjectMenu = (rect: DOMRect): void => {
+  shellMenus?.openProjectMenu(rect)
+}
 </script>
 
 <template>
-  <div class="accounts-page">
+  <div ref="pageRef" class="accounts-page" :class="{ 'accounts-page--narrow': isNarrowSheet }">
     <Preloader v-if="isSwitching" text="Смена проекта..." />
     <NoProjectsState
       v-else-if="!coreStore.hasProjects"
-      @add-profile="router.push({ name: 'AddProfile' })"
+      @add-profile="goToAddProfile"
     />
-    <LaunchScene v-else
+    <LaunchScene
+      v-else
       v-model:active-tab="activeSubTab"
       :username="sceneUsername"
-      :selected-username="selectedUsername"
       :has-session="accountsStore.isLoggedIn"
-      :logins="logins"
       :is-loading="isLoading"
       :is-launching="isLaunching"
       :is-cancel-pending="isCancelPending"
@@ -67,14 +121,26 @@ const {
       :logins-error="loginsError"
       :show-auth="showAuth"
       :show-back="showBack"
+      :project-name="projectName"
+      :version-line="versionLine"
+      :server-status="serverStore.serverStatus"
+      :width="pageWidth"
+      :nodes="readiness.nodes"
+      :is-single-profile="isSingleProfile"
+      :character-source="characterSource"
+      :is-character-loading="isCharacterLoading"
+      :is-refreshing="isRefreshing"
       @launch="handleLaunch"
-      @select="handleSelect"
-      @delete-account="handleDeleteAccount"
-      @show-login="showLoginForm"
       @retry-logins="loadAccounts"
+      @refresh="refreshServerStatus"
+      @add-profile="goToAddProfile"
+      @readiness-action="goToProjectSettings"
       @cancel="goToAccounts"
       @auth-back="goToAccounts"
+      @copy-error="copyError"
       @back-to-accounts="dismissSessionView"
+      @open-project="openProjectMenu"
+      @open-account="openAccountMenu"
     />
   </div>
 </template>
@@ -83,6 +149,13 @@ const {
 @use '@/01-app/assets/mixins';
 
 .accounts-page {
-  @include mixins.page-scaffold;
+  @include mixins.page-scaffold(none);
+
+  gap: var(--space-16);
+  overflow: hidden auto;
+
+  &--narrow {
+    padding: var(--space-16);
+  }
 }
 </style>

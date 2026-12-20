@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { useCoreStore, useGameOptionsStore, useNotificationStore, bindSettingsDirtyTab, type GameOptions, type GameOptionsData } from '@/05-entities'
+import { useCoreStore, useGameOptionsStore, useNotificationStore, bindSettingsDirtyTab } from '@/05-entities'
 import {
   getErrorMessage,
   getGameOptions,
@@ -7,7 +7,16 @@ import {
   saveGlobalGameOptions,
   importGlobalGameOptions,
 } from '@/06-shared/api'
-import { captureProjectScope, reportError, runScopedAction, useAsyncAction, useAsyncRaceGuard, useDirtySnapshot } from '@/06-shared'
+import {
+  captureProjectScope,
+  reportError,
+  runScopedAction,
+  useAsyncAction,
+  useAsyncRaceGuard,
+  useDirtySnapshot,
+  type GameOptions,
+  type GameOptionsData,
+} from '@/06-shared'
 
 export const DEFAULT_GAME_OPTIONS: GameOptions = {
   fov: 70,

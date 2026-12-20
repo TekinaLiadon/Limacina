@@ -13,6 +13,7 @@ use crate::state::config::{
 use crate::state::dto::{GlobalState, ProjectConfig};
 use crate::utils::blocking;
 use crate::utils::env_info::launcher_path;
+use crate::utils::path_access::{resolve_selected_directory, resolve_selected_executable};
 use crate::utils::tauri_err::CommandResult;
 
 #[tauri::command]
@@ -51,11 +52,15 @@ async fn save_project_settings(
         let online = stored.online;
         let server_url = stored.server_url.clone();
         let initialized = stored.initialized;
+        let sync_folders = stored.sync_folders.clone();
+        let additive_folders = stored.additive_folders.clone();
         let mut incoming = config;
         incoming.java_version = java_version;
         incoming.online = online;
         incoming.server_url = server_url;
         incoming.initialized = initialized;
+        incoming.sync_folders = sync_folders;
+        incoming.additive_folders = additive_folders;
         *stored = incoming;
         Ok(())
     })
@@ -84,6 +89,27 @@ pub struct JavaProbe {
 }
 
 #[tauri::command]
+pub async fn select_java_folder(app: tauri::AppHandle) -> CommandResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let picked = blocking(
+        "Не удалось открыть диалог выбора папки Java",
+        move || app.dialog().file().blocking_pick_folder(),
+    )
+    .await?;
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let folder = file_path.into_path().map_err(|e| {
+        anyhow::anyhow!(LauncherError::Java(format!(
+            "Некорректный путь из диалога: {e}"
+        )))
+    })?;
+    crate::utils::path_access::approve_selected_directory(&folder)?;
+    Ok(Some(folder.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
 pub async fn probe_java_version(path: String) -> CommandResult<JavaProbe> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -105,12 +131,15 @@ pub async fn probe_java_version(path: String) -> CommandResult<JavaProbe> {
             LauncherError::Java(format!("Папка {trimmed} не существует или недоступна")).into(),
         );
     }
+    let dir = resolve_selected_directory(trimmed)?;
+    let search_dir = dir.clone();
     let executable = blocking(
         "Поиск Java в выбранной папке",
-        move || find_java_executable(&dir),
+        move || find_java_executable(&search_dir),
     )
     .await?
     .context("В выбранной папке не найден исполняемый файл Java (bin/java)")?;
+    let executable = resolve_selected_executable(&dir, &executable)?;
     let output = tokio::process::Command::new(&executable)
         .arg("-version")
         .output()
@@ -368,6 +397,7 @@ mod load_settings_tests {
 #[cfg(test)]
 mod probe_java_tests {
     use super::probe_java_version;
+    use crate::utils::path_access::approve_selected_directory;
 
     #[tokio::test]
     async fn empty_path_is_rejected() {
@@ -438,6 +468,7 @@ mod probe_java_tests {
         .expect("скрипт java");
         std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755))
             .expect("права на запуск");
+        approve_selected_directory(&dir.0).expect("папка выбрана через диалог");
 
         let probe = probe_java_version(dir.0.to_string_lossy().into_owned())
             .await
@@ -449,6 +480,81 @@ mod probe_java_tests {
             "в поле должен попадать найденный bin/java, а не выбранная папка"
         );
         assert_eq!(probe.java_version, 21, "версия берётся из java -version");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unapproved_folder_is_rejected_without_running_java() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = crate::test_support::TempDir::new("probe_java_unapproved");
+        let bin = dir.0.join("bin");
+        std::fs::create_dir_all(&bin).expect("папка bin");
+        let marker = dir.0.join("executed");
+        let java = bin.join("java");
+        std::fs::write(
+            &java,
+            format!(
+                "#!/bin/sh\ntouch '{}'\necho 'openjdk version \"21.0.3\" 2024-04-16'\n",
+                marker.display()
+            ),
+        )
+        .expect("скрипт java");
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755))
+            .expect("права на запуск");
+
+        let error = probe_java_version(dir.0.to_string_lossy().into_owned())
+            .await
+            .expect_err("папка без выбора через диалог должна отклоняться");
+
+        assert_eq!(
+            error.code, "invalid_input",
+            "ожидается InvalidInput: {error:?}"
+        );
+        assert!(
+            !marker.exists(),
+            "для отклонённого пути Command::new не должен запускаться"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlink_folder_escaping_approved_root_is_rejected() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = crate::test_support::TempDir::new("probe_java_symlink");
+        let allowed = dir.0.join("allowed");
+        let outside = dir.0.join("outside");
+        std::fs::create_dir_all(&allowed).expect("папка allowed");
+        std::fs::create_dir_all(outside.join("bin")).expect("папка outside/bin");
+        let marker = dir.0.join("executed");
+        let java = outside.join("bin").join("java");
+        std::fs::write(
+            &java,
+            format!(
+                "#!/bin/sh\ntouch '{}'\necho 'openjdk version \"21.0.3\" 2024-04-16'\n",
+                marker.display()
+            ),
+        )
+        .expect("скрипт java");
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755))
+            .expect("права на запуск");
+        let link = allowed.join("java-link");
+        std::os::unix::fs::symlink(&outside, &link).expect("симлинк наружу");
+        approve_selected_directory(&allowed).expect("одобрение разрешённой папки");
+
+        let error = probe_java_version(link.to_string_lossy().into_owned())
+            .await
+            .expect_err("симлинк наружу должен отклоняться");
+
+        assert_eq!(
+            error.code, "invalid_input",
+            "ожидается InvalidInput для симлинка наружу: {error:?}"
+        );
+        assert!(
+            !marker.exists(),
+            "для отклонённого симлинка Command::new не должен запускаться"
+        );
     }
 }
 
@@ -823,6 +929,8 @@ mod save_settings_tests {
                 online: true,
                 initialized: true,
                 server_url: Some("https://real.example.com".to_string()),
+                sync_folders: vec!["mods".to_string(), "configs".to_string()],
+                additive_folders: vec!["resourcepacks".to_string()],
                 ..ProjectConfig::default()
             },
         )
@@ -834,6 +942,8 @@ mod save_settings_tests {
             online: false,
             initialized: false,
             server_url: Some("https://evil.example.com".to_string()),
+            sync_folders: Vec::new(),
+            additive_folders: Vec::new(),
             max_memory: "-Xmx8G".to_string(),
             ..ProjectConfig::default()
         };
@@ -855,6 +965,16 @@ mod save_settings_tests {
             Some("https://real.example.com"),
             "server_url не должен перезаписываться входом"
         );
+        assert_eq!(
+            saved.sync_folders,
+            vec!["mods".to_string(), "configs".to_string()],
+            "syncFolders управляется сервером и не перезаписывается формой"
+        );
+        assert_eq!(
+            saved.additive_folders,
+            vec!["resourcepacks".to_string()],
+            "additiveFolders управляется сервером и не перезаписывается формой"
+        );
 
         let from_disk = load_config("Online").await.expect("чтение конфига с диска");
         assert!(from_disk.online);
@@ -862,6 +982,10 @@ mod save_settings_tests {
         assert_eq!(
             from_disk.server_url.as_deref(),
             Some("https://real.example.com")
+        );
+        assert_eq!(
+            from_disk.additive_folders,
+            vec!["resourcepacks".to_string()]
         );
     }
 }

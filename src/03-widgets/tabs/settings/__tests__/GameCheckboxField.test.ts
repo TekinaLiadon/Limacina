@@ -34,6 +34,17 @@ describe('GameCheckboxField', () => {
     wrapper.unmount()
   })
 
+  it('keeps the native checkbox reachable from the keyboard', () => {
+    const wrapper = mountField()
+
+    const input = wrapper.get('input[type="checkbox"]')
+    expect(input.attributes('disabled')).toBeUndefined()
+    expect(input.attributes('tabindex')).toBeUndefined()
+    expect(input.attributes('aria-hidden')).toBeUndefined()
+
+    wrapper.unmount()
+  })
+
   it('emits the toggled value when the checkbox activates', async () => {
     const wrapper = mountField(false)
 

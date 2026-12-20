@@ -61,7 +61,7 @@ describe('createConfirmedContentActions', () => {
 
   it('deletes the item and runs the follow-up after confirmation', async () => {
     const notification = makeNotification()
-    const handleDelete = vi.fn(async (): Promise<void> => {})
+    const handleDelete = vi.fn(async (): Promise<boolean> => true)
     const afterDelete = vi.fn(async (): Promise<void> => {})
     const actions = createConfirmedContentActions(notification, { handleDelete }, makeTexts())
 
@@ -74,7 +74,7 @@ describe('createConfirmedContentActions', () => {
 
   it('deletes the item without a follow-up action', async () => {
     const notification = makeNotification()
-    const handleDelete = vi.fn(async (): Promise<void> => {})
+    const handleDelete = vi.fn(async (): Promise<boolean> => true)
     const actions = createConfirmedContentActions(notification, { handleDelete }, makeTexts())
 
     await actions.runDelete(3)
@@ -82,10 +82,22 @@ describe('createConfirmedContentActions', () => {
     expect(handleDelete).toHaveBeenCalledWith(3)
   })
 
+  it('skips the follow-up when the deletion fails', async () => {
+    const notification = makeNotification()
+    const handleDelete = vi.fn(async (): Promise<boolean> => false)
+    const afterDelete = vi.fn(async (): Promise<void> => {})
+    const actions = createConfirmedContentActions(notification, { handleDelete }, makeTexts())
+
+    await actions.runDelete(7, afterDelete)
+
+    expect(handleDelete).toHaveBeenCalledWith(7)
+    expect(afterDelete).not.toHaveBeenCalled()
+  })
+
   it('skips the delete when the dialog is declined', async () => {
     const notification = makeNotification()
     notification.resolveWith(false)
-    const handleDelete = vi.fn(async (): Promise<void> => {})
+    const handleDelete = vi.fn(async (): Promise<boolean> => true)
     const afterDelete = vi.fn(async (): Promise<void> => {})
     const actions = createConfirmedContentActions(notification, { handleDelete }, makeTexts())
 

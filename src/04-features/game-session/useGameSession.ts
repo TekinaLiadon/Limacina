@@ -1,6 +1,6 @@
-import { useLaunchStore, type GameExitInfo } from '@/05-entities'
+import { useLaunchStore } from '@/05-entities'
 import { getGameState, listenGameExit, listenGameStarted } from '@/06-shared/api'
-import { createSingletonListeners, reportError } from '@/06-shared'
+import { createSingletonListeners, reportError, type GameExitInfo } from '@/06-shared'
 
 let syncGameSessionPromise: Promise<void> | null = null
 let latestHydrationId = 0

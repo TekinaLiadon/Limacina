@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { Dropdown } from '@/06-shared'
@@ -30,9 +32,14 @@ describe('ProjectRun', () => {
   it('emits the edited jvm arguments', async () => {
     const wrapper = mountRun()
 
-    await wrapper.find('input.input__text').setValue('-XX:+UseG1GC')
+    await wrapper.find('textarea.project-run__jvm-input').setValue('-XX:+UseG1GC')
 
     expect(wrapper.emitted('update:jvmArgs')).toEqual([['-XX:+UseG1GC']])
+  })
+
+  it('shows the current memory range in the row hint', () => {
+    expect(mountRun().find('.settings-row__hint').text()).toBe('512M - 4G')
+    expect(mountRun({ memoryRange: [512, 2048] }).find('.settings-row__hint').text()).toBe('512M - 2G')
   })
 
   it('shows the jvm arguments error under the input', () => {
@@ -86,12 +93,35 @@ describe('ProjectRun', () => {
     expect(wrapper.emitted('update:cpuCores')).toEqual([[null], [2]])
   })
 
-  it('explains the auto mode and warns on a single core', () => {
+  it('labels the cpu cores and preset controls with their row labels', () => {
+    const wrapper = mountRun()
+    const labelId = (text: string): string | undefined =>
+      wrapper.findAll('.settings-row__label').find((label) => label.text() === text)?.attributes('id')
+
+    expect(wrapper.findComponent(Dropdown).props('ariaLabelledby')).toBe(labelId('Ядра CPU'))
+    expect(wrapper.findComponent(JvmPreset).props('ariaLabelledby')).toBe(labelId('Пресет'))
+  })
+
+  it('warns on a single core without the auto mode hint', () => {
     const auto = mountRun()
-    expect(auto.find('.project-run__cores-hint').text()).toContain('JVM сама определит')
+    expect(auto.find('.project-run__cores-hint').exists()).toBe(false)
     expect(auto.find('.project-run__cores-warning').exists()).toBe(false)
 
     const single = mountRun({ cpuCores: 1 })
     expect(single.find('.project-run__cores-warning').text()).toContain('SerialGC')
+  })
+
+  it('makes the jvm arguments field lower and wider through the shared row and tokens', () => {
+    const wrapper = mountRun()
+    const colors = readFileSync(join(process.cwd(), 'src/01-app/assets/colors.scss'), 'utf-8')
+    const source = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/settings/project/ProjectRun.vue'), 'utf-8')
+
+    expect(wrapper.get('.settings-row--wide').text()).toContain('JVM аргументы')
+    expect(colors).toContain('--settings-control-width-wide: 460px;')
+    expect(colors).toContain('--settings-textarea-height: 72px;')
+    expect(source).toContain('min-height: var(--settings-textarea-height)')
+    expect(source).not.toContain('min-height: 96px')
+
+    wrapper.unmount()
   })
 })

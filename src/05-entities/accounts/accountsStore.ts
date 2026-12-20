@@ -1,12 +1,16 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { AuthSubTab, LoginForm, RegisterForm, SessionInfo } from '../core/types'
+import type { SessionInfo } from '@/06-shared'
+import type { AuthSubTab, LoginForm, RegisterForm } from '../core/types'
 import { AUTH_LOGIN_TAB } from '../core/authPolicy'
+import { useCoreStore } from '../core/coreStore'
 
 export const useAccountsStore = defineStore('accounts', () => {
+  const coreStore = useCoreStore()
   const isLoading = ref<boolean>(false)
   const errorMessage = ref<string>('')
-  const logins = ref<string[]>([])
+  const loginsByProject = ref<Record<string, string[]>>({})
+  const logins = computed<string[]>(() => loginsByProject.value[coreStore.currentProject] ?? [])
   const loginsError = ref<string>('')
   const isLoginsLoading = ref<boolean>(false)
   const selectedUsername = ref<string>('')
@@ -18,13 +22,23 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   const session = ref<SessionInfo | null>(null)
   const isLoggedIn = computed((): boolean => session.value !== null)
+  const currentUsername = computed((): string => {
+    if (session.value !== null) return session.value.username
+    if (selectedUsername.value !== '') return selectedUsername.value
+    return logins.value[0] ?? ''
+  })
 
   const showAuthForm = ref<boolean>(false)
   const activeSubTab = ref<AuthSubTab>(AUTH_LOGIN_TAB)
 
+  function setLogins(project: string, entries: string[]): void {
+    loginsByProject.value = { ...loginsByProject.value, [project]: [...entries] }
+  }
+
   function applySession(nextSession: SessionInfo): void {
     errorMessage.value = ''
     session.value = nextSession
+    selectedUsername.value = nextSession.username
   }
 
   function clearSessionState(): void {
@@ -42,7 +56,7 @@ export const useAccountsStore = defineStore('accounts', () => {
   function reset(): void {
     isLoading.value = false
     errorMessage.value = ''
-    logins.value = []
+    loginsByProject.value = {}
     loginsError.value = ''
     isLoginsLoading.value = false
     selectedUsername.value = ''
@@ -66,9 +80,11 @@ export const useAccountsStore = defineStore('accounts', () => {
     loginFormData,
     registerFormData,
     isLoggedIn,
+    currentUsername,
     session,
     showAuthForm,
     activeSubTab,
+    setLogins,
     applySession,
     clearSessionState,
     closeAuthForm,

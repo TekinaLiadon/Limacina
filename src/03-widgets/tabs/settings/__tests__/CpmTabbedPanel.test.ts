@@ -1,7 +1,17 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import type { CpmTabbedPanelData } from '../cpmTabbedPanel'
 import CpmTabbedPanel from '../CpmTabbedPanel.vue'
+
+const colorsScss = readFileSync(join(process.cwd(), 'src/01-app/assets/colors.scss'), 'utf-8')
+const panelSource = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/settings/CpmTabbedPanel.vue'), 'utf-8')
+const panelStyle = panelSource.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
+
+const compiledPanelStyle = (): string =>
+  compileString(panelStyle.replace(/@\//g, 'src/'), { loadPaths: [process.cwd()] }).css
 
 const data: CpmTabbedPanelData = {
   tabs: ['Голова', 'Тело', 'Без группы'],
@@ -137,6 +147,13 @@ describe('CpmTabbedPanel', () => {
     ])
   })
 
+  it('labels the group filters and the selected-item buttons for screen readers', () => {
+    const wrapper = mountPanel(['head-helmet'])
+
+    expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Анимации')
+    expect(wrapper.find('.cpm-tabbed-panel__selected').attributes('aria-label')).toBe('Убрать Шлем')
+  })
+
   it('hides the selection tray when requested', () => {
     const wrapper = mountPanel(['head-helmet'], { showSelection: false })
 
@@ -174,5 +191,13 @@ describe('CpmTabbedPanel', () => {
     expect(wrapper.findAll('.cpm-tabbed-panel__item').map((node) => node.text())).toEqual([
       'Плащ',
     ])
+  })
+
+  it('takes the list column width from the asset token instead of a raw px value', () => {
+    expect(colorsScss).toMatch(/--cpm-tabbed-panel-column-width:\s*150px;/)
+
+    const css = compiledPanelStyle()
+    expect(css).toMatch(/grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(var\(--cpm-tabbed-panel-column-width\),\s*1fr\)\)/)
+    expect(css).not.toMatch(/minmax\(150px/)
   })
 })

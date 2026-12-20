@@ -17,6 +17,7 @@ export interface ViewerModelOptions {
   onModelCleared?: () => void
   onTextureError?: (url: string) => void
   enableZoom?: boolean
+  background?: number | string | undefined
 }
 
 export function useViewerModel(
@@ -33,6 +34,7 @@ export function useViewerModel(
   const { scene, camera, getOrbitControls } = useThreeScene(container, {
     enableZoom: options.enableZoom ?? false,
     autoRotate: false,
+    background: options.background,
   })
   const modelGroup = shallowRef<THREE.Group | null>(null)
   const textureLoader = createManagedTextureLoader(scene)

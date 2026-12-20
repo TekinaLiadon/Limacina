@@ -1,0 +1,74 @@
+$pill-height: calc(var(--control-height) - var(--space-4));
+$panel-button-size: calc(var(--control-height) - var(--space-4));
+$panel-gap: calc(var(--space-4) + var(--space-2));
+$icon-size-pill: calc(var(--icon-size-sm) + var(--space-2));
+
+@mixin viewer-frame {
+  position: relative;
+  height: var(--viewer-height);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--viewer-bg);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+
+  .skin-viewer__canvas,
+  .cpm-viewer__canvas,
+  .figura-viewer__canvas {
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+@mixin viewer-pill {
+  position: absolute;
+  top: var(--space-12);
+  left: 50%;
+  z-index: var(--z-content);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: $pill-height;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  transform: translateX(-50%);
+}
+
+@mixin viewer-toolbar-panel {
+  position: absolute;
+  bottom: var(--space-12);
+  left: 50%;
+  z-index: var(--z-content);
+  display: flex;
+  align-items: center;
+  gap: $panel-gap;
+  width: max-content;
+  height: var(--control-height);
+  padding: var(--space-4) var(--space-4) 0;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  transform: translateX(-50%);
+}
+
+@mixin viewer-panel-button-32 {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+
+  svg {
+    width: $icon-size-pill;
+    height: $icon-size-pill;
+  }
+}
+
+@mixin viewer-panel-button-36 {
+  width: $panel-button-size;
+  height: $panel-button-size;
+
+  svg {
+    width: var(--icon-size);
+    height: var(--icon-size);
+  }
+}

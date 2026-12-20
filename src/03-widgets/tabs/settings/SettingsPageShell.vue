@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { Skeleton } from '@/06-shared'
 import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
+import SettingsPageHeader from './SettingsPageHeader.vue'
 import SettingsSaveBar from './SettingsSaveBar.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isLoading: boolean
   loadError: string
   isSaving: boolean
   isDirty: boolean
-}>()
+  title?: string
+  subtitle?: string
+}>(), {
+  title: '',
+  subtitle: '',
+})
 
 const emit = defineEmits<{
   retry: []
@@ -18,6 +24,12 @@ const emit = defineEmits<{
 
 <template>
   <div class="settings-page-shell">
+    <SettingsPageHeader :title="props.title" :subtitle="props.subtitle">
+      <template v-if="$slots.actions" #actions>
+        <slot name="actions" />
+      </template>
+    </SettingsPageHeader>
+
     <LoadErrorRow :message="props.loadError" :is-loading="props.isLoading" @retry="emit('retry')" />
 
     <slot name="head" />
@@ -30,17 +42,17 @@ const emit = defineEmits<{
       <slot />
     </template>
 
+    <div v-if="$slots['save-extra']" class="settings-page-shell__save-extra">
+      <slot name="save-extra" />
+    </div>
+
     <SettingsSaveBar
       :is-saving="props.isSaving"
       :is-loading="props.isLoading"
       :is-dirty="props.isDirty"
       :is-blocked="props.loadError !== ''"
       @save="emit('save')"
-    >
-      <template v-if="$slots['save-extra']" #extra>
-        <slot name="save-extra" />
-      </template>
-    </SettingsSaveBar>
+    />
   </div>
 </template>
 
@@ -50,10 +62,21 @@ const emit = defineEmits<{
 .settings-page-shell {
   display: flex;
   flex-direction: column;
-  gap: var(--section-gap);
+  gap: var(--space-16);
+
+  > .settings-page-header {
+    margin-bottom: calc(var(--space-4) + var(--space-2));
+  }
 
   &__loading {
     @include mixins.settings-fields-grid;
+  }
+
+  &__save-extra {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    flex-wrap: wrap;
   }
 }
 </style>

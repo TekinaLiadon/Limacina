@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { randomId } from '@/06-shared/utils/utils'
 
 const SHOW_DELAY_MS = 300
 const VIEWPORT_MARGIN = 8
-const GAP = 6
+const GAP = 8
 
 const props = withDefaults(defineProps<{
   content: string
@@ -44,8 +44,21 @@ const updatePosition = (): void => {
   bubbleStyle.value = { left: `${left}px`, top: `${top}px` }
 }
 
+const listen = (): void => {
+  window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('scroll', handleScroll, true)
+  window.addEventListener('resize', handleResize)
+}
+
+const unlisten = (): void => {
+  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('scroll', handleScroll, true)
+  window.removeEventListener('resize', handleResize)
+}
+
 const open = async (): Promise<void> => {
   shown.value = true
+  listen()
   await nextTick()
   updatePosition()
 }
@@ -66,6 +79,7 @@ const hide = (): void => {
     showTimer = null
   }
   shown.value = false
+  unlisten()
 }
 
 const handleKeydown = (e: KeyboardEvent): void => {
@@ -80,22 +94,11 @@ const handleResize = (): void => {
   if (shown.value) hide()
 }
 
-watch((): boolean => props.disabled, (disabled) => {
+watch((): boolean => props.disabled, (disabled: boolean): void => {
   if (disabled) hide()
 })
 
-onMounted((): void => {
-  window.addEventListener('keydown', handleKeydown)
-  window.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('resize', handleResize)
-})
-
-onBeforeUnmount((): void => {
-  hide()
-  window.removeEventListener('keydown', handleKeydown)
-  window.removeEventListener('scroll', handleScroll, true)
-  window.removeEventListener('resize', handleResize)
-})
+onBeforeUnmount(hide)
 </script>
 
 <template>
@@ -138,10 +141,10 @@ onBeforeUnmount((): void => {
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-badge);
   background: var(--login-bg-form);
-  box-shadow: var(--elevation-modal), inset 0 0 0 1px var(--grid-line);
+  box-shadow: var(--elevation-raised), inset 0 0 0 1px var(--border-strong);
   color: var(--login-text-primary);
   font-size: var(--text-caption);
-  line-height: var(--leading-body-sm);
+  line-height: var(--leading-caption);
   text-align: left;
   overflow-wrap: anywhere;
   pointer-events: none;

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { useCoreStore, useNotificationStore, useSettingsStore, type LauncherConfig, type ThemeMode } from '@/05-entities'
+import { useCoreStore, useNotificationStore, useSettingsStore, type ThemeMode } from '@/05-entities'
+import type { LauncherConfig } from '@/06-shared'
 import { withSetup } from '@/test-support/withSetup'
+
+const THEME_KEY = 'limacina-theme'
 
 const api = vi.hoisted(() => ({
   saveTheme: vi.fn(),
@@ -24,6 +27,7 @@ describe('useTheme', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.resetModules()
+    localStorage.clear()
     setActivePinia(createPinia())
     vi.spyOn(console, 'error').mockImplementation(() => {})
     api.saveTheme.mockReset()
@@ -52,12 +56,16 @@ describe('useTheme', () => {
     settings.setAnimationsEnabled(animations)
   }
 
+  const appliedTheme = (): string | null => document.documentElement.getAttribute('data-theme')
+
   it('applies the current theme on setup', async () => {
     prepareStore('lime', 'dark', true)
 
     await loadTheme()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-dark')
+    expect(appliedTheme()).toBe('default-dark')
+    expect(useSettingsStore().theme).toBe('lime-dark')
+    expect(localStorage.getItem(THEME_KEY)).toBe('lime-dark')
   })
 
   it('switches within the same mode immediately', async () => {
@@ -67,9 +75,11 @@ describe('useTheme', () => {
     useSettingsStore().setTheme('lime', 'dark')
     await nextTick()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-dark')
+    expect(appliedTheme()).toBe('default-dark')
     expect(theme.isSwitching.value).toBe(false)
     expect(api.saveTheme).toHaveBeenCalledWith('lime-dark')
+    expect(useSettingsStore().theme).toBe('lime-dark')
+    expect(localStorage.getItem(THEME_KEY)).toBe('lime-dark')
   })
 
   it('plays the switch animation across modes when animations are on', async () => {
@@ -81,11 +91,11 @@ describe('useTheme', () => {
 
     expect(theme.isSwitching.value).toBe(true)
     expect(theme.switchDirection.value).toBe('to-light')
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-dark')
+    expect(appliedTheme()).toBe('default-dark')
 
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
   })
 
@@ -100,12 +110,12 @@ describe('useTheme', () => {
     useSettingsStore().setTheme('default', 'light')
     await nextTick()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
 
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-light')
+    expect(appliedTheme()).toBe('default-light')
   })
 
   it('cancels the pending switch timer when the next change skips animation', async () => {
@@ -120,12 +130,12 @@ describe('useTheme', () => {
     useSettingsStore().setTheme('default', 'light')
     await nextTick()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
 
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-light')
+    expect(appliedTheme()).toBe('default-light')
   })
 
   it('reports the direction for a light to dark switch', async () => {
@@ -139,7 +149,7 @@ describe('useTheme', () => {
     expect(theme.switchDirection.value).toBe('to-dark')
 
     await vi.advanceTimersByTimeAsync(1500)
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-dark')
+    expect(appliedTheme()).toBe('default-dark')
   })
 
   it('applies the cross-mode change immediately when animations are off', async () => {
@@ -149,7 +159,7 @@ describe('useTheme', () => {
     useSettingsStore().setTheme('lime', 'light')
     await nextTick()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
   })
 
@@ -170,7 +180,7 @@ describe('useTheme', () => {
 
     await vi.advanceTimersByTimeAsync(100)
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
   })
 
@@ -260,9 +270,11 @@ describe('useTheme', () => {
     useSettingsStore().hydrateTheme('lime-light')
     await nextTick()
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('lime-light')
+    expect(appliedTheme()).toBe('default-light')
     expect(theme.isSwitching.value).toBe(false)
     expect(api.saveTheme).not.toHaveBeenCalled()
+    expect(useSettingsStore().theme).toBe('lime-light')
+    expect(localStorage.getItem(THEME_KEY)).toBe('lime-light')
   })
 
   it('keeps the interactive switch after a hydration without divergence', async () => {
@@ -293,7 +305,53 @@ describe('useTheme', () => {
 
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe('default-dark')
+    expect(appliedTheme()).toBe('default-dark')
     expect(result.isSwitching.value).toBe(false)
+  })
+
+  it('TC-14: renders the base theme for a saved family theme and keeps the saved choice', async () => {
+    prepareStore('lime', 'dark', true)
+    const core = useCoreStore()
+    core.setLauncherConfig({ theme: 'lime-dark', debugMode: false, projectNames: ['alpha'], currentProject: 'alpha' } as LauncherConfig)
+
+    await loadTheme()
+
+    expect(appliedTheme()).toBe('default-dark')
+    expect(useSettingsStore().theme).toBe('lime-dark')
+    expect(localStorage.getItem(THEME_KEY)).toBe('lime-dark')
+    expect(core.launcherConfig?.theme).toBe('lime-dark')
+    expect(api.saveTheme).not.toHaveBeenCalled()
+  })
+
+  it('TC-14: renders the base light theme for a saved monologue-light', async () => {
+    prepareStore('monologue', 'light', true)
+
+    await loadTheme()
+
+    expect(appliedTheme()).toBe('default-light')
+    expect(useSettingsStore().theme).toBe('monologue-light')
+    expect(localStorage.getItem(THEME_KEY)).toBe('monologue-light')
+  })
+
+  it('TC-19: switching the mode while a family theme is saved renders the base theme', async () => {
+    prepareStore('lime', 'dark', true)
+    const core = useCoreStore()
+    core.setLauncherConfig({ theme: 'lime-dark', debugMode: false, projectNames: ['alpha'], currentProject: 'alpha' } as LauncherConfig)
+    const theme = await loadTheme()
+
+    useSettingsStore().setTheme('lime', 'light')
+    await nextTick()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(theme.isSwitching.value).toBe(true)
+    expect(appliedTheme()).toBe('default-dark')
+
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(appliedTheme()).toBe('default-light')
+    expect(useSettingsStore().theme).toBe('lime-light')
+    expect(localStorage.getItem(THEME_KEY)).toBe('lime-light')
+    expect(core.launcherConfig?.theme).toBe('lime-light')
   })
 })

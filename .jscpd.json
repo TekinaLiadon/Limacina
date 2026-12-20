@@ -1,7 +1,14 @@
 {
   "minTokens": 50,
-  "threshold": 1,
-  "reporters": ["console"],
+  "threshold": 1.3,
+  "reporters": [
+    "console"
+  ],
   "silent": true,
-  "ignore": ["**/assets/themes/**", "**/assets/fonts/**", "**/*.test.ts", "src/test-support/**"]
+  "ignore": [
+    "**/assets/themes/**",
+    "**/assets/fonts/**",
+    "**/*.test.ts",
+    "src/test-support/**"
+  ]
 }

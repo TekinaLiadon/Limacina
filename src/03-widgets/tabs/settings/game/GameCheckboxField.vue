@@ -32,8 +32,7 @@ const emit = defineEmits<{
 
   &__checkbox {
     flex: 1;
-    flex-direction: row-reverse;
-    justify-content: space-between;
+    justify-content: flex-start;
 
     .checkbox__label {
       white-space: nowrap;

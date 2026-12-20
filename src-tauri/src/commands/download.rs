@@ -14,7 +14,9 @@ use crate::java::alternative_java::{
 use crate::java::install_java;
 use crate::java::parse_java_major;
 use crate::java::resolve_java_version;
-use crate::launcher_server::downloader::{download_all_files, download_mods, download_sync_files};
+use crate::launcher_server::downloader::{
+    download_additive_files, download_all_files, download_sync_files,
+};
 use crate::minecraft::structs::MinecraftLoader;
 use crate::state::config::{current_project_config, update_project_config};
 use crate::state::dto::ModLoader as ConfigModLoader;
@@ -180,11 +182,11 @@ pub async fn download_java(state: tauri::State<'_, Mutex<GlobalState>>) -> Comma
 }
 
 #[tauri::command]
-pub async fn download_server_mods(
+pub async fn download_server_additive(
     state: tauri::State<'_, Mutex<GlobalState>>,
 ) -> CommandResult<()> {
     let (_guard, project_config) = launch_step_project(state.inner()).await?;
-    download_mods(project_config.project_name, &state).await?;
+    download_additive_files(project_config.project_name, &state).await?;
     Ok(())
 }
 

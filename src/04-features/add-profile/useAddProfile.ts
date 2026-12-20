@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
-import { useNotificationStore, type ProjectConfig, type ServerProfileForm } from '@/05-entities'
+import { useNotificationStore, type ServerProfileForm } from '@/05-entities'
 import { createServerProfile } from '@/06-shared/api'
-import { runScopedAction } from '@/06-shared'
+import { runScopedAction, type ProjectConfig } from '@/06-shared'
 import { applyCreatedProfile } from './applyCreatedProfile'
 import { isProfileCreationBlocked } from './isProfileCreationBlocked'
 

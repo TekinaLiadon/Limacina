@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { Button, Input } from '@/06-shared'
+import SettingsRow from './SettingsRow.vue'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   label: string
   modelValue: string
   placeholder?: string
   hint?: string
-}>()
+  buttonLabel?: string
+}>(), {
+  buttonLabel: 'Обзор',
+})
 
 const emit = defineEmits<{
   browse: []
@@ -14,48 +18,28 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="path-picker">
-    <span class="path-picker__label eyebrow">{{ label }}</span>
-    <div class="path-picker__row">
+  <SettingsRow class="path-picker" :label="props.label" :hint="props.hint ?? ''">
+    <template #default="{ labelId }">
       <Input
         class="path-picker__input"
-        :model-value="modelValue"
-        :options="{ placeholder: placeholder ?? '', disabled: true }"
+        :model-value="props.modelValue"
+        :placeholder="props.placeholder ?? ''"
+        disabled
+        :aria-labelledby="labelId"
       />
       <Button class="btn-secondary path-picker__browse-btn" @click="emit('browse')">
-        Обзор
+        {{ props.buttonLabel }}
       </Button>
-    </div>
-    <span v-if="hint" class="path-picker__hint">{{ hint }}</span>
-  </div>
+    </template>
+  </SettingsRow>
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
-
 .path-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-
-  &__row {
-    display: flex;
-    gap: var(--space-8);
-    align-items: center;
-  }
-
-  &__input {
-    flex: 1;
-  }
-
   &__browse-btn {
     min-height: var(--control-height);
     white-space: nowrap;
     flex-shrink: 0;
-  }
-
-  &__hint {
-    @include mixins.caption-hint(left);
   }
 }
 </style>

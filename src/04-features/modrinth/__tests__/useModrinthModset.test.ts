@@ -8,9 +8,17 @@ import {
   modrinthImportApply,
   modrinthImportPreview,
 } from '@/06-shared/api'
-import { saveFile, selectFile } from '@/06-shared'
-import { useCoreStore, useNotificationStore, type ModrinthExportReport, type ModrinthImportPreview, type ModrinthImportReport, type ModrinthInstalledMod } from '@/05-entities'
+import {
+  saveFile,
+  selectFile,
+  type ModrinthExportReport,
+  type ModrinthImportPreview,
+  type ModrinthImportReport,
+  type ModrinthInstalledMod,
+} from '@/06-shared'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { MODSET_ACCEPT, MODSET_FILTER, MODSET_FILE_NAME, MODSET_MAX_BYTES, useModrinthModset } from '../useModrinthModset'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -294,7 +302,7 @@ describe('useModrinthModset', () => {
     await flushPromises()
     modset.removeMissing.value = false
 
-    coreStore.currentProject = 'другой-профиль'
+    setProjectScope(coreStore, 'другой-профиль')
     await nextTick()
 
     expect(modset.removeMissing.value).toBe(true)
@@ -336,7 +344,7 @@ describe('useModrinthModset', () => {
     await flushPromises()
     expect(modset.isPopupVisible.value).toBe(true)
 
-    coreStore.currentProject = 'другой-профиль'
+    setProjectScope(coreStore, 'другой-профиль')
     await nextTick()
 
     expect(modset.isPopupVisible.value).toBe(false)

@@ -3,8 +3,9 @@ import { convert } from 'fontverter'
 import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT: string = path.resolve(import.meta.dir, '..')
+const ROOT: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR: string = path.join(ROOT, 'src/01-app/assets/fonts')
 export const CACHE_DIR: string = path.join(ROOT, 'node_modules/.cache/limacina-fonts')
 
@@ -96,7 +97,7 @@ export const SOURCES: FontSource[] = [
     family: 'Inter',
     slug: 'inter',
     url: 'https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf',
-    weights: [400, 500],
+    weights: [400, 500, 600, 700],
     axes: { opsz: 14 },
     note: 'UI и body тем default и lime (замена Untitled Sans / Inter Variable)',
   },
@@ -104,7 +105,7 @@ export const SOURCES: FontSource[] = [
     family: 'Onest',
     slug: 'onest',
     url: 'https://raw.githubusercontent.com/google/fonts/main/ofl/onest/Onest%5Bwght%5D.ttf',
-    weights: [400, 500],
+    weights: [400, 500, 600, 700],
     note: 'заголовки темы default (замена aeonikPro)',
   },
   {
@@ -247,22 +248,17 @@ interface Face {
   bytes: number
 }
 
-function renderScss(source: FontSource, faces: Face[]): string {
-  const lines: string[] = [
-    `/* ${source.family} — ${source.note}.`,
-    ' *',
-    ' * Сгенерировано `bun run fonts`, руками не править.',
-    ' * Подмножества: латиница, кириллица и общие спецсимволы.',
-    ' * Каждый файл — отдельный @font-face с unicode-range: несколько url()',
-    ' * в одном src это список фолбэков, браузер возьмёт только первый.',
-    ' */',
-    '',
-  ]
+function formatFamily(family: string): string {
+  return family.includes(' ') ? `"${family}"` : family
+}
+
+export function renderScss(source: FontSource, faces: Face[]): string {
+  const lines: string[] = []
 
   for (const face of faces) {
     lines.push(
       '@font-face {',
-      `  font-family: "${source.family}";`,
+      `  font-family: ${formatFamily(source.family)};`,
       '  font-style: normal;',
       `  font-weight: ${face.weight};`,
       '  font-display: swap;',

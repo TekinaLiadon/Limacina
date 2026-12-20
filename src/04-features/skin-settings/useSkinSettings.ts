@@ -1,7 +1,12 @@
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
-import { hasPngSignature, useAsyncRaceGuard } from '@/06-shared'
+import {
+  hasPngSignature,
+  useAsyncRaceGuard,
+  type SkinModelMode,
+  type UserContentItem,
+} from '@/06-shared'
 import { getProfileSkin, readSkinFile } from '@/06-shared/api'
-import { useCoreStore, useNotificationStore, type UserContentItem, type SkinModelMode } from '@/05-entities'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
 import { useSkinUserContent } from '@/04-features/user-content/useUserContent'
 import { useUserContentFile } from '@/04-features/user-content/useUserContentFile'
 import { createPreviewBlobHolder, runPreviewLoad } from '@/04-features/user-content/previewUrls'
@@ -12,6 +17,10 @@ import {
 
 const SKIN_SIZE_UNIT = 64
 const SKIN_TEXTURE_LOAD_ERROR = 'Не удалось загрузить текстуру скина'
+
+export interface SkinSettingsOptions {
+  active?: (() => boolean) | undefined
+}
 
 function assertSkinSize(width: number, height: number): void {
   const isSupported = width > 0 && height > 0
@@ -33,7 +42,7 @@ async function decodeSkinSize(blob: Blob): Promise<{ width: number; height: numb
   }
 }
 
-export function useSkinSettings() {
+export function useSkinSettings(options: SkinSettingsOptions = {}) {
   const coreStore = useCoreStore()
   const content = useSkinUserContent()
   const notification = useNotificationStore()
@@ -131,6 +140,7 @@ export function useSkinSettings() {
       previews.adopt(dataUrl)
     },
     errorMessage: content.errorMessage,
+    dropEnabled: options.active,
   })
 
   const handleUpload = async (): Promise<void> => {
@@ -158,7 +168,7 @@ export function useSkinSettings() {
   }
 
   const handleActivate = async (id: number): Promise<void> => {
-    await content.handleActivate(id)
+    if (!await content.handleActivate(id)) return
     await reloadSkinPreview()
   }
 

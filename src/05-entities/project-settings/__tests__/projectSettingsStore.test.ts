@@ -1,245 +1,139 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { ProjectConfig } from '../../core/types'
+import { useCoreStore, useProjectSettingsStore } from '@/05-entities'
+import type { ProjectConfig } from '@/06-shared'
 import { makeProjectConfig as projectConfigFixture } from '@/test-support/fixtures'
-import { projectSettingsFormFromConfig, useProjectSettingsStore, type ProjectSettingsForm } from '../projectSettingsStore'
+import { setProjectScope } from '@/test-support/projectScope'
+import {
+  emptyProjectSettingsDraft,
+  projectSettingsDraftFromConfig,
+} from '../projectSettingsDraft'
 
-const makeForm = (overrides: Partial<ProjectSettingsForm> = {}): ProjectSettingsForm => ({
-  projectName: 'Alpha',
-  mcVersion: '1.20.1',
-  modLoader: 'fabric',
-  loaderVersion: '0.15.0',
-  javaPath: '/java',
-  javaVersion: 21,
-  jvmArgs: '',
-  memoryRange: [1024, 4096],
-  cpuCores: null,
-  online: true,
-  initialized: true,
-  serverUrl: 'https://example.com',
-  autoJoinServer: false,
-  optionalMods: [],
-  ...overrides,
-})
+const seed = (overrides: Partial<ProjectConfig> = {}): void => {
+  const core = useCoreStore()
+  setProjectScope(core, 'Alpha')
+  core.setProjectConfig(projectConfigFixture({ projectName: 'Alpha', ...overrides }))
+}
 
 describe('useProjectSettingsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
-  it('starts with an empty unloading state', () => {
+  it('starts with an empty draft and not dirty', () => {
     const store = useProjectSettingsStore()
-    expect(store.config.projectName).toBe('')
-    expect(store.config.modLoader).toBe('vanilla')
-    expect(store.config.memoryRange).toEqual([512, 4096])
-    expect(store.config.cpuCores).toBeNull()
+
+    expect(store.config).toEqual(emptyProjectSettingsDraft())
     expect(store.isLoaded).toBe(false)
-    expect(store.isSaving).toBe(false)
-    expect(store.loadError).toBe('')
-    expect(store.loadedProject).toBe('')
-    expect(store.loadingProject).toBe('')
     expect(store.isDirty).toBe(false)
-  })
-
-  it('captures the baseline on load and tracks unsaved edits', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-
-    expect(store.isDirty).toBe(false)
-
-    store.config.jvmArgs = '-XX:+UseG1GC'
-    expect(store.isDirty).toBe(true)
-    expect(store.isFieldDirty('jvmArgs')).toBe(true)
     expect(store.isFieldDirty('javaPath')).toBe(false)
+  })
 
-    store.captureBaseline()
+  it('seeds the draft from the project config and clears the dirty state', () => {
+    const store = useProjectSettingsStore()
+    seed({
+      javaPath: '/java',
+      jvmArgs: ['-Xms512M', '-XX:+UseG1GC'],
+      minMemory: '-Xms512M',
+      maxMemory: '-Xmx4G',
+    })
+
+    expect(store.isLoaded).toBe(true)
+    expect(store.config.javaPath).toBe('/java')
+    expect(store.config.jvmArgs).toBe('-Xms512M, -XX:+UseG1GC')
+    expect(store.config.memoryRange).toEqual([512, 4096])
     expect(store.isDirty).toBe(false)
   })
 
-  it('tracks a cpu cores edit as dirty and back to auto', () => {
+  it('tracks the dirty fields of the draft', () => {
+    seed()
     const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
 
-    store.config.cpuCores = 4
+    expect(store.isDirty).toBe(false)
+    store.config.javaPath = '/edited'
     expect(store.isDirty).toBe(true)
-    expect(store.isFieldDirty('cpuCores')).toBe(true)
+    expect(store.isFieldDirty('javaPath')).toBe(true)
     expect(store.isFieldDirty('jvmArgs')).toBe(false)
 
-    store.config.cpuCores = null
+    store.config.javaPath = ''
     expect(store.isDirty).toBe(false)
   })
 
-  it('tracks the optional mods selection as a dirty field', () => {
+  it('does not mark the form dirty for fields outside the tracked set', () => {
+    seed()
     const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
 
-    store.config.optionalMods = ['optional-mods/opt.jar']
-    expect(store.isDirty).toBe(true)
-    expect(store.isFieldDirty('optionalMods')).toBe(true)
-    expect(store.isFieldDirty('autoJoinServer')).toBe(false)
+    store.config.javaVersion = 21
 
-    store.config.optionalMods = []
+    expect(store.config.javaVersion).toBe(21)
     expect(store.isDirty).toBe(false)
   })
 
-  it('resets the optional mods selection with the rest of the form on a new load', () => {
+  it('reseeds the draft when the project config is replaced', () => {
+    seed({ javaPath: '/java' })
+    const core = useCoreStore()
     const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm({ optionalMods: ['optional-mods/opt.jar'] }))
-
-    store.startLoading('Beta')
-
-    expect(store.config.optionalMods).toEqual([])
-    expect(store.isDirty).toBe(false)
-  })
-
-  it('keeps the dirty baseline across store re-accesses like a page remount', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-    store.config.javaPath = '/java/other'
-
-    const remounted = useProjectSettingsStore()
-    expect(remounted.isDirty).toBe(true)
-    expect(remounted.isFieldDirty('javaPath')).toBe(true)
-    expect(remounted.isFieldDirty('loaderVersion')).toBe(false)
-  })
-
-  it('drops the baseline while loading or on error', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-    store.config.memoryRange = [2048, 8192]
+    store.config.javaPath = '/edited'
     expect(store.isDirty).toBe(true)
 
-    store.startLoading('Beta')
-    expect(store.isDirty).toBe(false)
+    core.setProjectConfig(projectConfigFixture({ projectName: 'Alpha', javaPath: '/fresh' }))
 
-    store.applyError('Beta', 'Не удалось загрузить')
-    expect(store.isDirty).toBe(false)
-  })
-
-  it('ignores non-tracked fields when computing dirtiness', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-
-    store.config.mcVersion = '1.20.4'
-    store.config.serverUrl = 'https://changed.example.com'
+    expect(store.config.javaPath).toBe('/fresh')
     expect(store.isDirty).toBe(false)
   })
 
-  it('startLoading resets the error and the loaded flag', () => {
+  it('resets the draft when the project config is dropped', () => {
+    seed({ javaPath: '/java' })
+    const core = useCoreStore()
     const store = useProjectSettingsStore()
-    store.loadError = 'old'
-    store.isLoaded = true
-    store.startLoading('Alpha')
-    expect(store.loadingProject).toBe('Alpha')
-    expect(store.loadError).toBe('')
+    store.config.javaPath = '/edited'
+
+    core.dropProjectConfig('Alpha')
+
     expect(store.isLoaded).toBe(false)
-  })
-
-  it('startLoading drops the previous project form values', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-
-    store.startLoading('Beta')
-
-    expect(store.config.projectName).toBe('')
-    expect(store.config.mcVersion).toBe('')
-    expect(store.config.loaderVersion).toBe('')
-    expect(store.config.memoryRange).toEqual([512, 4096])
-    expect(store.config.cpuCores).toBeNull()
+    expect(store.config).toEqual(emptyProjectSettingsDraft())
     expect(store.isDirty).toBe(false)
   })
 
-  it('applyLoaded accepts the result for the project being loaded', () => {
+  it('keeps the loading, error and saving status per project', () => {
+    const core = useCoreStore()
+    setProjectScope(core, 'Alpha', ['Alpha', 'Beta'])
     const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-    expect(store.isLoaded).toBe(true)
-    expect(store.loadedProject).toBe('Alpha')
-    expect(store.loadingProject).toBe('')
-    expect(store.config.mcVersion).toBe('1.20.1')
-    expect(store.loadError).toBe('')
-  })
 
-  it('applyLoaded ignores a stale result after the target changed', () => {
-    const store = useProjectSettingsStore()
     store.startLoading('Alpha')
-    store.startLoading('Beta')
-    store.applyLoaded('Alpha', makeForm())
-    expect(store.isLoaded).toBe(false)
-    expect(store.loadedProject).toBe('')
-    expect(store.loadingProject).toBe('Beta')
-  })
+    expect(store.isLoading).toBe(true)
+    expect(store.isLoadingProject('Alpha')).toBe(true)
+    expect(store.isLoadingProject('Beta')).toBe(false)
 
-  it('applyError restores defaults and stores the message', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.applyLoaded('Alpha', makeForm())
-    store.startLoading('Beta')
-    store.applyError('Beta', 'Не удалось загрузить')
-    expect(store.isLoaded).toBe(false)
-    expect(store.loadedProject).toBe('')
-    expect(store.loadingProject).toBe('')
-    expect(store.loadError).toBe('Не удалось загрузить')
-    expect(store.config.projectName).toBe('')
-    expect(store.config.modLoader).toBe('vanilla')
-  })
-
-  it('applyError ignores a stale error after the target changed', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.startLoading('Beta')
-    store.applyError('Alpha', 'Поздняя ошибка')
-    expect(store.loadError).toBe('')
-    expect(store.loadingProject).toBe('Beta')
-  })
-
-  it('finishLoading clears the loading marker only for the current target', () => {
-    const store = useProjectSettingsStore()
-    store.startLoading('Alpha')
-    store.finishLoading('Beta')
-    expect(store.loadingProject).toBe('Alpha')
+    store.applyError('Alpha', 'locked')
     store.finishLoading('Alpha')
-    expect(store.loadingProject).toBe('')
-  })
+    expect(store.isLoading).toBe(false)
+    expect(store.loadError).toBe('locked')
 
-  it('tracks the saving flag', () => {
-    const store = useProjectSettingsStore()
-    store.startSaving()
+    setProjectScope(core, 'Beta', ['Alpha', 'Beta'])
+    expect(store.loadError).toBe('')
+    expect(store.isLoading).toBe(false)
+
+    store.startSaving('Beta')
     expect(store.isSaving).toBe(true)
-    store.finishSaving()
+    store.finishSaving('Beta')
     expect(store.isSaving).toBe(false)
   })
 
-  it('adoptLoaded fills the form without the loading guard', () => {
+  it('clears the previous error when a project starts loading again', () => {
+    const core = useCoreStore()
+    setProjectScope(core, 'Alpha')
     const store = useProjectSettingsStore()
-    store.adoptLoaded('Alpha', makeForm())
+    store.applyError('Alpha', 'locked')
 
-    expect(store.isLoaded).toBe(true)
-    expect(store.loadedProject).toBe('Alpha')
-    expect(store.loadingProject).toBe('')
-    expect(store.loadError).toBe('')
-    expect(store.isDirty).toBe(false)
-  })
-
-  it('adoptLoaded clears a stale error state', () => {
-    const store = useProjectSettingsStore()
-    store.applyError('Alpha', 'Не удалось загрузить')
-    store.adoptLoaded('Alpha', makeForm())
+    store.startLoading('Alpha')
 
     expect(store.loadError).toBe('')
-    expect(store.isLoaded).toBe(true)
+    expect(store.isLoading).toBe(true)
   })
 })
 
-describe('projectSettingsFormFromConfig', () => {
+describe('projectSettingsDraftFromConfig', () => {
   const makeConfig = (overrides: Partial<ProjectConfig> = {}): ProjectConfig =>
     projectConfigFixture({
       projectName: 'Alpha',
@@ -249,17 +143,17 @@ describe('projectSettingsFormFromConfig', () => {
       ...overrides,
     })
 
-  it('maps the config fields into the form defaults', () => {
-    const form = projectSettingsFormFromConfig(makeConfig())
-    expect(form.loaderVersion).toBe('')
-    expect(form.javaPath).toBe('')
-    expect(form.javaVersion).toBeNull()
-    expect(form.jvmArgs).toBe('')
-    expect(form.memoryRange).toEqual([512, 4096])
+  it('maps the config fields into the draft defaults', () => {
+    const draft = projectSettingsDraftFromConfig(makeConfig())
+    expect(draft.loaderVersion).toBe('')
+    expect(draft.javaPath).toBe('')
+    expect(draft.javaVersion).toBeNull()
+    expect(draft.jvmArgs).toBe('')
+    expect(draft.memoryRange).toEqual([512, 4096])
   })
 
   it('maps memory and jvm args into editable strings', () => {
-    const form = projectSettingsFormFromConfig(
+    const draft = projectSettingsDraftFromConfig(
       makeConfig({
         loaderVersion: '0.15.0',
         javaPath: '/java',
@@ -269,35 +163,35 @@ describe('projectSettingsFormFromConfig', () => {
         maxMemory: '-Xmx8192M',
       }),
     )
-    expect(form.loaderVersion).toBe('0.15.0')
-    expect(form.javaPath).toBe('/java')
-    expect(form.javaVersion).toBe(21)
-    expect(form.jvmArgs).toBe('-Xms512M, -XX:+UseG1GC')
-    expect(form.memoryRange).toEqual([2048, 8192])
+    expect(draft.loaderVersion).toBe('0.15.0')
+    expect(draft.javaPath).toBe('/java')
+    expect(draft.javaVersion).toBe(21)
+    expect(draft.jvmArgs).toBe('-Xms512M, -XX:+UseG1GC')
+    expect(draft.memoryRange).toEqual([2048, 8192])
   })
 
   it('falls back to default memory values for unreadable entries', () => {
-    const form = projectSettingsFormFromConfig(makeConfig({ minMemory: 'abc', maxMemory: '' }))
-    expect(form.memoryRange).toEqual([512, 4096])
+    const draft = projectSettingsDraftFromConfig(makeConfig({ minMemory: 'abc', maxMemory: '' }))
+    expect(draft.memoryRange).toEqual([512, 4096])
   })
 
   it('maps cpu cores with auto as the fallback', () => {
-    expect(projectSettingsFormFromConfig(makeConfig()).cpuCores).toBeNull()
-    expect(projectSettingsFormFromConfig(makeConfig({ cpuCores: null })).cpuCores).toBeNull()
-    expect(projectSettingsFormFromConfig(makeConfig({ cpuCores: 4 })).cpuCores).toBe(4)
+    expect(projectSettingsDraftFromConfig(makeConfig()).cpuCores).toBeNull()
+    expect(projectSettingsDraftFromConfig(makeConfig({ cpuCores: null })).cpuCores).toBeNull()
+    expect(projectSettingsDraftFromConfig(makeConfig({ cpuCores: 4 })).cpuCores).toBe(4)
   })
 
-  it('maps the optional mods selection into the form', () => {
-    const form = projectSettingsFormFromConfig(
+  it('maps the optional mods selection into the draft', () => {
+    const draft = projectSettingsDraftFromConfig(
       makeConfig({ optionalMods: ['optional-mods/opt.jar', 'optional-mods/other.jar'] }),
     )
-    expect(form.optionalMods).toEqual(['optional-mods/opt.jar', 'optional-mods/other.jar'])
+    expect(draft.optionalMods).toEqual(['optional-mods/opt.jar', 'optional-mods/other.jar'])
   })
 
   it('maps a config without an optional mods field to an empty selection', () => {
     const config = makeConfig()
     delete (config as Partial<ProjectConfig>).optionalMods
 
-    expect(projectSettingsFormFromConfig(config).optionalMods).toEqual([])
+    expect(projectSettingsDraftFromConfig(config).optionalMods).toEqual([])
   })
 })

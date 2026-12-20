@@ -1,4 +1,4 @@
-import type { ModLoaderKind } from './types/index'
+import type { ModLoaderKind } from '@/06-shared'
 
 export const LOADER_LABELS: Record<ModLoaderKind, string> = {
   vanilla: 'Vanilla',

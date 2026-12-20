@@ -60,6 +60,7 @@ export interface UserContentItem {
   model?: string | null
   active?: boolean
   format?: ModelFormat
+  createdAt?: string | null
 }
 
 export type SkinModelMode = 'classic' | 'slim'
@@ -96,6 +97,8 @@ export interface ProjectConfig {
   serverUrl: string | null
   autoJoinServer: boolean
   optionalMods: string[]
+  syncFolders: string[]
+  additiveFolders: string[]
 }
 
 export type ModLoaderKind = 'vanilla' | 'fabric' | 'forge' | 'neoforge'
@@ -124,6 +127,20 @@ export interface IntegrityReport {
   repaired: number
   missing: number
   failed: string[]
+}
+
+export type ReadinessState = 'ready' | 'not_ready' | 'error' | 'not_needed'
+
+export interface ReadinessNode {
+  state: ReadinessState
+  reason: string | null
+}
+
+export interface LaunchReadiness {
+  project: string
+  java: ReadinessNode
+  files: ReadinessNode
+  mods: ReadinessNode
 }
 
 export type GameCloudsMode = 'true' | 'fast' | 'false'

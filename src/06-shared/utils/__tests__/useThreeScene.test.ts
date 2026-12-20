@@ -4,6 +4,8 @@ import * as THREE from 'three'
 import { withSetup } from '@/test-support/withSetup'
 import { useThreeScene } from '../useThreeScene'
 
+const rendererOptions = vi.hoisted(() => [] as (Record<string, unknown> | undefined)[])
+
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>()
   class FakeWebGLRenderer {
@@ -13,6 +15,9 @@ vi.mock('three', async (importOriginal) => {
     render = vi.fn()
     dispose = vi.fn()
     forceContextLoss = vi.fn()
+    constructor(options?: Record<string, unknown>) {
+      rendererOptions.push(options)
+    }
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer }
 })
@@ -71,6 +76,18 @@ describe('useThreeScene', () => {
 
     unmount()
     expect(result.camera.value).toBeNull()
+  })
+
+  it('keeps the canvas transparent and the scene without a background for the transparent option', () => {
+    const container = ref<HTMLDivElement | null>(document.createElement('div'))
+    const { result, unmount } = withSetup(() => useThreeScene(container, { background: 'transparent' }))
+
+    expect(result.scene.value?.background).toBeNull()
+    expect(rendererOptions[rendererOptions.length - 1]?.alpha).toBe(true)
+    document.documentElement.setAttribute('data-theme', 'default-light')
+    expect(result.scene.value?.background).toBeNull()
+    document.documentElement.removeAttribute('data-theme')
+    unmount()
   })
 
   it('accepts a numeric scene background', () => {

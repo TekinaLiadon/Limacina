@@ -7,6 +7,7 @@ export type {
   ServerStatus,
   StepEvent,
   UserContentItem,
+  ModelFormat,
   SkinModelMode,
   SessionInfo,
   ConsoleLog,
@@ -17,6 +18,11 @@ export type {
   JavaProbe,
   GameExitInfo,
   IntegrityReport,
+  ReadinessState,
+  ReadinessNode,
+  LaunchReadiness,
+  GameCloudsMode,
+  GameChatVisibility,
   GameOptions,
   GameOptionsData,
   LauncherSettingsPayload,
@@ -26,27 +32,23 @@ export type {
 } from './ipc'
 
 export type {
+  ModrinthSearchHit,
   ModrinthSearchResult,
+  ModrinthSide,
+  ModrinthVersionType,
+  ModrinthVersion,
   ModrinthProjectDetails,
   ModrinthInstalledMod,
   ModrinthUpdateCheck,
   ModrinthInstallResult,
   ModrinthExportMod,
   ModrinthExportReport,
+  ModrinthModsetStatus,
+  ModrinthModsetEntry,
   ModrinthImportPreview,
   ModrinthImportReport,
+  ModrinthRemovalFailure,
 } from './modrinth'
-
-export interface InputOptions {
-  placeholder?: string
-  type?: 'text' | 'password' | 'number'
-  label?: string
-  list?: string[]
-  readonly?: boolean
-  disabled?: boolean
-  size?: 'default' | 'compact'
-  align?: 'start' | 'center'
-}
 
 export interface DropdownOption {
   title: string
@@ -54,7 +56,26 @@ export interface DropdownOption {
   img?: string
 }
 
-export type IconType = 'home' | 'referrals' | 'settings' | 'puzzle' | 'chevron-down' | 'arrow-right' | 'console'
+export type IconType = 'home' | 'referrals' | 'settings' | 'puzzle' | 'chevron-down' | 'arrow-right' | 'console' | 'copy' | 'trash' | 'upload' | 'download' | 'refresh' | 'lock' | 'play' | 'pause' | 'stop' | 'search' | 'moon' | 'sun' | 'plus' | 'minus' | 'rotate-left' | 'rotate-right' | 'rotate-up' | 'rotate-down' | 'auto-rotate' | 'reset-view' | 'fullscreen' | 'collapse' | 'repeat'
+
+export type NotificationTone = 'neutral' | 'success' | 'error' | 'accent'
+
+export type ConfirmTone = 'default' | 'danger'
+
+export interface ConfirmOptions {
+  confirmLabel?: string
+  cancelLabel?: string
+  tone?: ConfirmTone
+}
+
+export interface SegmentedOption<K extends string = string> {
+  value: K
+  label: string
+  count?: number | string | undefined
+  tooltip?: string | undefined
+  ariaLabel?: string | undefined
+  disabled?: boolean | undefined
+}
 
 export interface ViewerControls {
   minZoom: number

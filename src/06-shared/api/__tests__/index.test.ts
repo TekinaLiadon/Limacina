@@ -7,6 +7,7 @@ import {
   authRefresh,
   authRegister,
   cancelAlternativeJava,
+  cancelLaunch,
   changePassword,
   checkFilesIntegrity,
   checkUpdate,
@@ -24,7 +25,7 @@ import {
   downloadJava,
   downloadMinecraft,
   downloadServerFile,
-  downloadServerMods,
+  downloadServerAdditive,
   downloadServerSync,
   exitLauncher,
   getAppInitData,
@@ -34,6 +35,7 @@ import {
   getGameState,
   getJavaDistributions,
   getJavaVersion,
+  getLaunchReadiness,
   getLaunchState,
   getLauncherVersions,
   getLoaderVersions,
@@ -90,6 +92,7 @@ import {
   savePlayerModel,
   saveSettingsProject,
   saveTheme,
+  selectJavaFolder,
   setActiveSkin,
   setInitialized,
   setWindowBackgroundColor,
@@ -99,7 +102,7 @@ import {
   uploadModel,
   uploadSkin,
 } from '../index'
-import type { GameOptions, LauncherSettingsPayload } from '../../types'
+import type { GameOptions, LauncherSettingsPayload, LaunchReadiness } from '../../types'
 import { makeProjectConfig } from '@/test-support/fixtures'
 
 const eventApi = vi.hoisted(() => ({ listen: vi.fn() }))
@@ -269,6 +272,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'loadSettingsProject', call: () => loadSettingsProject('proj'), command: 'load_settings_project', args: { projectName: 'proj' } },
   { label: 'saveSettingsProject', call: () => saveSettingsProject(projectConfig), command: 'save_settings_project', args: { config: projectConfig } },
   { label: 'probeJava', call: () => probeJava('/jvm/bin/java'), command: 'probe_java_version', args: { path: '/jvm/bin/java' } },
+  { label: 'selectJavaFolder', call: () => selectJavaFolder(), command: 'select_java_folder', args: {} },
   { label: 'availableCpuCores', call: () => availableCpuCores(), command: 'available_cpu_cores', args: {} },
   { label: 'saveLauncherConfig', call: () => saveLauncherConfig('/games'), command: 'save_launcher_config', args: { parentPath: '/games' } },
   { label: 'saveLauncherSettings', call: () => saveLauncherSettings(launcherSettings), command: 'save_launcher_settings', args: { settings: launcherSettings } },
@@ -303,8 +307,8 @@ const invokeCases: InvokeCase[] = [
   { label: 'changePassword', call: () => changePassword('proj', 'old', 'new'), command: 'change_password', args: { projectName: 'proj', oldPassword: 'old', newPassword: 'new' } },
   { label: 'downloadJava', call: () => downloadJava(), command: 'download_java', args: {} },
   { label: 'downloadServerFile', call: () => downloadServerFile(), command: 'download_server_file', args: {} },
+  { label: 'downloadServerAdditive', call: () => downloadServerAdditive(), command: 'download_server_additive', args: {} },
   { label: 'downloadMinecraft with options', call: () => downloadMinecraft(gameOptions), command: 'download_minecraft', args: { options: gameOptions } },
-  { label: 'downloadServerMods', call: () => downloadServerMods(), command: 'download_server_mods', args: {} },
   { label: 'downloadServerSync', call: () => downloadServerSync(), command: 'download_server_sync', args: {} },
   { label: 'startMinecraft', call: () => startMinecraft(), command: 'start_minecraft', args: {} },
   { label: 'getStartupLogs', call: () => getStartupLogs(), command: 'get_startup_logs', args: {} },
@@ -327,6 +331,7 @@ const invokeCases: InvokeCase[] = [
   { label: 'getJavaVersion', call: () => getJavaVersion('1.20.1'), command: 'get_java_version', args: { mcVersion: '1.20.1' } },
   { label: 'downloadAlternativeJava', call: () => downloadAlternativeJava('temurin', '17', true), command: 'download_alternative_java', args: { distribution: 'temurin', javaVersion: '17', replaceDefault: true } },
   { label: 'cancelAlternativeJava', call: () => cancelAlternativeJava(), command: 'cancel_alternative_java', args: {} },
+  { label: 'cancelLaunch', call: () => cancelLaunch(), command: 'cancel_launch', args: {} },
   { label: 'modrinthSearch', call: () => modrinthSearch({ query: 'sodium', index: 'relevance', categories: ['performance'], offset: 20 }), command: 'modrinth_search', args: { query: 'sodium', index: 'relevance', categories: ['performance'], offset: 20 } },
   { label: 'modrinthProject', call: () => modrinthProject('sodium'), command: 'modrinth_project', args: { id: 'sodium' } },
   { label: 'modrinthInstalled', call: () => modrinthInstalled(), command: 'modrinth_installed', args: {} },
@@ -372,6 +377,32 @@ describe('invoke wrappers', () => {
     await downloadMinecraft()
 
     expect(invoke).toHaveBeenCalledWith('download_minecraft', { options: null }, undefined)
+  })
+})
+
+describe('getLaunchReadiness', () => {
+  let invoke: TauriInternals['invoke']
+
+  beforeEach(() => {
+    ;({ invoke } = setInternals())
+  })
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  })
+
+  it('calls get_launch_readiness without arguments and returns the typed answer as is', async () => {
+    const readiness: LaunchReadiness = {
+      project: 'Cordelia',
+      java: { state: 'ready', reason: null },
+      files: { state: 'not_ready', reason: 'Файлы не установлены' },
+      mods: { state: 'error', reason: 'Не удалось получить список модов за 5 секунд' },
+    }
+    invoke.mockResolvedValue(readiness)
+
+    await expect(getLaunchReadiness()).resolves.toEqual(readiness)
+    expect(invoke).toHaveBeenCalledOnce()
+    expect(invoke).toHaveBeenCalledWith('get_launch_readiness', {}, undefined)
   })
 })
 
@@ -446,14 +477,34 @@ describe('raw-body wrappers', () => {
     })
   })
 
-  it('saveOfflineSkin serializes the file bytes into a JSON array', async () => {
-    await saveOfflineSkin('proj', new Uint8Array([9, 0, 255]), 'slim')
+  it('saveOfflineSkin sends the bytes as the raw body with project and model headers', async () => {
+    const bytes = new Uint8Array([9, 0, 255])
 
-    expect(invoke).toHaveBeenCalledWith(
-      'save_offline_skin',
-      { projectName: 'proj', model: 'slim', fileData: [9, 0, 255] },
-      undefined,
-    )
+    await saveOfflineSkin('proj', bytes, 'slim')
+
+    expect(invoke).toHaveBeenCalledOnce()
+    const [command, body, options] = invoke.mock.calls[0]!
+    expect(command).toBe('save_offline_skin')
+    expect(body).toBe(bytes)
+    expect(options).toEqual({
+      headers: { 'Project-Name': 'proj', 'Skin-Model': 'slim' },
+    })
+  })
+
+  it('saveOfflineSkin keeps the payload size equal to the file and percent-encodes the project name', async () => {
+    const bytes = new Uint8Array(512 * 1024).fill(0x89)
+
+    await saveOfflineSkin('Мой проект', bytes, 'classic')
+
+    const [, body, options] = invoke.mock.calls[0]!
+    expect(body).toBe(bytes)
+    expect((body as Uint8Array).byteLength).toBe(bytes.byteLength)
+    expect(options).toEqual({
+      headers: {
+        'Project-Name': encodeURIComponent('Мой проект'),
+        'Skin-Model': 'classic',
+      },
+    })
   })
 })
 

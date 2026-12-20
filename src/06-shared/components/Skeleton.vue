@@ -30,12 +30,10 @@ const rootClass = computed((): string[] => {
   return classes
 })
 
-const rootStyle = computed((): Record<string, string> => {
-  const style: Record<string, string> = {}
-  if (props.width) style.width = props.width
-  if (props.height && props.variant !== 'list-item') style.height = props.height
-  return style
-})
+const rootStyle = computed((): Record<string, string | undefined> => ({
+  width: props.width || undefined,
+  height: props.variant === 'list-item' ? undefined : props.height || undefined,
+}))
 </script>
 
 <template>
@@ -70,7 +68,8 @@ const rootStyle = computed((): Record<string, string> => {
   overflow: hidden;
   border-radius: var(--radius-badge);
   background: var(--surface-subtle);
-  box-shadow: var(--elevation-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  opacity: 0.6;
 
   &::after {
     content: '';
@@ -92,7 +91,7 @@ const rootStyle = computed((): Record<string, string> => {
     }
 
     &--square {
-      border-radius: var(--radius-button);
+      border-radius: var(--radius-card);
     }
   }
 
@@ -110,7 +109,8 @@ const rootStyle = computed((): Record<string, string> => {
     height: calc(var(--text-body-sm) * var(--leading-body-sm));
     width: 100%;
     border-radius: var(--radius-badge);
-    background: var(--surface-light);
+    background: var(--surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
 
     &--short {
       width: 60%;

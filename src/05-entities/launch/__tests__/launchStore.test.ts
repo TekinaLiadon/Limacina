@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { STEP_IDS, type StepPlanItem } from '@/06-shared'
-import { useLaunchStore, type StepEvent } from '@/05-entities'
+import { STEP_IDS, type StepPlanItem, type StepEvent } from '@/06-shared'
+import { useLaunchStore } from '@/05-entities'
 
 const PLAN: StepPlanItem[] = [
   { key: STEP_IDS.javaCheck, label: 'Проверка Java' },

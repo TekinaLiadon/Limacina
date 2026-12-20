@@ -1,3 +1,5 @@
+$input-row-container: 420px;
+
 @mixin media-under-lg {
   @media (width <= 991px) {
     @content;

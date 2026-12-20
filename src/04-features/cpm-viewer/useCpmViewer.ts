@@ -12,6 +12,7 @@ export interface CpmViewerOptions {
   onPlayingChanged?: (playing: boolean) => void
   onAnimationFinished?: () => void
   onTextureError?: (url: string) => void
+  background?: number | string | undefined
 }
 
 export function useCpmViewer(
@@ -66,6 +67,7 @@ export function useCpmViewer(
       onTextureError: (url: string): void => {
         options.onTextureError?.(url)
       },
+      background: options.background,
     },
   )
 

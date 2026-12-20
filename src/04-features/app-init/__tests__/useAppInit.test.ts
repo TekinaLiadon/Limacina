@@ -6,13 +6,11 @@ import {
   useOptionalModsStore,
   useProjectSettingsStore,
   useSettingsStore,
-  type AppInitData,
-  type LauncherConfig,
-  type UpdateInfo,
 } from '@/05-entities'
+import type { AppInitData, UpdateInfo } from '@/06-shared'
 import { useAppInit } from '../useAppInit'
 import { withSetup } from '@/test-support/withSetup'
-import { makeProjectConfig } from '@/test-support/fixtures'
+import { makeLauncherConfig, makeProjectConfig } from '@/test-support/fixtures'
 
 const api = vi.hoisted(() => ({
   applyUpdateCmd: vi.fn(),
@@ -44,26 +42,6 @@ vi.mock('@/04-features/theme/preloadThemeFonts', () => ({
 vi.mock('vue-router', () => ({
   useRouter: (): { replace: (route: unknown) => void; push: (route: unknown) => void } => router,
 }))
-
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
 
 const makeInitData = (overrides: Partial<AppInitData> = {}): AppInitData => ({
   launcherName: 'Limacina',
@@ -139,10 +117,10 @@ describe('useAppInit', () => {
     await runInit()
 
     expect(api.loadSettingsProject).toHaveBeenCalledTimes(1)
+    const core = useCoreStore()
     const settings = useProjectSettingsStore()
     expect(settings.isLoaded).toBe(true)
-    expect(settings.loadedProject).toBe('proj')
-    expect(settings.config.projectName).toBe('proj')
+    expect(core.projectConfig?.projectName).toBe('proj')
     expect(settings.isDirty).toBe(false)
   })
 
@@ -195,7 +173,7 @@ describe('useAppInit', () => {
 
     expect(api.loadSettingsProject).toHaveBeenCalledTimes(1)
     expect(api.loadSettingsProject).toHaveBeenCalledWith('beta')
-    expect(useProjectSettingsStore().loadedProject).toBe('beta')
+    expect(useCoreStore().projectConfig?.projectName).toBe('beta')
   })
 
   it('routes to the setup screen when there is no launcher config', async () => {
@@ -301,7 +279,7 @@ describe('useAppInit', () => {
     expect(app.preloaderText()).toBe('Загрузка...')
     expect(useNotificationStore().message).toBe('Не удалось обновить лаунчер: download failed')
     expect(api.getAppInitData).toHaveBeenCalledTimes(2)
-    expect(useProjectSettingsStore().loadedProject).toBe('proj')
+    expect(useCoreStore().projectConfig?.projectName).toBe('proj')
     expect(useCoreStore().isLoading).toBe(false)
   })
 

@@ -11,13 +11,36 @@ const DEFAULT_ELEVATION = 13
 const ZOOM_STEP_FACTOR = 1.25
 export const MIN_ZOOM_PERCENT = 10
 export const DEFAULT_VIEWER_MIN_ZOOM = 5
+const FULL_TURN = 360
+const DEFAULT_FIT_DISTANCE = 22
+
+export function zoomPercent(fitDistance: number, zoomLevel: number): number {
+  return Math.max(MIN_ZOOM_PERCENT, Math.round((fitDistance / zoomLevel) * 100))
+}
+
+function stepZoomIn(minZoom: number, zoomLevel: number): number {
+  return Math.max(minZoom, zoomLevel / ZOOM_STEP_FACTOR)
+}
+
+function stepZoomOut(fitDistance: number, zoomLevel: number): number {
+  const maxDistance = fitDistance * (100 / MIN_ZOOM_PERCENT)
+  return Math.min(maxDistance, zoomLevel * ZOOM_STEP_FACTOR)
+}
+
+function clampElevation(elevation: number): number {
+  return Math.min(ELEVATION_MAX, Math.max(ELEVATION_MIN, elevation))
+}
+
+function normalizeYaw(yaw: number): number {
+  return ((yaw % FULL_TURN) + FULL_TURN) % FULL_TURN
+}
 
 function createViewerControls(getMinZoom: () => number, defaultYaw: number = 0): ViewerControls {
-  const zoomLevel = ref<number>(22)
+  const zoomLevel = ref<number>(DEFAULT_FIT_DISTANCE)
   const rotationY = ref<number>(defaultYaw)
   const rotationX = ref<number>(DEFAULT_ELEVATION)
   const autoRotate = ref<boolean>(false)
-  const fitDistance = ref<number>(22)
+  const fitDistance = ref<number>(DEFAULT_FIT_DISTANCE)
 
   return {
     get minZoom(): number {
@@ -29,23 +52,22 @@ function createViewerControls(getMinZoom: () => number, defaultYaw: number = 0):
     autoRotate,
     fitDistance,
     zoomIn: (): void => {
-      zoomLevel.value = Math.max(getMinZoom(), zoomLevel.value / ZOOM_STEP_FACTOR)
+      zoomLevel.value = stepZoomIn(getMinZoom(), zoomLevel.value)
     },
     zoomOut: (): void => {
-      const maxDistance = fitDistance.value * (100 / MIN_ZOOM_PERCENT)
-      zoomLevel.value = Math.min(maxDistance, zoomLevel.value * ZOOM_STEP_FACTOR)
+      zoomLevel.value = stepZoomOut(fitDistance.value, zoomLevel.value)
     },
     rotateLeft: (): void => {
-      rotationY.value = (((rotationY.value - ROTATE_STEP) % 360) + 360) % 360
+      rotationY.value = normalizeYaw(rotationY.value - ROTATE_STEP)
     },
     rotateRight: (): void => {
-      rotationY.value = (rotationY.value + ROTATE_STEP) % 360
+      rotationY.value = normalizeYaw(rotationY.value + ROTATE_STEP)
     },
     rotateUp: (): void => {
-      rotationX.value = Math.min(ELEVATION_MAX, rotationX.value + ELEVATION_STEP)
+      rotationX.value = clampElevation(rotationX.value + ELEVATION_STEP)
     },
     rotateDown: (): void => {
-      rotationX.value = Math.max(ELEVATION_MIN, rotationX.value - ELEVATION_STEP)
+      rotationX.value = clampElevation(rotationX.value - ELEVATION_STEP)
     },
     resetZoom: (): void => {
       zoomLevel.value = fitDistance.value

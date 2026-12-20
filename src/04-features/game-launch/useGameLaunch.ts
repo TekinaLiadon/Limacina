@@ -1,7 +1,20 @@
 import { computed } from 'vue'
-import { useCoreStore, useGameOptionsStore, useLaunchStore, useNotificationStore, LOADER_LABELS, type ProjectConfig, type StepProgressItem } from '@/05-entities'
-import { getErrorMessage, initializeProject, setInitialized, clearInstallJournal, loadInstallJournal, recordInstallStep, downloadJava, downloadServerFile, downloadMinecraft, downloadServerMods, downloadServerSync, startMinecraft, exitLauncher } from '@/06-shared/api'
-import { reportError, STEP_IDS, stepPlanItems, type StepPlanItem } from '@/06-shared'
+import {
+  useCoreStore,
+  useGameOptionsStore,
+  useLaunchStore,
+  useNotificationStore,
+  LOADER_LABELS,
+} from '@/05-entities'
+import { getErrorMessage, initializeProject, setInitialized, clearInstallJournal, loadInstallJournal, recordInstallStep, downloadJava, downloadServerFile, downloadServerAdditive, downloadMinecraft, downloadServerSync, startMinecraft, exitLauncher } from '@/06-shared/api'
+import {
+  reportError,
+  STEP_IDS,
+  stepPlanItems,
+  type StepPlanItem,
+  type ProjectConfig,
+  type StepProgressItem,
+} from '@/06-shared'
 import { useLaunchStepsStream } from './useLaunchStepsStream'
 
 type StepAction = () => Promise<void>
@@ -19,18 +32,29 @@ const SERVER_FILES_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.filesDownload,
 ])
 
+const ADDITIVE_STEPS: StepPlanItem[] = stepPlanItems([
+  STEP_IDS.additiveList,
+  STEP_IDS.additiveDownload,
+])
+
 const SYNC_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.syncList,
   STEP_IDS.syncDownload,
 ])
 
-const MODS_STEPS: StepPlanItem[] = stepPlanItems([
-  STEP_IDS.modsList,
-  STEP_IDS.modsDownload,
+const OPTIONAL_MODS_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.modsOptionalList,
   STEP_IDS.modsOptionalDownload,
-  STEP_IDS.modsClean,
 ])
+
+const SYNC_CLEAN_STEPS: StepPlanItem[] = stepPlanItems([STEP_IDS.syncClean])
+
+function syncSteps(config: ProjectConfig): StepPlanItem[] {
+  const steps: StepPlanItem[] = [...SYNC_STEPS]
+  if (config.modLoader !== 'vanilla') steps.push(...OPTIONAL_MODS_STEPS)
+  steps.push(...SYNC_CLEAN_STEPS)
+  return steps
+}
 
 const MINECRAFT_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.mcManifest,
@@ -63,10 +87,8 @@ function buildInstallSteps(config: ProjectConfig, installMinecraft: StepAction):
   const steps: ActionStep[] = [{ key: 'install.java', plan: JAVA_STEPS, action: downloadJava }]
   if (config.online) {
     steps.push({ key: 'install.files', plan: SERVER_FILES_STEPS, action: downloadServerFile })
-    steps.push({ key: 'install.sync', plan: SYNC_STEPS, action: downloadServerSync })
-    if (config.modLoader !== 'vanilla') {
-      steps.push({ key: 'install.mods', plan: MODS_STEPS, action: downloadServerMods })
-    }
+    steps.push({ key: 'install.additive', plan: ADDITIVE_STEPS, action: downloadServerAdditive })
+    steps.push({ key: 'install.sync', plan: syncSteps(config), action: downloadServerSync })
   }
   steps.push({
     key: 'install.minecraft',
@@ -80,10 +102,8 @@ function buildInstallSteps(config: ProjectConfig, installMinecraft: StepAction):
 function buildLaunchPlan(config: ProjectConfig): StepPlanItem[] {
   const plan: StepPlanItem[] = []
   if (config.online) {
-    plan.push(...SYNC_STEPS)
-    if (config.modLoader !== 'vanilla') {
-      plan.push(...MODS_STEPS)
-    }
+    plan.push(...ADDITIVE_STEPS)
+    plan.push(...syncSteps(config))
   }
   plan.push(...LAUNCH_STEPS)
   return plan
@@ -92,10 +112,8 @@ function buildLaunchPlan(config: ProjectConfig): StepPlanItem[] {
 function buildLaunchActions(config: ProjectConfig): ActionStep[] {
   const steps: ActionStep[] = []
   if (config.online) {
+    steps.push({ key: null, plan: [], action: downloadServerAdditive })
     steps.push({ key: null, plan: [], action: downloadServerSync })
-    if (config.modLoader !== 'vanilla') {
-      steps.push({ key: null, plan: [], action: downloadServerMods })
-    }
   }
   steps.push({ key: null, plan: [], action: LAUNCH_ACTION })
   return steps
@@ -103,7 +121,7 @@ function buildLaunchActions(config: ProjectConfig): ActionStep[] {
 
 function buildInstallFingerprint(config: ProjectConfig): string {
   return [
-    'v1',
+    'v3',
     config.mcVersion,
     config.modLoader,
     config.loaderVersion ?? '',

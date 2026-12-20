@@ -1,7 +1,12 @@
 import { computed, ref, type ComputedRef } from 'vue'
 import { getErrorMessage, getStartupLogs, listenGameConsole } from '@/06-shared/api'
-import { createSingletonListeners, reportError } from '@/06-shared'
-import type { ConsoleLog } from '@/05-entities'
+import {
+  createSingletonListeners,
+  reportError,
+  stripAnsi,
+  type ConsoleLog,
+} from '@/06-shared'
+
 
 const logs = ref<ConsoleLog[]>([])
 const sessionLogs = ref<Record<string, ConsoleLog[]>>({})
@@ -9,13 +14,6 @@ const streamError = ref<string>('')
 const LOG_LIMIT = 2000
 const FLUSH_INTERVAL = 500
 const FLUSH_BATCH = 100
-
-const stripAnsi = (str: string): string => {
-  return str
-    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '')
-    .replace(/\x1B\].*?(?:\x07|\x1B\\)/g, '')
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
-}
 
 const cleanLog = (log: ConsoleLog): ConsoleLog => ({
   line: stripAnsi(log.line),
@@ -146,8 +144,8 @@ export function useConsoleStream(): {
       rawBacklog.length = 0
       capLines(buffer)
     }
-    flushBuffer()
-    scheduleFlush()
+    while (buffer.length > 0) flushBuffer()
+    if (buffer.length > 0) scheduleFlush()
   }
 
   return {

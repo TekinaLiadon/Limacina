@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { applyUpdateCmd, getLauncherVersions } from '@/06-shared/api'
-import { useCoreStore, useNotificationStore, type UpdateInfo } from '@/05-entities'
+import { useCoreStore, useNotificationStore } from '@/05-entities'
+import type { UpdateInfo } from '@/06-shared'
 import { useLauncherUpdate } from '../useLauncherUpdate'
 import { withSetup } from '@/test-support/withSetup'
 
@@ -263,5 +264,20 @@ describe('useLauncherUpdate', () => {
     await update.handleApplyVersion()
 
     expect(applyUpdateCmd).not.toHaveBeenCalled()
+  })
+
+  it('disables the apply when the version list is empty even after an earlier selection', async () => {
+    useCoreStore().version = '1.2.3'
+    vi.mocked(getLauncherVersions)
+      .mockResolvedValueOnce([makeVersion('1.2.3'), makeVersion('1.3.0')])
+      .mockResolvedValueOnce([])
+    const update = setupUpdate()
+    await vi.waitFor(() => expect(update.versions.value).toHaveLength(2))
+    update.selectVersion('1.3.0')
+
+    await update.retryLoad()
+
+    expect(update.versions.value).toEqual([])
+    expect(update.isApplyDisabled.value).toBe(true)
   })
 })

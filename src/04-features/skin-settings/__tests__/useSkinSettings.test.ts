@@ -17,11 +17,12 @@ import {
   useAccountsStore,
   useCoreStore,
   useNotificationStore,
-  type UserContentItem,
 } from '@/05-entities'
+import type { UserContentItem } from '@/06-shared'
 import { useSkinSettings } from '../useSkinSettings'
 import { withSetup } from '@/test-support/withSetup'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -85,7 +86,7 @@ describe('useSkinSettings', () => {
     createImageBitmapMock.mockClear()
     createObjectURLMock.mockClear()
     revokeObjectURLMock.mockClear()
-    useCoreStore().currentProject = 'proj'
+    setProjectScope(useCoreStore(), 'proj')
   })
 
   afterEach(() => {
@@ -99,7 +100,7 @@ describe('useSkinSettings', () => {
 
   const goOnline = (): void => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    core.setProjectConfig(makeProjectConfig({ online: true }))
     useAccountsStore().session = { uuid: 'u-1', username: 'alice' }
   }
 
@@ -138,7 +139,7 @@ describe('useSkinSettings', () => {
   })
 
   it('does not touch the offline skin storage for an offline project', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    useCoreStore().setProjectConfig(makeProjectConfig({ online: false }))
     const skins = setupSkins()
     await vi.waitFor(() => expect(skins.isSkinLoading.value).toBe(false))
 
@@ -282,6 +283,36 @@ describe('useSkinSettings', () => {
     expect(getProfileSkin).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the current preview and surfaces the error when activation fails', async () => {
+    goOnline()
+    vi.mocked(listSkins).mockResolvedValue([makeSkin(1, true)])
+    vi.mocked(setActiveSkin).mockRejectedValue(new Error('denied'))
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.skinUrl.value).not.toBe(''))
+
+    await skins.handleActivate(2)
+
+    expect(skins.errorMessage.value).toBe('denied')
+    expect(skins.hasSkin.value).toBe(true)
+    expect(getProfileSkin).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the current preview and surfaces the error when deletion fails', async () => {
+    goOnline()
+    vi.mocked(listSkins).mockResolvedValue([makeSkin(1, true)])
+    vi.mocked(deleteSkin).mockRejectedValue(new Error('denied'))
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.skinUrl.value).not.toBe(''))
+
+    const pending = skins.handleDelete(1)
+    useNotificationStore().resolvePopup(true)
+    await pending
+
+    expect(skins.errorMessage.value).toBe('denied')
+    expect(skins.hasSkin.value).toBe(true)
+    expect(getProfileSkin).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the latest preview when activation responses race', async () => {
     goOnline()
     let activeId = 1
@@ -328,12 +359,12 @@ describe('useSkinSettings', () => {
     goOnline()
     vi.mocked(listSkins).mockResolvedValue([makeSkin(1, true)])
     const core = useCoreStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     const skins = setupSkins()
     await vi.waitFor(() => expect(skins.skinUrl.value).toBe('blob:mock-url'))
     expect(skins.uploadedSkins.value).toHaveLength(1)
 
-    core.currentProject = 'other'
+    setProjectScope(core, 'other')
     useAccountsStore().clearSessionState()
     await vi.waitFor(() => expect(skins.skinUrl.value).toBe(''))
 
@@ -354,11 +385,11 @@ describe('useSkinSettings', () => {
         }),
     )
     const core = useCoreStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     const skins = setupSkins()
     await vi.waitFor(() => expect(getProfileSkin).toHaveBeenCalled())
 
-    core.currentProject = 'other'
+    setProjectScope(core, 'other')
     useAccountsStore().clearSessionState()
     await nextTick()
     releaseBytes(new Uint8Array([1, 2, 3]))

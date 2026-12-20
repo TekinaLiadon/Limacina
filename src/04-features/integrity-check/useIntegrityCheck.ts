@@ -1,7 +1,22 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
-import { useCoreStore, useLaunchStore, useNotificationStore, type IntegrityReport, type StepEvent, type StepProgressItem } from '@/05-entities'
+import { useCoreStore, useLaunchStore, useNotificationStore } from '@/05-entities'
 import { checkFilesIntegrity, getErrorMessage, listenIntegritySteps, type UnlistenFn } from '@/06-shared/api'
-import { applyStepEvent, captureProjectScope, computeStepProgress, createStepItem, formatCount, reportError, STEP_IDS, stepPlanItems, type PluralForms, type ProjectScope, type StepPlanItem } from '@/06-shared'
+import {
+  applyStepEvent,
+  captureProjectScope,
+  computeStepProgress,
+  createStepItem,
+  formatCount,
+  reportError,
+  STEP_IDS,
+  stepPlanItems,
+  type PluralForms,
+  type ProjectScope,
+  type StepPlanItem,
+  type IntegrityReport,
+  type StepEvent,
+  type StepProgressItem,
+} from '@/06-shared'
 
 const INTEGRITY_STEPS: StepPlanItem[] = stepPlanItems([
   STEP_IDS.mcManifest,

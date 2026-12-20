@@ -1,6 +1,12 @@
 import { ref, computed, watch } from 'vue'
-import { useCoreStore, useAccountsStore, useNotificationStore, type UserContentItem, type SkinModelMode } from '@/05-entities'
-import { copyToClipboard, reportError, useAsyncRaceGuard } from '@/06-shared'
+import { useCoreStore, useAccountsStore, useNotificationStore } from '@/05-entities'
+import {
+  copyToClipboard,
+  reportError,
+  useAsyncRaceGuard,
+  type SkinModelMode,
+  type UserContentItem,
+} from '@/06-shared'
 import {
   getErrorMessage,
   listSkins, uploadSkin, deleteSkin, setActiveSkin,
@@ -85,37 +91,41 @@ export function useUserContent<T>(api: UserContentApi<T>) {
     }
   }
 
-  const handleDelete = async (id: number): Promise<void> => {
-    if (isMutating.value) return
+  const handleDelete = async (id: number): Promise<boolean> => {
+    if (isMutating.value) return false
     const generation = mutationGuard.next()
     isMutating.value = true
     errorMessage.value = ''
     try {
       await api.delete(id)
-      if (!mutationGuard.isCurrent(generation)) return
+      if (!mutationGuard.isCurrent(generation)) return false
       await loadItems()
+      return true
     } catch (e: unknown) {
-      if (!mutationGuard.isCurrent(generation)) return
+      if (!mutationGuard.isCurrent(generation)) return false
       reportError(api.deleteErrorMessage, e)
       errorMessage.value = getErrorMessage(e)
+      return false
     } finally {
       if (mutationGuard.isCurrent(generation)) isMutating.value = false
     }
   }
 
-  const handleActivate = async (id: number): Promise<void> => {
-    if (api.activate === undefined || isMutating.value) return
+  const handleActivate = async (id: number): Promise<boolean> => {
+    if (api.activate === undefined || isMutating.value) return false
     const generation = mutationGuard.next()
     isMutating.value = true
     errorMessage.value = ''
     try {
       await api.activate(id)
-      if (!mutationGuard.isCurrent(generation)) return
+      if (!mutationGuard.isCurrent(generation)) return false
       await loadItems()
+      return true
     } catch (e: unknown) {
-      if (!mutationGuard.isCurrent(generation)) return
+      if (!mutationGuard.isCurrent(generation)) return false
       reportError(api.activateErrorMessage ?? 'Не удалось установить скин', e)
       errorMessage.value = getErrorMessage(e)
+      return false
     } finally {
       if (mutationGuard.isCurrent(generation)) isMutating.value = false
     }

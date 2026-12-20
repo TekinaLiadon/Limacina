@@ -1,5 +1,10 @@
-import type { DropdownOption } from '@/06-shared'
-import type { GameChatVisibility, GameCloudsMode, GameOptions } from '@/05-entities'
+import type {
+  DropdownOption,
+  GameChatVisibility,
+  GameCloudsMode,
+  GameOptions,
+} from '@/06-shared'
+
 
 const chatVisibilityOptions: DropdownOption[] = [
   { title: 'Полный', value: 'full' },

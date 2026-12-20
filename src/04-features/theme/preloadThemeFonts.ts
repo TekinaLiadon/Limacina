@@ -4,11 +4,8 @@ interface FontSpec {
 }
 
 const THEME_FONT_SPECS: FontSpec[] = [
-  { family: 'Inter', weights: [400, 500] },
-  { family: 'Onest', weights: [400, 500] },
-  { family: 'Inter Tight', weights: [400, 500] },
-  { family: 'Jost', weights: [300, 400, 500] },
-  { family: 'Manrope', weights: [400, 500] },
+  { family: 'Inter', weights: [400, 500, 600, 700] },
+  { family: 'Onest', weights: [400, 500, 600, 700] },
   { family: 'JetBrains Mono', weights: [400, 500] },
 ]
 

@@ -12,14 +12,18 @@ import {
 } from '@/06-shared/api'
 import {
   useCoreStore,
-  type ModrinthInstallResult,
-  type ModrinthInstalledMod,
-  type ModrinthProjectDetails,
-  type ModrinthSearchHit,
-  type ModrinthSearchResult,
-  type ModrinthUpdateCheck,
+  useModrinthUpdatesStore,
 } from '@/05-entities'
+import type {
+  ModrinthInstallResult,
+  ModrinthInstalledMod,
+  ModrinthProjectDetails,
+  ModrinthSearchHit,
+  ModrinthSearchResult,
+  ModrinthUpdateCheck,
+} from '@/06-shared'
 import { fetchModrinthProjectDetails, PAGE_SIZE, useModrinth } from '../useModrinth'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -61,7 +65,7 @@ const makeResult = (overrides: Partial<ModrinthSearchResult> = {}): ModrinthSear
   ...overrides,
 })
 
-const makeInstalled = (id: string): ModrinthInstalledMod => ({
+const makeInstalled = (id: string, overrides: Partial<ModrinthInstalledMod> = {}): ModrinthInstalledMod => ({
   project_id: id,
   slug: id,
   title: id,
@@ -69,6 +73,7 @@ const makeInstalled = (id: string): ModrinthInstalledMod => ({
   filename: `${id}.jar`,
   version_number: '1.0.0',
   sha1: 'deadbeef',
+  ...overrides,
 })
 
 describe('useModrinth', () => {
@@ -243,6 +248,97 @@ describe('useModrinth', () => {
     expect(mods.isCheckingUpdates.value).toBe(false)
   })
 
+  it('TC-18: writes the number of available updates into the updates store', async () => {
+    vi.mocked(modrinthCheckUpdates).mockResolvedValue([
+      { project_id: 'a', current_version: '1.0', available_version: '2.0' },
+      { project_id: 'b', current_version: '1.0', available_version: null },
+      { project_id: 'c', current_version: '1.0', available_version: '3.0' },
+    ])
+    const mods = useModrinth()
+    const updatesStore = useModrinthUpdatesStore()
+
+    await mods.checkForUpdates()
+
+    expect(updatesStore.updateCount).toBe(2)
+
+    vi.mocked(modrinthCheckUpdates).mockResolvedValue([
+      { project_id: 'a', current_version: '1.0', available_version: null },
+    ])
+    await mods.checkForUpdates()
+    expect(updatesStore.updateCount).toBe(0)
+  })
+
+  it('TC-18: recalculates the updates store after install and uninstall', async () => {
+    vi.mocked(modrinthCheckUpdates).mockResolvedValue([
+      { project_id: 'a', current_version: '1.0', available_version: '2.0' },
+      { project_id: 'b', current_version: '1.0', available_version: '3.0' },
+    ])
+    const mods = useModrinth()
+    const updatesStore = useModrinthUpdatesStore()
+    await mods.checkForUpdates()
+    expect(updatesStore.updateCount).toBe(2)
+
+    vi.mocked(modrinthInstall).mockResolvedValue({ installed: ['a'], skipped: [] })
+    vi.mocked(modrinthInstalled).mockResolvedValue([makeInstalled('a')])
+    await mods.install('a')
+    expect(updatesStore.updateCount).toBe(1)
+
+    vi.mocked(modrinthUninstall).mockResolvedValue(undefined)
+    vi.mocked(modrinthInstalled).mockResolvedValue([])
+    await mods.uninstall('b')
+    expect(updatesStore.updateCount).toBe(0)
+  })
+
+  it('TC-18: resets the updates store on a project switch', async () => {
+    const core = useCoreStore()
+    setProjectScope(core, 'old')
+    vi.mocked(modrinthInstalled).mockResolvedValue([])
+    vi.mocked(modrinthSearch).mockResolvedValue(makeResult())
+    const mods = useModrinth()
+    const updatesStore = useModrinthUpdatesStore()
+    updatesStore.setCount('old', 3)
+    expect(updatesStore.updateCount).toBe(3)
+    mods.updates.value = { a: '2.0' }
+
+    setProjectScope(core, 'new')
+    await nextTick()
+    await vi.waitFor(() => expect(modrinthInstalled).toHaveBeenCalledTimes(1))
+
+    expect(updatesStore.updateCount).toBe(0)
+    expect(mods.updates.value).toEqual({})
+  })
+
+  it('TC-4: restarts search from the first page when sort or categories change', async () => {
+    vi.mocked(modrinthSearch).mockResolvedValue(
+      makeResult({ hits: [makeHit('sodium')], total: PAGE_SIZE * 3 }),
+    )
+    const mods = useModrinth()
+    await mods.search()
+    await mods.loadPage(2)
+    expect(mods.currentPage.value).toBe(2)
+    vi.mocked(modrinthSearch).mockClear()
+
+    mods.sort.value = 'downloads'
+    await vi.waitFor(() => expect(modrinthSearch).toHaveBeenCalledTimes(1))
+    expect(modrinthSearch).toHaveBeenLastCalledWith({
+      query: '',
+      index: 'downloads',
+      categories: [],
+      offset: 0,
+    })
+    expect(mods.currentPage.value).toBe(1)
+    vi.mocked(modrinthSearch).mockClear()
+
+    mods.categories.value = ['optimization']
+    await vi.waitFor(() => expect(modrinthSearch).toHaveBeenCalledTimes(1))
+    expect(modrinthSearch).toHaveBeenLastCalledWith({
+      query: '',
+      index: 'downloads',
+      categories: ['optimization'],
+      offset: 0,
+    })
+  })
+
   it('reports the update-check failure', async () => {
     vi.mocked(modrinthCheckUpdates).mockRejectedValue(new Error('offline'))
     const mods = useModrinth()
@@ -254,7 +350,7 @@ describe('useModrinth', () => {
 
   it('installs a mod and reloads the installed list clearing its update badge', async () => {
     vi.mocked(modrinthInstall).mockResolvedValue({ installed: ['a'], skipped: [] })
-    vi.mocked(modrinthInstalled).mockResolvedValue([makeInstalled('a')])
+    vi.mocked(modrinthInstalled).mockResolvedValue([makeInstalled('a', { version_number: '2.0.0' })])
     const mods = useModrinth()
     mods.updates.value = { a: '2.0', b: '3.0' }
 
@@ -262,7 +358,9 @@ describe('useModrinth', () => {
 
     expect(installed).toBe(true)
     expect(modrinthInstall).toHaveBeenCalledWith('a', undefined)
+    expect(modrinthInstalled).toHaveBeenCalledTimes(1)
     expect(mods.installed.value).toHaveLength(1)
+    expect(mods.installed.value[0]?.version_number).toBe('2.0.0')
     expect(mods.updates.value).toEqual({ b: '3.0' })
     expect(mods.installingId.value).toBeNull()
   })
@@ -467,11 +565,11 @@ describe('useModrinth', () => {
         }),
     )
     const coreStore = useCoreStore()
-    coreStore.currentProject = 'first'
+    setProjectScope(coreStore, 'first')
     const mods = useModrinth()
 
     const pending = mods.openFolder()
-    coreStore.currentProject = 'second'
+    setProjectScope(coreStore, 'second')
     rejectOpen(new Error('старая ошибка'))
     await pending
 
@@ -574,7 +672,7 @@ describe('useModrinth', () => {
 
   it('resets the popup state when the project switches', async () => {
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     vi.mocked(modrinthProject).mockImplementation(() => new Promise(() => {}))
     vi.mocked(modrinthInstalled).mockResolvedValue([])
     vi.mocked(modrinthSearch).mockResolvedValue(makeResult())
@@ -583,7 +681,7 @@ describe('useModrinth', () => {
     mods.openDetails(makeHit('a'))
     expect(mods.isPopupVisible.value).toBe(true)
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
 
     expect(mods.isPopupVisible.value).toBe(false)
@@ -599,7 +697,7 @@ describe('useModrinth', () => {
       makeResult({ hits: [makeHit('fresh')], version_numbers: { fresh: '2.0' } }),
     )
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     const mods = useModrinth()
 
     await mods.search()
@@ -609,7 +707,7 @@ describe('useModrinth', () => {
     vi.mocked(modrinthInstalled).mockClear()
     vi.mocked(modrinthSearch).mockClear()
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     await vi.waitFor(() => expect(modrinthInstalled).toHaveBeenCalledTimes(1))
 
@@ -630,7 +728,7 @@ describe('useModrinth', () => {
     vi.mocked(modrinthInstalled).mockResolvedValue([])
     vi.mocked(modrinthSearch).mockResolvedValue(makeResult({ hits: [makeHit('fresh')] }))
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     const mods = useModrinth()
     await mods.search()
     vi.mocked(modrinthSearch).mockClear()
@@ -641,7 +739,7 @@ describe('useModrinth', () => {
     expect(modrinthSearch).toHaveBeenCalledTimes(1)
     vi.mocked(modrinthSearch).mockClear()
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     await vi.waitFor(() => expect(modrinthSearch).toHaveBeenCalledTimes(1))
 
@@ -657,12 +755,12 @@ describe('useModrinth', () => {
     vi.mocked(modrinthInstalled).mockResolvedValue([])
     vi.mocked(modrinthSearch).mockResolvedValue(makeResult())
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     const mods = useModrinth()
     await mods.search()
     vi.mocked(modrinthSearch).mockClear()
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     await vi.waitFor(() => expect(modrinthSearch).toHaveBeenCalledTimes(1))
 
@@ -672,14 +770,14 @@ describe('useModrinth', () => {
   it('keeps the tab state when the project name is emptied', async () => {
     vi.mocked(modrinthSearch).mockResolvedValue(makeResult({ hits: [makeHit('a')] }))
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     const mods = useModrinth()
 
     await mods.search()
     vi.mocked(modrinthInstalled).mockClear()
     vi.mocked(modrinthSearch).mockClear()
 
-    core.currentProject = ''
+    setProjectScope(core, '')
     await nextTick()
 
     expect(modrinthInstalled).not.toHaveBeenCalled()
@@ -690,7 +788,7 @@ describe('useModrinth', () => {
 
   it('drops the stale update-check response after a project switch', async () => {
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     let releaseChecks: (checks: ModrinthUpdateCheck[]) => void = () => {}
     vi.mocked(modrinthCheckUpdates).mockImplementationOnce(
       () =>
@@ -705,7 +803,7 @@ describe('useModrinth', () => {
     const pending = mods.checkForUpdates()
     expect(mods.isCheckingUpdates.value).toBe(true)
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     releaseChecks([{ project_id: 'a', current_version: '1.0', available_version: '2.0' }])
     await pending
@@ -717,7 +815,7 @@ describe('useModrinth', () => {
 
   it('clears the installing flag and skips the stale install work after a project switch', async () => {
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     let releaseInstall: (result: ModrinthInstallResult) => void = () => {}
     vi.mocked(modrinthInstall).mockImplementationOnce(
       () =>
@@ -732,7 +830,7 @@ describe('useModrinth', () => {
     const pending = mods.install('a')
     expect(mods.installingId.value).toBe('a')
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     expect(mods.installingId.value).toBeNull()
 
@@ -748,7 +846,7 @@ describe('useModrinth', () => {
 
   it('keeps the failed install error of the old project out of the new one', async () => {
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     let failInstall: (error: unknown) => void = () => {}
     vi.mocked(modrinthInstall).mockImplementationOnce(
       () =>
@@ -761,7 +859,7 @@ describe('useModrinth', () => {
     const mods = useModrinth()
 
     const pending = mods.install('a')
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
 
     failInstall(new Error('disk full'))
@@ -773,7 +871,7 @@ describe('useModrinth', () => {
 
   it('does not reload the installed list of the old project when a switch interrupts the uninstall', async () => {
     const core = useCoreStore()
-    core.currentProject = 'old'
+    setProjectScope(core, 'old')
     let releaseUninstall: () => void = () => {}
     vi.mocked(modrinthUninstall).mockImplementationOnce(
       () =>
@@ -789,7 +887,7 @@ describe('useModrinth', () => {
     mods.updates.value = { a: '2.0' }
 
     const pending = mods.uninstall('a')
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     await nextTick()
     await vi.waitFor(() => expect(mods.installed.value.map((mod) => mod.project_id)).toEqual(['fresh']))
 

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import { useCoreStore, useServerStore, type ServerStatus } from '@/05-entities'
+import { useCoreStore, useServerStore } from '@/05-entities'
+import type { ServerStatus } from '@/06-shared'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig } from '@/test-support/projectScope'
 
 const api = vi.hoisted(() => ({
   getServerStatus: vi.fn(),
@@ -35,7 +37,7 @@ describe('useServerStatus', () => {
   }
 
   const watchProject = async (online: boolean): Promise<void> => {
-    useCoreStore().projectConfig = makeProjectConfig({ online, serverUrl: 'https://example.com' })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online, serverUrl: 'https://example.com' }))
     await nextTick()
     await vi.advanceTimersByTimeAsync(0)
   }
@@ -120,5 +122,56 @@ describe('useServerStatus', () => {
 
     expect(api.getServerStatus).toHaveBeenCalledTimes(1)
     expect(useServerStore().serverStatus).toBeNull()
+  })
+
+  interface RefreshableServerStatus {
+    startServerStatusSync: () => void
+    refreshServerStatus: () => Promise<void>
+  }
+
+  const useRefreshable = async (): Promise<RefreshableServerStatus> => {
+    const { useServerStatus } = await import('../useServerStatus')
+    return useServerStatus() as RefreshableServerStatus
+  }
+
+  it('refreshes the status on demand and writes it to the store', async () => {
+    api.getServerStatus.mockResolvedValue({ online: 7, max: 20, version: '1.20.1' })
+    const { refreshServerStatus } = await useRefreshable()
+
+    await refreshServerStatus()
+
+    expect(api.getServerStatus).toHaveBeenCalledTimes(1)
+    expect(useServerStore().serverStatus).toEqual({ online: 7, max: 20, version: '1.20.1' })
+  })
+
+  it('does not start a second refresh while the first is pending', async () => {
+    let resolveStatus: (status: ServerStatus) => void = () => {}
+    api.getServerStatus.mockReturnValueOnce(new Promise<ServerStatus>((resolve) => {
+      resolveStatus = resolve
+    }))
+    const { refreshServerStatus } = await useRefreshable()
+
+    const first = refreshServerStatus()
+    const second = refreshServerStatus()
+
+    expect(api.getServerStatus).toHaveBeenCalledTimes(1)
+
+    resolveStatus({ online: 2, max: 10, version: '1.20.1' })
+    await first
+    await second
+  })
+
+  it('keeps the poll running after a manual refresh', async () => {
+    api.getServerStatus.mockResolvedValue({ online: 3, max: 20, version: '1.20.1' })
+    const { startServerStatusSync, refreshServerStatus } = await useRefreshable()
+    startServerStatusSync()
+    await watchProject(true)
+    expect(api.getServerStatus).toHaveBeenCalledTimes(1)
+
+    await refreshServerStatus()
+    expect(api.getServerStatus).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(OK_INTERVAL_MS)
+    expect(api.getServerStatus).toHaveBeenCalledTimes(3)
   })
 })

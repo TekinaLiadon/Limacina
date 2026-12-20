@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useCoreStore, useNotificationStore, useOptionalModsStore, type LauncherConfig, type OptionalModEntry, type ProjectConfig, type StepEvent } from '@/05-entities'
-import { reportError, OPTIONAL_SYNC_STEP_IDS, STEP_IDS } from '@/06-shared'
+import { useCoreStore, useNotificationStore, useOptionalModsStore } from '@/05-entities'
+import {
+  reportError,
+  OPTIONAL_SYNC_STEP_IDS,
+  STEP_IDS,
+  type OptionalModEntry,
+  type ProjectConfig,
+  type StepEvent,
+} from '@/06-shared'
+import { makeLauncherConfig } from '@/test-support/fixtures'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 const api = vi.hoisted(() => ({
   fetchOptionalMods: vi.fn(),
@@ -24,26 +33,6 @@ const makeEntry = (path: string): OptionalModEntry => ({
   hash: `sha1-${path}`,
 })
 
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
-
 const makeProjectConfig = (modLoader: 'fabric' | 'vanilla', online: boolean): ProjectConfig => ({
   projectName: 'proj',
   mcVersion: '1.20.1',
@@ -60,18 +49,21 @@ const makeProjectConfig = (modLoader: 'fabric' | 'vanilla', online: boolean): Pr
   serverUrl: null,
   autoJoinServer: false,
   optionalMods: [],
+  syncFolders: ['mods'],
+  additiveFolders: [],
 })
 
 const applyProject = (modLoader: 'fabric' | 'vanilla', online: boolean, offlineBuild = false): void => {
   const core = useCoreStore()
-  core.launcherConfig = makeLauncherConfig()
+  core.setLauncherConfig(makeLauncherConfig())
   core.offlineBuild = offlineBuild
-  core.projectConfig = makeProjectConfig(modLoader, online)
+  core.setProjectConfig(makeProjectConfig(modLoader, online))
 }
 
 interface OptionalModsApi {
   loadList: () => Promise<void>
   startSyncWarnings: () => Promise<void>
+  startProjectSync: () => void
 }
 
 const loadOptionalMods = async (): Promise<OptionalModsApi> => {
@@ -110,7 +102,7 @@ describe('useOptionalMods loadList', () => {
 
   it('skips the request and drops the list for an offline build', async () => {
     applyProject('fabric', true, true)
-    useOptionalModsStore().setList([makeEntry('optional-mods/stale.jar')])
+    useOptionalModsStore().setList('proj', [makeEntry('optional-mods/stale.jar')])
 
     const optionalMods = await loadOptionalMods()
     await optionalMods.loadList()
@@ -121,7 +113,7 @@ describe('useOptionalMods loadList', () => {
 
   it('skips the request and drops the list for an offline project profile', async () => {
     applyProject('fabric', false)
-    useOptionalModsStore().setList([makeEntry('optional-mods/stale.jar')])
+    useOptionalModsStore().setList('proj', [makeEntry('optional-mods/stale.jar')])
 
     const optionalMods = await loadOptionalMods()
     await optionalMods.loadList()
@@ -132,7 +124,7 @@ describe('useOptionalMods loadList', () => {
 
   it('skips the request and drops the list for a vanilla profile', async () => {
     applyProject('vanilla', true)
-    useOptionalModsStore().setList([makeEntry('optional-mods/stale.jar')])
+    useOptionalModsStore().setList('proj', [makeEntry('optional-mods/stale.jar')])
 
     const optionalMods = await loadOptionalMods()
     await optionalMods.loadList()
@@ -151,6 +143,47 @@ describe('useOptionalMods loadList', () => {
     expect(api.fetchOptionalMods).toHaveBeenCalledTimes(1)
     expect(useOptionalModsStore().list).toBeNull()
     expect(reportError).toHaveBeenCalledWith('Не удалось получить список необязательных модов', expect.anything())
+  })
+
+  it('reloads the list for the new project on a project switch', async () => {
+    applyProject('fabric', true)
+    const core = useCoreStore()
+    api.fetchOptionalMods
+      .mockResolvedValueOnce([makeEntry('optional-mods/a.jar')])
+      .mockResolvedValueOnce([makeEntry('optional-mods/b.jar')])
+    const optionalMods = await loadOptionalMods()
+    optionalMods.startProjectSync()
+    await optionalMods.loadList()
+    expect(useOptionalModsStore().list?.map((entry) => entry.path)).toEqual(['optional-mods/a.jar'])
+
+    seedProjectConfig(core, { ...makeProjectConfig('fabric', true), projectName: 'other' })
+    await vi.waitFor(() => expect(useOptionalModsStore().list?.map((entry) => entry.path)).toEqual(['optional-mods/b.jar']))
+    expect(api.fetchOptionalMods).toHaveBeenCalledTimes(2)
+
+    setProjectScope(core, 'proj', ['proj', 'other'])
+    expect(useOptionalModsStore().list?.map((entry) => entry.path)).toEqual(['optional-mods/a.jar'])
+  })
+
+  it('drops a late list response after the project switch', async () => {
+    applyProject('fabric', true)
+    const core = useCoreStore()
+    let release: (entries: OptionalModEntry[]) => void = () => {}
+    api.fetchOptionalMods.mockImplementationOnce(
+      () =>
+        new Promise<OptionalModEntry[]>((resolve) => {
+          release = resolve
+        }),
+    )
+    const optionalMods = await loadOptionalMods()
+    const pending = optionalMods.loadList()
+
+    seedProjectConfig(core, { ...makeProjectConfig('fabric', true), projectName: 'other' })
+    release([makeEntry('optional-mods/late.jar')])
+    await pending
+
+    expect(useOptionalModsStore().list).toBeNull()
+    setProjectScope(core, 'proj', ['proj', 'other'])
+    expect(useOptionalModsStore().list).toBeNull()
   })
 })
 
@@ -204,7 +237,7 @@ describe('useOptionalMods startSyncWarnings', () => {
     await startWarnings()
     const notification = useNotificationStore()
 
-    emitStep?.({ type: 'failed', id: STEP_IDS.modsClean, message: 'cleanup failed' })
+    emitStep?.({ type: 'failed', id: STEP_IDS.syncClean, message: 'cleanup failed' })
 
     expect(notification.visible).toBe(false)
   })

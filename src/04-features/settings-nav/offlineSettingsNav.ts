@@ -1,14 +1,15 @@
 import { computed, type ComputedRef } from 'vue'
-import { useProjectSettingsStore } from '@/05-entities'
+import { useCoreStore, useProjectSettingsStore } from '@/05-entities'
 import type { SettingsNavItem, SettingsNavKey } from './useSettingsNav'
 
 const OFFLINE_BLOCKED_TABS: ReadonlySet<SettingsNavKey> = new Set(['account'])
 const OFFLINE_BLOCK_REASON = 'Недоступно в офлайн-режиме'
 
 export function useOfflineSettingsNav(serverItems: ComputedRef<SettingsNavItem[]>): ComputedRef<SettingsNavItem[]> {
+  const coreStore = useCoreStore()
   const settingsStore = useProjectSettingsStore()
 
-  const isOffline = computed((): boolean => settingsStore.isLoaded && !settingsStore.config.online)
+  const isOffline = computed((): boolean => coreStore.isOfflineProject)
 
   return computed((): SettingsNavItem[] => {
     if (!isOffline.value) return serverItems.value

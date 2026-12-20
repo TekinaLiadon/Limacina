@@ -1,10 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, MarkdownText, PopupShell, Preloader, getErrorMessage, openExternalUrl, formatCount, formatDate } from '@/06-shared'
+import {
+  Button,
+  MarkdownText,
+  PopupShell,
+  Preloader,
+  getErrorMessage,
+  openExternalUrl,
+  formatCount,
+  formatDate,
+  type ModLoaderKind,
+  type ModrinthProjectDetails,
+  type ModrinthSearchHit,
+  type ModrinthSide,
+  type ModrinthVersion,
+  type ModrinthVersionType,
+} from '@/06-shared'
+import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
 import ModrinthIcon from './ModrinthIcon.vue'
 import ModrinthInstallActions from './ModrinthInstallActions.vue'
 import { MODRINTH_BASE_URL, MODRINTH_CATEGORY_LABELS, MODRINTH_DOWNLOAD_FORMS, MODRINTH_FOLLOW_FORMS } from '@/04-features'
-import { useNotificationStore, type ModrinthSearchHit, type ModrinthProjectDetails, type ModrinthVersion, type ModrinthSide, type ModrinthVersionType } from '@/05-entities'
+import { LOADER_LABELS, useNotificationStore } from '@/05-entities'
 
 const props = defineProps<{
   visible: boolean
@@ -25,6 +41,7 @@ const emit = defineEmits<{
   install: []
   update: []
   'install-version': [versionId: string]
+  retry: []
 }>()
 
 const notification = useNotificationStore()
@@ -56,16 +73,41 @@ const versionTypeLabels: Record<ModrinthVersionType, string> = {
   alpha: 'альфа',
 }
 
+const titleText = computed((): string => props.hit?.title ?? props.details?.project.title ?? '?')
+
 const authorText = computed((): string => {
-  const { hit } = props
-  if (hit === null || hit.author === null) return ''
-  return `Автор: ${hit.author}`
+  const author = props.hit?.author
+  return author === null || author === undefined ? '' : author
 })
 
 const statText = computed((): string => {
   const { hit } = props
   if (hit === null) return ''
   return `${formatCount(hit.downloads, MODRINTH_DOWNLOAD_FORMS)} · ${formatCount(hit.follows, MODRINTH_FOLLOW_FORMS)}`
+})
+
+const versionBadge = computed((): string =>
+  props.hit?.latest_version ?? props.details?.versions[0]?.version_number ?? '')
+
+function loaderLabel(loader: string): string {
+  return LOADER_LABELS[loader as ModLoaderKind] ?? loader
+}
+
+const loaderBadges = computed((): string[] => {
+  const loaders = new Set<string>()
+  for (const version of props.details?.versions ?? []) {
+    for (const loader of version.loaders) loaders.add(loaderLabel(loader))
+  }
+  return [...loaders]
+})
+
+const categoryBadges = computed((): string[] =>
+  (props.details?.project.categories ?? []).map((category: string): string => MODRINTH_CATEGORY_LABELS[category] ?? category))
+
+const licenseText = computed((): string => {
+  const license = props.details?.project.license
+  if (!license) return ''
+  return license.name ?? license.id
 })
 
 const sideText = computed((): string => {
@@ -75,6 +117,9 @@ const sideText = computed((): string => {
     side === null ? 'неизвестно' : sideLabels[side]
   return `Клиент: ${sideLabel(project.client_side)} · Сервер: ${sideLabel(project.server_side)}`
 })
+
+const descriptionText = computed((): string =>
+  props.details?.project.description ?? props.hit?.description ?? '')
 
 const links = computed((): { label: string; url: string }[] => {
   const project = props.details?.project
@@ -87,11 +132,8 @@ const links = computed((): { label: string; url: string }[] => {
   return result
 })
 
-const licenseText = computed((): string => {
-  const license = props.details?.project.license
-  if (!license) return ''
-  return license.name ?? license.id
-})
+const errorText = computed((): string =>
+  props.loadError || 'Не удалось загрузить информацию о моде')
 
 function hasChangelog(version: ModrinthVersion): boolean {
   return version.changelog !== null && version.changelog !== ''
@@ -126,10 +168,20 @@ async function handleLink(url: string): Promise<void> {
 <template>
   <PopupShell :visible="visible" aria-label="Страница проекта Modrinth" panel-class="modrinth-popup" @close="emit('close')">
     <div class="modrinth-popup__head">
-      <ModrinthIcon :src="hit?.icon_url ?? null" :title="hit?.title ?? '?'" size="lg" />
+      <ModrinthIcon :src="hit?.icon_url ?? null" :title="titleText" size="lg" />
       <div class="modrinth-popup__head-info">
-        <h3 class="modrinth-popup__title">{{ hit?.title }}</h3>
-        <p v-if="authorText" class="modrinth-popup__meta">{{ authorText }}</p>
+        <div class="modrinth-popup__head-row">
+          <h3 class="modrinth-popup__title">{{ titleText }}</h3>
+          <span v-if="authorText" class="modrinth-popup__author">{{ authorText }}</span>
+        </div>
+        <div class="modrinth-popup__badges">
+          <span v-if="versionBadge" class="modrinth-popup__badge">{{ versionBadge }}</span>
+          <span v-for="loader in loaderBadges" :key="loader" class="modrinth-popup__badge">{{ loader }}</span>
+          <span v-if="licenseText" class="modrinth-popup__badge modrinth-popup__badge--quiet">{{ licenseText }}</span>
+          <span v-for="category in categoryBadges" :key="category" class="modrinth-popup__badge modrinth-popup__badge--quiet">
+            {{ category }}
+          </span>
+        </div>
         <p v-if="statText" class="modrinth-popup__meta">{{ statText }}</p>
       </div>
       <ModrinthInstallActions
@@ -146,30 +198,25 @@ async function handleLink(url: string): Promise<void> {
       </Button>
     </div>
 
-    <div v-if="actionError" class="modrinth-popup__action-error">{{ actionError }}</div>
+    <div v-if="actionError" class="modrinth-popup__action-error" role="alert">{{ actionError }}</div>
 
     <div v-if="isLoading" class="modrinth-popup__loading">
       <Preloader local text="Загрузка информации..." />
     </div>
 
     <div v-else-if="details" class="modrinth-popup__content">
+      <p class="modrinth-popup__description">{{ descriptionText }}</p>
+
       <div class="modrinth-popup__info">
         <p class="modrinth-popup__info-row">
-          <span class="modrinth-popup__info-item">{{ sideText }}</span>
           <span v-if="licenseText" class="modrinth-popup__info-item">Лицензия: {{ licenseText }}</span>
-        </p>
-        <p class="modrinth-popup__info-row">
           <span class="modrinth-popup__info-item">Создан: {{ formatDate(details.project.date_created) }}</span>
           <span class="modrinth-popup__info-item">Обновлён: {{ formatDate(details.project.date_modified) }}</span>
         </p>
-        <div v-if="details.project.categories.length > 0" class="modrinth-popup__chips">
-          <span v-for="category in details.project.categories" :key="category" class="modrinth-popup__chip">
-            {{ MODRINTH_CATEGORY_LABELS[category] ?? category }}
-          </span>
-        </div>
+        <p class="modrinth-popup__info-row">
+          <span class="modrinth-popup__info-item">{{ sideText }}</span>
+        </p>
       </div>
-
-      <p class="modrinth-popup__description">{{ details.project.description }}</p>
 
       <MarkdownText
         class="modrinth-popup__body"
@@ -185,7 +232,15 @@ async function handleLink(url: string): Promise<void> {
       <div v-if="details.versions.length > 0" class="modrinth-popup__versions">
         <div v-for="version in visibleVersions" :key="version.id" class="modrinth-popup__version">
           <div class="modrinth-popup__version-head">
-            <span class="modrinth-popup__version-number">{{ version.version_number }}</span>
+            <div class="modrinth-popup__version-title">
+              <span class="modrinth-popup__version-number">{{ version.version_number }}</span>
+              <span v-for="loader in version.loaders" :key="loader" class="modrinth-popup__badge">
+                {{ loaderLabel(loader) }}
+              </span>
+              <span v-for="gameVersion in version.game_versions" :key="gameVersion" class="modrinth-popup__version-game">
+                {{ gameVersion }}
+              </span>
+            </div>
             <Button
               class="btn-secondary modrinth-popup__version-install"
               :is-loading="isBusy && version.id === installingVersionId"
@@ -218,7 +273,7 @@ async function handleLink(url: string): Promise<void> {
         </div>
         <Button
           v-if="hiddenVersionsCount > 0"
-          class="btn-secondary modrinth-popup__versions-more"
+          class="btn-quiet modrinth-popup__versions-more"
           @click="showMoreVersions"
         >
           Показать ещё ({{ hiddenVersionsCount }})
@@ -226,7 +281,12 @@ async function handleLink(url: string): Promise<void> {
       </div>
     </div>
 
-    <p v-else class="modrinth-popup__error">{{ loadError || 'Не удалось загрузить информацию о моде' }}</p>
+    <LoadErrorRow
+      v-else
+      class="modrinth-popup__error"
+      :message="errorText"
+      @retry="emit('retry')"
+    />
 
     <div v-if="links.length > 0" class="modrinth-popup__footer">
       <Button
@@ -245,11 +305,11 @@ async function handleLink(url: string): Promise<void> {
 @use '@/01-app/assets/mixins';
 
 .modrinth-popup {
-  @include mixins.popup-card-column;
+  @include mixins.popup-card-column(none, min(680px, calc(100vw - var(--space-32))), min(560px, calc(100vh - var(--space-32))));
 
   &__head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-12);
     flex-shrink: 0;
   }
@@ -259,13 +319,47 @@ async function handleLink(url: string): Promise<void> {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-8);
+  }
+
+  &__head-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-8);
   }
 
   &__title {
-    font-size: var(--text-heading-sm);
-    line-height: var(--leading-heading);
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: var(--weight-semibold);
+    color: var(--login-text-primary);
     overflow-wrap: anywhere;
+  }
+
+  &__author {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--login-text-muted);
+  }
+
+  &__badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-8);
+  }
+
+  &__badge {
+    @include mixins.badge;
+
+    flex-shrink: 0;
+
+    &--quiet {
+      @include mixins.badge($tone: quiet);
+    }
   }
 
   &__meta {
@@ -285,18 +379,21 @@ async function handleLink(url: string): Promise<void> {
     flex-direction: column;
     gap: var(--element-gap);
     flex: 1 1 0;
-    height: 0;
+    min-height: 0;
     overflow-y: auto;
     padding-right: var(--space-4);
   }
 
   &__loading {
     position: relative;
+    flex: 1 1 0;
     min-height: var(--skeleton-card-height);
   }
 
   &__info {
     @include mixins.subtle-card-column;
+
+    flex-shrink: 0;
   }
 
   &__info-row {
@@ -312,29 +409,17 @@ async function handleLink(url: string): Promise<void> {
     color: var(--login-text-secondary);
   }
 
-  &__chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-4);
-  }
-
-  &__chip {
-    padding: var(--space-4) var(--space-8);
-    border-radius: var(--radius-badge);
-    background: var(--surface-light);
-    color: var(--login-text-muted);
-    font-size: var(--text-caption);
-  }
-
   &__description {
     margin: 0;
     font-size: var(--text-body);
     line-height: var(--leading-body);
+    color: var(--login-text-secondary);
   }
 
   &__body {
     @include mixins.subtle-card;
 
+    flex-shrink: 0;
     font-size: var(--text-caption);
     line-height: var(--leading-body);
     color: var(--login-text-secondary);
@@ -342,7 +427,11 @@ async function handleLink(url: string): Promise<void> {
 
   &__versions-title {
     margin: 0;
-    font-size: var(--text-subheading);
+    font-family: var(--font-display);
+    font-size: var(--text-heading-xs);
+    line-height: var(--leading-heading-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--login-text-primary);
   }
 
   &__versions-warning {
@@ -378,6 +467,20 @@ async function handleLink(url: string): Promise<void> {
     width: 100%;
   }
 
+  &__version-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-8);
+    min-width: 0;
+  }
+
+  &__version-game {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--login-text-muted);
+  }
+
   &__version-install {
     flex-shrink: 0;
     min-height: var(--control-height-sm);
@@ -391,7 +494,11 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__version-number {
+    font-family: var(--font-mono);
+    font-size: var(--text-mono);
+    line-height: var(--leading-mono);
     font-weight: var(--weight-medium);
+    color: var(--login-text-primary);
     overflow-wrap: anywhere;
   }
 
@@ -416,14 +523,14 @@ async function handleLink(url: string): Promise<void> {
     color: var(--login-text-secondary);
   }
 
-
   &__footer {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
     gap: var(--space-4);
     padding-top: var(--space-8);
-    border-top: 1px solid var(--surface-light);
+    border-top: 1px solid var(--border-subtle);
+    flex-shrink: 0;
   }
 
   &__link {
@@ -432,8 +539,7 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__error {
-    margin: 0;
-    color: var(--error);
+    flex-shrink: 0;
   }
 }
 </style>

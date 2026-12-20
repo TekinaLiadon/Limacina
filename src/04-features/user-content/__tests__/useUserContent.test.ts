@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { copyToClipboard, reportError } from '@/06-shared'
-import { useAccountsStore, useCoreStore, useNotificationStore, type UserContentItem } from '@/05-entities'
+import { copyToClipboard, reportError, type UserContentItem } from '@/06-shared'
+import { useAccountsStore, useCoreStore, useNotificationStore } from '@/05-entities'
 import { useUserContent } from '../useUserContent'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared')>()),
@@ -49,12 +50,12 @@ describe('useUserContent', () => {
 
   const loginSession = (): void => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(core, makeProjectConfig({ online: true }))
     useAccountsStore().session = { uuid: 'u-1', username: 'alice' }
   }
 
   it('skips the list load for an offline project', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
     const { content, api } = setupContent()
 
     await content.loadItems()
@@ -63,7 +64,7 @@ describe('useUserContent', () => {
   })
 
   it('skips the list load without a session', async () => {
-    useCoreStore().projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
     const { content, api } = setupContent()
 
     await content.loadItems()
@@ -276,13 +277,13 @@ describe('useUserContent', () => {
   it('resets the list state when the project switches', async () => {
     loginSession()
     const core = useCoreStore()
-    core.currentProject = 'old'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'old', online: true }))
     const { content, api } = setupContent()
     api.list.mockResolvedValue([makeItem(1)])
     await content.loadItems()
     expect(content.items.value).toHaveLength(1)
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     useAccountsStore().clearSessionState()
     await nextTick()
 
@@ -295,7 +296,7 @@ describe('useUserContent', () => {
   it('resets the mutation state and the error message when the project switches', async () => {
     loginSession()
     const core = useCoreStore()
-    core.currentProject = 'old'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'old', online: true }))
     const { content, api } = setupContent()
 
     let releaseUpload: (item: UserContentItem) => void = () => {}
@@ -311,7 +312,7 @@ describe('useUserContent', () => {
     expect(content.isUploading.value).toBe(true)
     expect(content.errorMessage.value).toBe('locked')
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     useAccountsStore().clearSessionState()
     await nextTick()
 
@@ -327,7 +328,7 @@ describe('useUserContent', () => {
     loginSession()
     const core = useCoreStore()
     const notification = useNotificationStore()
-    core.currentProject = 'old'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'old', online: true }))
     const { content, api } = setupContent()
 
     let releaseOld: (item: UserContentItem) => void = () => {}
@@ -339,7 +340,7 @@ describe('useUserContent', () => {
     )
     const oldUpload = content.handleUpload({ data: 'old' })
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     useAccountsStore().clearSessionState()
     await nextTick()
     expect(content.isUploading.value).toBe(false)
@@ -368,7 +369,7 @@ describe('useUserContent', () => {
   it('drops a stale delete failure after the project switch', async () => {
     loginSession()
     const core = useCoreStore()
-    core.currentProject = 'old'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'old', online: true }))
     const { content, api } = setupContent()
 
     let rejectDelete: (error: Error) => void = () => {}
@@ -380,7 +381,7 @@ describe('useUserContent', () => {
     )
     const pending = content.handleDelete(3)
 
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     useAccountsStore().clearSessionState()
     await nextTick()
 
@@ -396,7 +397,7 @@ describe('useUserContent', () => {
   it('drops the stale list response when the project switches mid-load', async () => {
     loginSession()
     const core = useCoreStore()
-    core.currentProject = 'old'
+    seedProjectConfig(core, makeProjectConfig({ projectName: 'old', online: true }))
     const { content, api } = setupContent()
     let releaseFirst: (items: UserContentItem[]) => void = () => {}
     api.list.mockImplementationOnce(
@@ -407,7 +408,7 @@ describe('useUserContent', () => {
     )
 
     const pending = content.loadItems()
-    core.currentProject = 'new'
+    setProjectScope(core, 'new')
     useAccountsStore().clearSessionState()
     await nextTick()
     releaseFirst([makeItem(1)])

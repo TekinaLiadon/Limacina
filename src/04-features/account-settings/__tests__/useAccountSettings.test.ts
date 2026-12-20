@@ -5,10 +5,11 @@ import {
   useAccountsStore,
   useCoreStore,
   useNotificationStore,
-  type SessionInfo,
 } from '@/05-entities'
+import type { SessionInfo } from '@/06-shared'
 import { useAccountSettings } from '../useAccountSettings'
 import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -40,7 +41,7 @@ describe('useAccountSettings', () => {
     const core = useCoreStore()
     const accounts = useAccountsStore()
     accounts.session = makeSession('alice')
-    core.projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(core, makeProjectConfig({ online: false }))
     const settings = useAccountSettings()
 
     expect(settings.username.value).toBe('alice')
@@ -49,7 +50,7 @@ describe('useAccountSettings', () => {
 
   it('disables the submit for an offline project even with a valid form', () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: false })
+    seedProjectConfig(core, makeProjectConfig({ online: false }))
     const settings = useAccountSettings()
     settings.oldPassword.value = 'oldpassword'
     settings.newPassword.value = 'newpassword'
@@ -61,7 +62,7 @@ describe('useAccountSettings', () => {
 
   it('enables the submit for an online project only with a valid form', () => {
     const core = useCoreStore()
-    core.projectConfig = makeProjectConfig({ online: true })
+    seedProjectConfig(core, makeProjectConfig({ online: true }))
     const settings = useAccountSettings()
 
     expect(settings.isSubmitDisabled.value).toBe(true)
@@ -119,7 +120,7 @@ describe('useAccountSettings', () => {
   it('changes the password, refreshes the session and resets the form', async () => {
     const core = useCoreStore()
     const accounts = useAccountsStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     accounts.session = makeSession('alice')
     vi.mocked(changePassword).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockResolvedValue(makeSession('alice'))
@@ -140,7 +141,7 @@ describe('useAccountSettings', () => {
 
   it('surfaces the change error and skips the session refresh', async () => {
     const core = useCoreStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     vi.mocked(changePassword).mockRejectedValue(new Error('wrong old password'))
     const settings = useAccountSettings()
     fillForm(settings)
@@ -155,7 +156,7 @@ describe('useAccountSettings', () => {
   it('still notifies when the session refresh fails after the change', async () => {
     const core = useCoreStore()
     const accounts = useAccountsStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     accounts.session = makeSession('alice')
     vi.mocked(changePassword).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockRejectedValue(new Error('ipc down'))
@@ -172,11 +173,11 @@ describe('useAccountSettings', () => {
   it('does not apply the refreshed session when the project changed during the refresh', async () => {
     const core = useCoreStore()
     const accounts = useAccountsStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     accounts.applySession(makeSession('alice'))
     vi.mocked(changePassword).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockImplementation(async () => {
-      core.currentProject = 'other'
+      setProjectScope(core, 'other')
       return { uuid: 'u-2', username: 'bob' }
     })
     const settings = useAccountSettings()
@@ -192,10 +193,10 @@ describe('useAccountSettings', () => {
   it('skips the session refresh and the toast when the project changed during the change', async () => {
     const core = useCoreStore()
     const accounts = useAccountsStore()
-    core.currentProject = 'proj'
+    setProjectScope(core, 'proj')
     accounts.session = makeSession('alice')
     vi.mocked(changePassword).mockImplementation(async () => {
-      core.currentProject = 'other'
+      setProjectScope(core, 'other')
     })
     const settings = useAccountSettings()
     fillForm(settings)

@@ -66,7 +66,7 @@ export function useAccountSettings() {
 
       await refreshSession(scope, accountsStore.applySession, 'Не удалось обновить сессию после смены пароля')
 
-      notification.show('Пароль изменён')
+      notification.show('Пароль изменён', 3000, 'success')
       resetForm()
     })
   }

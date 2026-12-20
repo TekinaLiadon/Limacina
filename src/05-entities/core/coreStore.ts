@@ -1,8 +1,26 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { LauncherConfig, ProjectConfig } from './types/index'
+import { objectKeys, type LauncherConfig, type ProjectConfig } from '@/06-shared'
 
-type LauncherConfigPatch = Partial<Omit<LauncherConfig, 'projectNames' | 'currentProject' | 'projects'>>
+type LauncherConfigPatch = Partial<Omit<LauncherConfig, 'projectNames' | 'currentProject'>>
+
+const SCOPE_FIELDS: ReadonlySet<string> = new Set(['projectNames', 'currentProject'])
+
+function resolveCurrentProject(config: LauncherConfig | null): string {
+  if (config === null) return ''
+  const { projectNames, currentProject } = config
+  if (currentProject !== null && projectNames.includes(currentProject)) return currentProject
+  return projectNames[0] ?? ''
+}
+
+function launcherSettingsPatch(config: LauncherConfig): LauncherConfigPatch {
+  const patch: Record<string, unknown> = {}
+  for (const key of objectKeys(config)) {
+    if (SCOPE_FIELDS.has(key)) continue
+    patch[key] = config[key]
+  }
+  return patch
+}
 
 export const useCoreStore = defineStore('core', () => {
   const isLoading = ref<boolean>(true)
@@ -12,12 +30,15 @@ export const useCoreStore = defineStore('core', () => {
   const version = ref<string>('')
   const offlineBuild = ref<boolean>(false)
   const envProjectName = ref<string>('')
-  const currentProject = ref<string>('')
-  const projects = ref<string[]>([])
   const totalMemoryMb = ref<number>(0)
-  const projectConfig = ref<ProjectConfig | null>(null)
+  const projectConfigs = ref<Record<string, ProjectConfig>>({})
   const pendingCpmProjectPath = ref<string | null>(null)
 
+  const projects = computed<string[]>(() => launcherConfig.value?.projectNames ?? [])
+  const currentProject = computed<string>(() => resolveCurrentProject(launcherConfig.value))
+  const projectConfig = computed<ProjectConfig | null>(
+    () => projectConfigs.value[currentProject.value] ?? null,
+  )
   const hasProjects = computed<boolean>(() => projects.value.length > 0)
   const needsOfflineSetup = computed<boolean>(
     () => offlineBuild.value && !hasProjects.value,
@@ -27,27 +48,8 @@ export const useCoreStore = defineStore('core', () => {
   const isOfflineProject = computed<boolean>(() => projectConfig.value?.online === false)
   const isOnlineProject = computed<boolean>(() => projectConfig.value?.online === true)
 
-  function applyLauncherProjects(config: LauncherConfig): void {
-    projects.value = [...config.projectNames]
-    const [first] = projects.value
-    if (first === undefined) {
-      currentProject.value = ''
-      return
-    }
-
-    const saved = config.currentProject
-    currentProject.value = saved !== null && projects.value.includes(saved) ? saved : first
-  }
-
   function setLauncherConfig(config: LauncherConfig | null): void {
-    launcherConfig.value = config
-    if (config === null) {
-      projects.value = []
-      currentProject.value = ''
-      return
-    }
-
-    applyLauncherProjects(config)
+    launcherConfig.value = config === null ? null : { ...config, projectNames: [...config.projectNames] }
   }
 
   function applySavedLauncherConfig(config: LauncherConfig): void {
@@ -56,11 +58,7 @@ export const useCoreStore = defineStore('core', () => {
       return
     }
 
-    launcherConfig.value = {
-      ...config,
-      projectNames: [...projects.value],
-      currentProject: currentProject.value || null,
-    }
+    patchLauncherConfig(launcherSettingsPatch(config))
   }
 
   function patchLauncherConfig(patch: LauncherConfigPatch): void {
@@ -69,30 +67,36 @@ export const useCoreStore = defineStore('core', () => {
   }
 
   function applyProjectSwitch(projectName: string, config: ProjectConfig | null): void {
-    currentProject.value = projectName
-    projectConfig.value = config
-    if (launcherConfig.value === null) return
-
-    launcherConfig.value = { ...launcherConfig.value, currentProject: projectName }
+    if (launcherConfig.value !== null) {
+      launcherConfig.value = { ...launcherConfig.value, currentProject: projectName }
+    }
+    if (config !== null) setProjectConfig(config)
   }
 
   function addProject(projectName: string, config: ProjectConfig): void {
-    if (!projects.value.includes(projectName)) {
-      projects.value = [...projects.value, projectName]
+    const current = launcherConfig.value
+    if (current !== null) {
+      const names = current.projectNames.includes(projectName)
+        ? current.projectNames
+        : [...current.projectNames, projectName]
+      launcherConfig.value = { ...current, projectNames: [...names], currentProject: projectName }
     }
-    if (launcherConfig.value !== null) {
-      launcherConfig.value = {
-        ...launcherConfig.value,
-        projectNames: [...projects.value],
-        currentProject: projectName,
-      }
-    }
-    currentProject.value = projectName
-    projectConfig.value = config
+    setProjectConfig(config)
   }
 
-  function setProjectConfig(config: ProjectConfig | null): void {
-    projectConfig.value = config
+  function setProjectConfig(config: ProjectConfig): void {
+    projectConfigs.value = { ...projectConfigs.value, [config.projectName]: config }
+  }
+
+  function dropProjectConfig(projectName: string): void {
+    if (!(projectName in projectConfigs.value)) return
+    const rest = { ...projectConfigs.value }
+    delete rest[projectName]
+    projectConfigs.value = rest
+  }
+
+  function hasProjectConfig(projectName: string): boolean {
+    return projectName in projectConfigs.value
   }
 
   function setPendingCpmProjectPath(path: string | null): void {
@@ -124,6 +128,8 @@ export const useCoreStore = defineStore('core', () => {
     applyProjectSwitch,
     addProject,
     setProjectConfig,
+    dropProjectConfig,
+    hasProjectConfig,
     setPendingCpmProjectPath,
   }
 })

@@ -35,7 +35,8 @@ const emit = defineEmits<{
     <Input
       :model-value="form.serverUrl"
       @update:model-value="emit('update:form', { ...form, serverUrl: $event })"
-      :options="{ label: 'Адрес сервера', placeholder: 'mc.example.com:3000' }"
+      label="Адрес сервера"
+      placeholder="mc.example.com:3000"
     />
   </ProfileFormShell>
 </template>

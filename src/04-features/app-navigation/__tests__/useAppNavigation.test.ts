@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { useCoreStore, type LauncherConfig } from '@/05-entities'
-import { makeProjectConfig } from '@/test-support/fixtures'
+import { useCoreStore } from '@/05-entities'
+import { makeLauncherConfig, makeProjectConfig } from '@/test-support/fixtures'
 import { withSetup } from '@/test-support/withSetup'
 
 vi.mock('@/04-features/setup/useOfflineSetup', () => ({
@@ -19,26 +19,6 @@ vi.mock('vue-router', () => ({
   useRouter: (): unknown => router,
   useRoute: (): unknown => router.currentRoute,
 }))
-
-const makeLauncherConfig = (overrides: Partial<LauncherConfig> = {}): LauncherConfig => ({
-  launcherPath: '/games/limacina',
-  installId: null,
-  discordActivity: false,
-  keepOldConfigs: true,
-  downloadSpeedLimit: null,
-  autoUpdate: false,
-  systemNotifications: true,
-  debugMode: false,
-  startWithSystem: false,
-  closeAfterLaunch: false,
-  minimizeToTray: true,
-  theme: 'default-dark',
-  animationsEnabled: true,
-  projectNames: ['proj'],
-  currentProject: 'proj',
-  projects: {},
-  ...overrides,
-})
 
 describe('useAppNavigation', () => {
   beforeEach(async () => {
@@ -69,14 +49,14 @@ describe('useAppNavigation', () => {
     expect(startOfflineSetupRedirect).toHaveBeenCalledOnce()
   })
 
-  it('redirects an online project away from Mods immediately', async () => {
+  it('TC-13: keeps Mods open for an online project', async () => {
     const core = useCoreStore()
     core.setProjectConfig(makeProjectConfig({ online: true }))
     router.currentRoute.name = 'Mods'
 
     await setupNavigation()
 
-    expect(router.push).toHaveBeenCalledWith({ name: 'Accounts' })
+    expect(router.push).not.toHaveBeenCalled()
   })
 
   it('keeps Mods open for an offline project', async () => {
@@ -109,7 +89,7 @@ describe('useAppNavigation', () => {
     expect(router.push).not.toHaveBeenCalled()
   })
 
-  it('redirects when the project switches from offline to online while on Mods', async () => {
+  it('TC-13: keeps Mods open when the project switches from offline to online', async () => {
     const core = useCoreStore()
     core.setProjectConfig(makeProjectConfig({ online: false }))
     router.currentRoute.name = 'Mods'
@@ -120,7 +100,7 @@ describe('useAppNavigation', () => {
     core.setProjectConfig(makeProjectConfig({ online: true }))
     await nextTick()
 
-    expect(router.push).toHaveBeenCalledWith({ name: 'Accounts' })
+    expect(router.push).not.toHaveBeenCalled()
   })
 
   it('does not redirect when the project becomes offline while on Mods', async () => {

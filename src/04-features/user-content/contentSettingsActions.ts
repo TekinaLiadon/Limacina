@@ -12,14 +12,14 @@ export interface ConfirmedContentActions {
 
 export function createConfirmedContentActions(
   notification: { runConfirmed: (text: string, action: () => Promise<void> | void) => Promise<void> },
-  content: { handleDelete: (id: number) => Promise<void> },
+  content: { handleDelete: (id: number) => Promise<boolean> },
   texts: ContentConfirmTexts,
 ): ConfirmedContentActions {
   return {
     runReset: (reset: () => void | Promise<void>): Promise<void> => notification.runConfirmed(texts.reset, reset),
     runDelete: (id: number, afterDelete?: () => Promise<void>): Promise<void> =>
       notification.runConfirmed(texts.delete, async (): Promise<void> => {
-        await content.handleDelete(id)
+        if (!await content.handleDelete(id)) return
         await afterDelete?.()
       }),
   }

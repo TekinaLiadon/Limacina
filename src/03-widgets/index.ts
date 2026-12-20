@@ -1,5 +1,3 @@
-export { default as Sidebar } from './dashboard/Sidebar.vue'
-export { default as ServerStatus } from './dashboard/ServerStatus.vue'
 export { default as ServerUnavailableBanner } from './dashboard/ServerUnavailableBanner.vue'
 export { default as StartupError } from './dashboard/StartupError.vue'
 
@@ -12,9 +10,6 @@ export { default as SetupPathStep } from './tabs/SetupPathStep.vue'
 export { default as PathPicker } from './tabs/settings/PathPicker.vue'
 export { default as LauncherUpdate } from './tabs/settings/LauncherUpdate.vue'
 export { default as LauncherBehavior } from './tabs/settings/LauncherBehavior.vue'
-export { default as ThemeSelector } from './tabs/settings/ThemeSelector.vue'
-export { default as ThemeModeToggle } from './theme/ThemeModeToggle.vue'
-export { default as AnimationToggle } from './tabs/settings/AnimationToggle.vue'
 export { default as ModrinthViews } from './tabs/modrinth/ModrinthViews.vue'
 export { default as ModrinthSearch } from './tabs/modrinth/ModrinthSearch.vue'
 export { default as ModrinthCatalogList } from './tabs/modrinth/ModrinthCatalogList.vue'
@@ -23,8 +18,10 @@ export { default as ModrinthInstalled } from './tabs/modrinth/ModrinthInstalled.
 export { default as ModrinthProjectPopup } from './tabs/modrinth/ModrinthProjectPopup.vue'
 export { default as ModrinthModsetPopup } from './tabs/modrinth/ModrinthModsetPopup.vue'
 export { default as SettingsSection } from './tabs/settings/SettingsSection.vue'
+export { default as SettingsRow } from './tabs/settings/SettingsRow.vue'
 export { default as SettingsPageShell } from './tabs/settings/SettingsPageShell.vue'
-export { default as SettingsTabs } from './tabs/settings/SettingsTabs.vue'
+export { default as SkinSettings } from './tabs/settings/SkinSettings.vue'
+export { default as ModelTab } from './tabs/settings/ModelTab.vue'
 
 export { default as ProjectBuild } from './tabs/settings/project/ProjectBuild.vue'
 export { default as ProjectRun } from './tabs/settings/project/ProjectRun.vue'
@@ -35,3 +32,10 @@ export { default as ProjectMaintenance } from './tabs/settings/project/ProjectMa
 export { default as ProjectDanger } from './tabs/settings/project/ProjectDanger.vue'
 
 export { default as ThemeSwitchAnimation } from './theme/ThemeSwitchAnimation.vue'
+export { default as ThemeModeToggle } from './theme/ThemeModeToggle.vue'
+
+export { default as Titlebar } from './frame/Titlebar.vue'
+export { default as Spine } from './spine/Spine.vue'
+export { default as BottomBar } from './frame/BottomBar.vue'
+export { default as AccountMenu } from './frame/AccountMenu.vue'
+export { default as ProjectMenu } from './frame/ProjectMenu.vue'

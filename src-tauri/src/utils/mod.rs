@@ -15,6 +15,7 @@ pub mod ipc_headers;
 pub mod java;
 pub mod launcher_rate_limit;
 pub mod logger_utils;
+pub mod path_access;
 pub mod semaphore;
 pub mod step_events;
 pub mod tauri_err;

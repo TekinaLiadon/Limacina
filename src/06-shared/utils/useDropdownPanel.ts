@@ -1,5 +1,5 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { pushEscapeHandler } from './escapeStack'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
+import { useEscape } from './useEscape'
 
 export function useDropdownPanel(
   rootRef: Ref<HTMLDivElement | null>,
@@ -52,16 +52,7 @@ export function useDropdownPanel(
     shown.value = false
   }
 
-  let unregisterEscape: (() => void) | null = null
-
-  watch(shown, (isShown: boolean): void => {
-    if (!isShown) {
-      unregisterEscape?.()
-      unregisterEscape = null
-      return
-    }
-    unregisterEscape = pushEscapeHandler(close)
-  })
+  useEscape((): boolean => shown.value, close)
 
   const open = async (): Promise<void> => {
     if (isDisabled()) return
@@ -96,8 +87,6 @@ export function useDropdownPanel(
   })
 
   onBeforeUnmount((): void => {
-    unregisterEscape?.()
-    unregisterEscape = null
     document.removeEventListener('click', handleClickOutside)
     window.removeEventListener('resize', handleResize)
   })

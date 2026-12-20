@@ -10,6 +10,7 @@ interface UserContentFileOptions {
   processFile: (bytes: Uint8Array, name: string) => Promise<void>
   validateBytes?: ((bytes: Uint8Array, name: string) => string | null) | undefined
   errorMessage: Ref<string>
+  dropEnabled?: (() => boolean) | undefined
 }
 
 export function useUserContentFile(options: UserContentFileOptions) {
@@ -73,6 +74,7 @@ export function useUserContentFile(options: UserContentFileOptions) {
     onError: (message: string): void => {
       options.errorMessage.value = message
     },
+    enabled: options.dropEnabled,
   })
 
   return { isDragOver, openFileDialog, loadFromPath }

@@ -1,5 +1,11 @@
 import { ref, computed, shallowRef, watch, onScopeDispose } from 'vue'
-import { captureProjectScope, runScopedAction } from '@/06-shared'
+import {
+  captureProjectScope,
+  getPathBaseName,
+  runScopedAction,
+  type ModelFormat,
+  type UserContentItem,
+} from '@/06-shared'
 import {
   filterByFormat,
   useCoreStore,
@@ -11,8 +17,6 @@ import {
   type CPMData,
   type CPMElement,
   type CPMVec3,
-  type ModelFormat,
-  type UserContentItem,
 } from '@/05-entities'
 import { readCpmProjectFile, savePlayerModel } from '@/06-shared/api'
 import { bytesToBase64 } from '@/04-features/cpm-convert/cpmBinaryWriter'
@@ -89,6 +93,7 @@ export interface CpmSettingsOptions {
   accept?: string
   extensions?: string[]
   maxBytes?: number
+  active?: (() => boolean) | undefined
 }
 
 const DEFAULT_ACCEPT = '.cpmproject,.bbmodel'
@@ -108,6 +113,8 @@ export function useCpmSettings(
   const cpmSkinPng = ref<Uint8Array | null>(null)
   const cpmFileName = ref<string>('')
   const isUploading = ref<boolean>(false)
+  const isActivating = ref<boolean>(false)
+  const isMutating = computed((): boolean => content.isMutating.value || isActivating.value)
   const showEmptyLayers = ref<boolean>(false)
   const hiddenLayerIds = ref<Set<number>>(new Set())
 
@@ -212,10 +219,13 @@ export function useCpmSettings(
     cpmFileName.value = name
   }
 
+  const isPanelActive = (): boolean => options.active?.() ?? true
+
   const { isDragOver, openFileDialog: selectCpmFile, loadFromPath } = useUserContentFile({
     accept: options.accept ?? DEFAULT_ACCEPT,
     extensions: options.extensions ?? DEFAULT_EXTENSIONS,
     maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
+    dropEnabled: isPanelActive,
     readFile: readCpmProjectFile,
     processFile: async (bytes: Uint8Array, name: string): Promise<void> => {
       cpmSkinPng.value = null
@@ -254,6 +264,7 @@ export function useCpmSettings(
     cpmFileName.value = ''
     hiddenLayerIds.value = new Set()
     isUploading.value = false
+    isActivating.value = false
     content.errorMessage.value = ''
   }
 
@@ -322,7 +333,46 @@ export function useCpmSettings(
     filterByFormat(content.items.value, format),
   )
 
-  void content.loadItems()
+  const modelNameOf = (item: UserContentItem): string => {
+    const base = getPathBaseName(item.url)
+    return base.replace(/\.(cpmproject|bbmodel|cpm|txt)$/i, '') || base
+  }
+
+  const handleActivateModel = async (item: UserContentItem): Promise<void> => {
+    const { id } = item
+    if (id === null || id === undefined || isActivating.value) return
+    const scope = captureProjectScope((): string => coreStore.currentProject)
+    await runScopedAction({
+      scope,
+      busyFlag: isActivating,
+      errorTarget: content.errorMessage,
+      errorMessage: 'Не удалось выбрать модель',
+      run: async (): Promise<boolean> => {
+        await savePlayerModel(scope.project, {
+          name: modelNameOf(item),
+          url: item.url,
+          modelId: id,
+          slim: false,
+          format: item.format ?? format,
+          data: null,
+        })
+        return true
+      },
+      apply: async (saved: boolean): Promise<void> => {
+        if (!saved) return
+        notification.show('Модель выбрана для игры')
+        await content.loadItems()
+      },
+    })
+  }
+
+  if (isPanelActive()) {
+    void content.loadItems()
+  } else {
+    watch(isPanelActive, (active: boolean, was: boolean): void => {
+      if (active && !was) void content.loadItems()
+    })
+  }
 
   onScopeDispose((): void => {
     isDisposed = true
@@ -344,6 +394,8 @@ export function useCpmSettings(
     toggleLayer,
     setTextureError,
     isUploading,
+    isActivating,
+    isMutating,
     isOffline: content.isOffline,
     uploadedModels,
     isListLoading: content.isListLoading,
@@ -354,6 +406,7 @@ export function useCpmSettings(
     resetCpm,
     loadFromPath,
     handleUploadModel,
+    handleActivateModel,
     handleDeleteModel,
     handleCopyUrl: content.handleCopyUrl,
   }

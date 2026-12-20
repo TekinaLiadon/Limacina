@@ -83,6 +83,7 @@ async fn get_app_init_data_inner(state: &Mutex<GlobalState>) -> anyhow::Result<A
 
         if let Some(ref mut cfg) = config {
             let mut changed = cfg.apply_default_project();
+            changed |= cfg.normalize_current_project();
             if cfg.install_id.is_none() {
                 let id = blocking(
                     "Не удалось вычислить ID установки",

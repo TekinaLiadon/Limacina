@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -44,9 +44,25 @@ pub(crate) fn with_launcher_id(request: reqwest::RequestBuilder) -> reqwest::Req
 
 pub(crate) async fn send_launcher_server(
     request: reqwest::RequestBuilder,
-) -> std::result::Result<reqwest::Response, reqwest::Error> {
-    crate::utils::launcher_rate_limit::acquire().await;
-    let response = request.send().await?;
+) -> Result<reqwest::Response> {
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+    tokio::select! {
+        () = crate::utils::launcher_rate_limit::acquire() => {}
+        () = crate::state::launch_state::wait_until_cancelled(None) => {
+            return Err(LauncherError::Cancelled.into());
+        }
+    }
+    let response = tokio::select! {
+        response = request.send() => response.context("Не удалось выполнить HTTP-запрос")?,
+        () = crate::state::launch_state::wait_until_cancelled(None) => {
+            return Err(LauncherError::Cancelled.into());
+        }
+    };
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
     crate::utils::launcher_rate_limit::register_server_throttle(
         response.status().as_u16(),
         response.headers(),
@@ -81,11 +97,19 @@ pub(crate) async fn read_body_capped(
     }
 
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| LauncherError::Http(format!("Не удалось прочитать ответ от {url}: {e:#}")))?
-    {
+    loop {
+        if crate::state::launch_state::is_launch_cancelled() {
+            return Err(LauncherError::Cancelled.into());
+        }
+        let chunk = tokio::select! {
+            chunk = response.chunk() => chunk.map_err(|e| {
+                LauncherError::Http(format!("Не удалось прочитать ответ от {url}: {e:#}"))
+            })?,
+            () = crate::state::launch_state::wait_until_cancelled(None) => {
+                return Err(LauncherError::Cancelled.into());
+            }
+        };
+        let Some(chunk) = chunk else { break };
         let total = body.len() as u64 + chunk.len() as u64;
         if total > max_bytes {
             return Err(LauncherError::SizeLimit(format!(
@@ -124,14 +148,24 @@ pub(crate) async fn request_json<T: DeserializeOwned>(
     connect_context: &str,
     parse_context: &str,
 ) -> Result<T> {
-    let response = send_launcher_server(request)
-        .await
-        .map_err(|e| LauncherError::Http(format!("{connect_context}: {e:#}")))?;
+    let response = send_launcher_server(request).await.map_err(|e| {
+        if LauncherError::is_cancelled_error(&e) {
+            e
+        } else {
+            LauncherError::Http(format!("{connect_context}: {e:#}")).into()
+        }
+    })?;
     let response = require_success(response).await?;
-    let parsed: T = response
-        .json()
-        .await
-        .map_err(|e| LauncherError::Http(format!("{parse_context}: {e:#}")))?;
+    if crate::state::launch_state::is_launch_cancelled() {
+        return Err(LauncherError::Cancelled.into());
+    }
+    let parsed: T = tokio::select! {
+        result = response.json() => result
+            .map_err(|e| LauncherError::Http(format!("{parse_context}: {e:#}")))?,
+        () = crate::state::launch_state::wait_until_cancelled(None) => {
+            return Err(LauncherError::Cancelled.into());
+        }
+    };
     Ok(parsed)
 }
 

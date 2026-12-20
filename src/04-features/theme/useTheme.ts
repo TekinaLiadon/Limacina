@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
-import { useCoreStore, useNotificationStore, useSettingsStore, parseThemeId } from '@/05-entities'
+import { useCoreStore, useNotificationStore, useSettingsStore, parseThemeId, resolveActiveTheme } from '@/05-entities'
 import { saveTheme, setWindowBackgroundColor, cssDurationMs, reportError } from '@/06-shared'
 
 const isSwitching = ref<boolean>(false)
@@ -36,8 +36,8 @@ export function useTheme(): {
     document.documentElement.setAttribute('data-theme', theme)
   }
 
-  applyTheme(settingsStore.theme)
-  applyWindowBackground(settingsStore.theme)
+  applyTheme(resolveActiveTheme(settingsStore.theme))
+  applyWindowBackground(resolveActiveTheme(settingsStore.theme))
 
   let switchTimerId: ReturnType<typeof setTimeout> | null = null
 
@@ -58,8 +58,8 @@ export function useTheme(): {
       const hydratedTheme = settingsStore.lastHydratedTheme
       settingsStore.clearHydratedTheme()
       if (newTheme === hydratedTheme) {
-        applyTheme(newTheme)
-        applyWindowBackground(newTheme)
+        applyTheme(resolveActiveTheme(newTheme))
+        applyWindowBackground(resolveActiveTheme(newTheme))
         return
       }
     }
@@ -81,17 +81,17 @@ export function useTheme(): {
 
     if (!modeChanged || !settingsStore.animationsEnabled) {
       isSwitching.value = false
-      applyTheme(newTheme)
-      applyWindowBackground(newTheme)
+      applyTheme(resolveActiveTheme(newTheme))
+      applyWindowBackground(resolveActiveTheme(newTheme))
       return
     }
 
     switchDirection.value = newMode === 'light' ? 'to-light' : 'to-dark'
     isSwitching.value = true
-    applyWindowBackground(newTheme)
+    applyWindowBackground(resolveActiveTheme(newTheme))
 
     switchTimerId = setTimeout(() => {
-      applyTheme(newTheme)
+      applyTheme(resolveActiveTheme(newTheme))
       isSwitching.value = false
       switchTimerId = null
     }, cssDurationMs('--switch-duration', 1500))

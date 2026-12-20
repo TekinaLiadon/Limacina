@@ -8,15 +8,21 @@ import {
   modrinthUninstall,
   openModsFolder,
 } from '@/06-shared/api'
-import { captureProjectScope, runScopedAction, useAsyncRaceGuard, type PluralForms } from '@/06-shared'
 import {
-  useCoreStore,
-  type ModrinthSearchHit,
-  type ModrinthProjectDetails,
+  captureProjectScope,
+  runScopedAction,
+  useAsyncRaceGuard,
+  type PluralForms,
+  type ModrinthInstallResult,
   type ModrinthInstalledMod,
+  type ModrinthProjectDetails,
+  type ModrinthSearchHit,
   type ModrinthSearchResult,
   type ModrinthUpdateCheck,
-  type ModrinthInstallResult,
+} from '@/06-shared'
+import {
+  useCoreStore,
+  useModrinthUpdatesStore,
 } from '@/05-entities'
 
 export interface ModrinthCategory {
@@ -32,7 +38,7 @@ export const MODRINTH_DOWNLOAD_FORMS: PluralForms = { one: 'загрузка', f
 export const MODRINTH_FOLLOW_FORMS: PluralForms = { one: 'подписчик', few: 'подписчика', many: 'подписчиков' }
 
 export const MODRINTH_SORTS: { value: string; label: string }[] = [
-  { value: 'relevance', label: 'По релевантности' },
+  { value: 'relevance', label: 'По популярности' },
   { value: 'downloads', label: 'По загрузкам' },
   { value: 'follows', label: 'По подпискам' },
   { value: 'newest', label: 'Сначала новые' },
@@ -78,6 +84,7 @@ export async function fetchModrinthProjectDetails(projectId: string): Promise<Mo
 
 export function useModrinth() {
   const coreStore = useCoreStore()
+  const updatesStore = useModrinthUpdatesStore()
   const query = ref('')
   const sort = ref('relevance')
   const categories = ref<string[]>([])
@@ -165,6 +172,10 @@ export function useModrinth() {
 
   const updatesGuard = useAsyncRaceGuard()
 
+  const syncUpdatesCount = (project: string): void => {
+    updatesStore.setCount(project, Object.keys(updates.value).length)
+  }
+
   const loadProjectDetails = async (projectId: string): Promise<void> => {
     const scope = captureProjectScope((): string => coreStore.currentProject)
     popupDetails.value = null
@@ -192,8 +203,10 @@ export function useModrinth() {
   }
 
   const checkForUpdates = async (): Promise<void> => {
+    const scope = captureProjectScope((): string => coreStore.currentProject)
     await runScopedAction({
       guard: updatesGuard,
+      scope,
       errorTarget: actionError,
       errorMessage: 'Не удалось проверить обновления модов',
       busyFlag: isCheckingUpdates,
@@ -206,6 +219,7 @@ export function useModrinth() {
           }
         }
         updates.value = next
+        syncUpdatesCount(scope.project)
       },
     })
   }
@@ -231,8 +245,9 @@ export function useModrinth() {
     }) ?? false
   }
 
-  const install = (projectId: string, versionId?: string): Promise<boolean> =>
-    runInstallAction(
+  const install = (projectId: string, versionId?: string): Promise<boolean> => {
+    const project = coreStore.currentProject
+    return runInstallAction(
       projectId,
       'Не удалось установить мод',
       (): Promise<ModrinthInstallResult> => modrinthInstall(projectId, versionId),
@@ -240,22 +255,27 @@ export function useModrinth() {
         await loadInstalled()
         const { [projectId]: _resolved, ...rest } = updates.value
         updates.value = rest
+        syncUpdatesCount(project)
         return true
       },
     )
+  }
 
-  const uninstall = (projectId: string): Promise<boolean> =>
-    runInstallAction(
+  const uninstall = (projectId: string): Promise<boolean> => {
+    const project = coreStore.currentProject
+    return runInstallAction(
       projectId,
       'Не удалось удалить мод',
       (): Promise<void> => modrinthUninstall(projectId),
       async (): Promise<boolean> => {
         const { [projectId]: _removed, ...rest } = updates.value
         updates.value = rest
+        syncUpdatesCount(project)
         await loadInstalled()
         return true
       },
     )
+  }
 
   const openFolder = async (): Promise<void> => {
     if (isOpeningFolder.value) return
@@ -291,6 +311,7 @@ export function useModrinth() {
     isLoadingInstalled.value = false
     installingId.value = null
     updates.value = {}
+    updatesStore.reset(coreStore.currentProject)
     isCheckingUpdates.value = false
     isOpeningFolder.value = false
     actionError.value = ''
@@ -310,6 +331,7 @@ export function useModrinth() {
     if (!projectName) return
     const filtersChanged = sort.value !== 'relevance' || categories.value.length > 0
     resetTabState()
+    if (coreStore.isOnlineProject) return
     void loadInstalled()
     if (filtersChanged) return
     void search(0)

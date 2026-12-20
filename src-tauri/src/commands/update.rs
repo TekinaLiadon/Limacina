@@ -160,10 +160,6 @@ async fn probe_launcher_server(server_url: &str, timeout: Duration) -> bool {
         status.as_u16(),
         response.headers(),
     );
-    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        log_info!("Сервер лаунчера ограничил частоту запросов, проба считается доступной");
-        return true;
-    }
     if !status.is_success() {
         log_info!("Сервер лаунчера недоступен: HTTP {}", status.as_u16());
         return false;
@@ -577,6 +573,18 @@ mod tests {
             "500 не должен считаться доступностью"
         );
         mock500.assert_async().await;
+
+        let mut throttled = Server::new_async().await;
+        let mock429 = throttled
+            .mock("GET", "/v1/launcher/health")
+            .with_status(429)
+            .create_async()
+            .await;
+        assert!(
+            !probe_launcher_server(&throttled.url(), Duration::from_secs(5)).await,
+            "429 не должен считаться доступностью"
+        );
+        mock429.assert_async().await;
     }
 
     #[tokio::test]

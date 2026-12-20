@@ -12,6 +12,7 @@ pub mod launcher_config;
 pub mod modrinth;
 pub mod notification;
 pub mod profile;
+pub mod readiness;
 pub mod settings_project;
 pub mod start;
 pub mod update;

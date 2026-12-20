@@ -32,13 +32,23 @@ const emit = defineEmits<{
       <div class="modrinth-row__head">
         <span class="modrinth-row__title">{{ props.title }}</span>
         <span v-if="props.versionText" class="modrinth-row__badge">{{ props.versionText }}</span>
-        <ModrinthUpdateBadge v-if="props.updateVersion" :version="props.updateVersion" />
       </div>
       <p v-if="props.description" class="modrinth-row__description">{{ props.description }}</p>
       <span class="modrinth-row__meta">{{ props.metaText }}</span>
     </div>
     <div class="modrinth-row__actions">
+      <Button
+        v-if="props.variant === 'installed'"
+        class="btn-quiet"
+        :is-loading="props.isBusy"
+        :is-disabled="props.isBusyAny"
+        @click="emit('uninstall')"
+      >
+        Удалить
+      </Button>
+      <Button v-else class="btn-quiet" @click="emit('details')">Подробнее</Button>
       <ModrinthInstallActions
+        v-if="props.variant === 'catalog' || props.updateVersion"
         :is-installed="props.isInstalled"
         :update-version="props.updateVersion"
         :is-busy="props.isBusy"
@@ -46,16 +56,7 @@ const emit = defineEmits<{
         @update="emit('update')"
         @install="emit('install')"
       />
-      <Button
-        v-if="props.variant === 'installed'"
-        class="btn-danger"
-        :is-loading="props.isBusy"
-        :is-disabled="props.isBusyAny"
-        @click="emit('uninstall')"
-      >
-        Удалить
-      </Button>
-      <Button v-else class="btn-secondary" @click="emit('details')">Подробнее</Button>
+      <ModrinthUpdateBadge v-if="props.updateVersion" :version="props.updateVersion" />
     </div>
   </article>
 </template>
@@ -65,11 +66,15 @@ const emit = defineEmits<{
 @use '@/01-app/assets/breakpoints';
 
 .modrinth-row {
-  @include mixins.subtle-card(var(--space-8) var(--space-12));
-
   display: flex;
   align-items: center;
   gap: var(--space-12);
+  min-height: calc(var(--space-48) + var(--space-24) + var(--space-4));
+  padding: var(--space-12) var(--space-16);
+
+  & + & {
+    border-top: 1px solid var(--border-subtle);
+  }
 
   &__info {
     flex: 1;
@@ -113,17 +118,20 @@ const emit = defineEmits<{
   &__actions {
     display: flex;
     align-items: center;
-    gap: var(--space-4);
+    flex-wrap: wrap;
+    gap: var(--space-8);
     flex-shrink: 0;
+    margin-left: auto;
   }
 
-  @include breakpoints.media-under-md {
+  @include breakpoints.media-under-sm {
     flex-direction: column;
     align-items: flex-start;
 
     &__actions {
       width: 100%;
       justify-content: flex-end;
+      margin-left: 0;
     }
   }
 }

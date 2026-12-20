@@ -4,10 +4,26 @@ export async function copyToClipboard(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
 }
 
+export function stripAnsi(text: string): string {
+  return text
+    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '')
+    .replace(/\x1B\].*?(?:\x07|\x1B\\)/g, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+}
+
 export function joinPath(parent: string, child: string): string {
   const separator = parent.includes('\\') ? '\\' : '/'
   const trimmed = parent.replace(/[\\/]+$/, '')
-  return `${trimmed}${separator}${child}`
+  const segments: string[] = []
+  for (const segment of child.split(/[\\/]+/)) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      segments.pop()
+      continue
+    }
+    segments.push(segment)
+  }
+  return `${trimmed}${separator}${segments.join(separator)}`
 }
 
 export function stripPathSuffix(path: string, suffix: string): string {

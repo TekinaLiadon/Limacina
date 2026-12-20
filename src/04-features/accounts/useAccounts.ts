@@ -1,10 +1,14 @@
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useCoreStore, useAccountsStore, useLaunchStore, AUTH_LOGIN_TAB } from '@/05-entities'
 import { authRefresh, getCommandError, getErrorMessage, getSessionInfo, AUTH_NO_SAVED_CREDENTIALS_CODE } from '@/06-shared/api'
 import { captureProjectScope, refreshSession, reportError, storeBinding } from '@/06-shared'
 import { useAccountsList } from './useAccountsList'
 
-export function useAccounts() {
+export interface AccountsOptions {
+  autoInit?: boolean | undefined
+}
+
+export function useAccounts(options: AccountsOptions = {}) {
   const coreStore = useCoreStore()
   const store = useAccountsStore()
   const launch = useLaunchStore()
@@ -16,10 +20,35 @@ export function useAccounts() {
 
   const checkSession = async (): Promise<void> => {
     const scope = captureProjectScope((): string => coreStore.currentProject)
-    await refreshSession(scope, (session): void => {
-      store.applySession(session)
-      store.selectedUsername = session.username
-    }, 'Не удалось проверить сессию')
+    await refreshSession(scope, store.applySession, 'Не удалось проверить сессию')
+  }
+
+  const restoreSession = async (username: string): Promise<void> => {
+    if (username === '' || store.session?.username === username) return
+    const scope = captureProjectScope((): string => coreStore.currentProject)
+    if (!scope.project) return
+    try {
+      await authRefresh(scope.project, username)
+      if (!scope.isCurrent()) return
+      const session = await getSessionInfo()
+      if (!scope.isCurrent()) return
+      if (session !== null) {
+        store.applySession(session)
+        return
+      }
+      store.clearSessionState()
+    } catch (e: unknown) {
+      if (!scope.isCurrent()) return
+      reportError('Не удалось восстановить сессию аккаунта', e)
+      store.clearSessionState()
+    }
+  }
+
+  const init = async (): Promise<void> => {
+    const scope = captureProjectScope((): string => coreStore.currentProject)
+    await Promise.all([loadAccounts(), checkSession()])
+    if (!scope.isCurrent() || store.isLoggedIn) return
+    await restoreSession(store.currentUsername)
   }
 
   const handleSelect = async (username: string): Promise<void> => {
@@ -59,10 +88,18 @@ export function useAccounts() {
     }
   }
 
-  onMounted(() => {
-    void loadAccounts()
-    void checkSession()
-  })
+  if (options.autoInit !== false) {
+    onMounted(() => {
+      void init()
+    })
+    watch(
+      (): string => coreStore.currentProject,
+      (nextProject: string, previousProject: string): void => {
+        if (nextProject === previousProject || nextProject === '') return
+        void restoreSession(store.currentUsername)
+      },
+    )
+  }
 
   return {
     isLoading,

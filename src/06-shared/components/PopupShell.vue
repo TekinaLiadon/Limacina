@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
-import { pushEscapeHandler } from '@/06-shared/utils/escapeStack'
+import { computed, ref } from 'vue'
+import { useEscape } from '@/06-shared/utils/useEscape'
 import { useFocusTrap } from '@/06-shared/utils/useFocusTrap'
+import { randomId } from '@/06-shared/utils/utils'
 
 const props = defineProps<{
   visible: boolean
   persistent?: boolean
+  title?: string
   ariaLabel?: string
-  ariaLabelledBy?: string
+  ariaLabelledby?: string
   panelClass?: string
   overlayClass?: string
 }>()
@@ -18,49 +20,37 @@ const emit = defineEmits<{
 
 const panelRef = ref<HTMLDivElement | null>(null)
 
+const isMounted = computed((): boolean => props.persistent || props.visible)
+const isShown = computed((): boolean => !props.persistent || props.visible)
+
+const titleId = randomId()
+const labelledBy = computed((): string | undefined => props.ariaLabelledby ?? (props.title ? titleId : undefined))
+
 useFocusTrap(panelRef, (): boolean => props.visible)
-
-let unregisterEscape: (() => void) | null = null
-
-watch(
-  (): boolean => props.visible,
-  (visible: boolean): void => {
-    if (visible) {
-      unregisterEscape = pushEscapeHandler((): void => emit('close'))
-      return
-    }
-    unregisterEscape?.()
-    unregisterEscape = null
-  },
-  { immediate: true },
-)
-
-onBeforeUnmount((): void => {
-  unregisterEscape?.()
-  unregisterEscape = null
-})
+useEscape((): boolean => props.visible, (): void => emit('close'))
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="popup">
       <div
-        v-if="persistent || visible"
-        v-show="!persistent || visible"
+        v-if="isMounted"
+        v-show="isShown"
         class="popup-shell__overlay"
-        :class="overlayClass"
+        :class="props.overlayClass"
         @click.self="emit('close')"
       >
         <div
           ref="panelRef"
           class="popup-shell__panel popup-panel"
-          :class="panelClass"
+          :class="props.panelClass"
           role="dialog"
           aria-modal="true"
           tabindex="-1"
-          :aria-label="ariaLabel"
-          :aria-labelledby="ariaLabelledBy"
+          :aria-label="props.ariaLabel"
+          :aria-labelledby="labelledBy"
         >
+          <h2 v-if="props.title" :id="titleId" class="popup-shell__title">{{ props.title }}</h2>
           <slot />
         </div>
       </div>
@@ -73,5 +63,11 @@ onBeforeUnmount((): void => {
 
 .popup-shell__overlay {
   @include mixins.popup-overlay;
+}
+
+.popup-shell__title {
+  @include mixins.popup-title;
+
+  margin: 0;
 }
 </style>

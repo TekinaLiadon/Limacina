@@ -171,8 +171,11 @@ const toggle = (id: string): void => {
 
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: var(--space-8);
   min-width: 0;
+  height: auto;
+  min-height: 0;
   padding: var(--space-8);
 
   &__head {
@@ -246,7 +249,7 @@ const toggle = (id: string): void => {
 
   &__list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--cpm-tabbed-panel-column-width), 1fr));
     gap: var(--space-4);
     max-height: var(--options-max-height);
     overflow-y: auto;

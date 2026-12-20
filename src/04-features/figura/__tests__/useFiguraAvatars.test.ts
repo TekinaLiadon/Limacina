@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { listFiguraAvatars, readFiguraAvatar } from '@/06-shared/api'
-import { useCoreStore, useFiguraStore, type FiguraAvatarEntry } from '@/05-entities'
+import { useCoreStore, useFiguraStore } from '@/05-entities'
+import type { FiguraAvatarEntry } from '@/06-shared'
 import { useFiguraAvatars } from '../useFiguraAvatars'
 import { withSetup } from '@/test-support/withSetup'
+import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -77,7 +79,7 @@ const setupFigura = (): ReturnType<typeof useFiguraAvatars> => {
 }
 
 const setProject = (name: string): void => {
-  useCoreStore().currentProject = name
+  setProjectScope(useCoreStore(), name)
 }
 
 describe('useFiguraAvatars', () => {
@@ -270,7 +272,7 @@ describe('useFiguraAvatars', () => {
     await figura.loadList()
     await figura.selectAvatar('alpha')
 
-    useCoreStore().currentProject = 'Avelmor'
+    setProjectScope(useCoreStore(), 'Avelmor')
     await nextTick()
 
     expect(figura.avatars.value).toBeNull()

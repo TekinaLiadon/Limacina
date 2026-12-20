@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { UserContentItem } from '../types'
+import type { UserContentItem } from '@/06-shared'
 import { filterByFormat, modelFormatOf } from '../cpmModelFormat'
 
 const item = (id: number, format?: UserContentItem['format']): UserContentItem => {
