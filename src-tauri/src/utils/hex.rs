@@ -69,7 +69,7 @@ mod tests {
             chars in prop::collection::vec(any::<char>(), 0..=64),
         ) {
             let input: String = chars.into_iter().collect();
-            let is_valid_hex = input.len() % 2 == 0
+            let is_valid_hex = input.len().is_multiple_of(2)
                 && input.bytes().all(|byte| byte.is_ascii_hexdigit());
             match from_hex(&input) {
                 Ok(decoded) => {

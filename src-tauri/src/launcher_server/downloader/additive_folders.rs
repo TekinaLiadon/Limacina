@@ -81,7 +81,7 @@ mod mock_server_tests {
             .match_query(Matcher::Any)
             .expect(expect_hits)
             .with_status(status)
-            .with_body(body.to_string())
+            .with_body(body)
             .create_async()
             .await
     }
