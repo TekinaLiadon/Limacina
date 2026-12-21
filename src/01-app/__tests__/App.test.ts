@@ -14,6 +14,8 @@ const startServerStatusSync = vi.fn()
 const startServerAvailabilitySync = vi.fn()
 const startGameSessionSync = vi.fn()
 const retryInit = vi.fn()
+const startSyncWarnings = vi.fn()
+const startProjectSync = vi.fn()
 
 vi.mock('vue-router', () => ({
   useRouter: (): { replace: (location: unknown) => void } => ({ replace: vi.fn() }),
@@ -35,6 +37,17 @@ vi.mock('@/04-features', async (importOriginal) => {
     useGameSession: () => ({ startGameSessionSync }),
     useCpmProjectOpen: (): void => {},
     useAppNavigation: () => ({ isDebugTabVisible }),
+    useOptionalMods: () => ({ startSyncWarnings, startProjectSync }),
+  }
+})
+
+const listenLaunchStepsSpy = vi.hoisted(() => vi.fn())
+
+vi.mock('@/06-shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/06-shared/api')>()
+  return {
+    ...actual,
+    listenLaunchSteps: listenLaunchStepsSpy,
   }
 })
 
@@ -49,6 +62,9 @@ beforeEach((): void => {
   startupError.value = ''
   isDebugTabVisible.value = false
   currentRoute.name = 'Accounts'
+  startSyncWarnings.mockClear()
+  startProjectSync.mockClear()
+  listenLaunchStepsSpy.mockClear()
 })
 
 afterEach((): void => {
@@ -138,6 +154,17 @@ describe('App layers', () => {
     const wrapper = mountApp()
 
     expect(wrapper.find('.app__version').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('TC-1: starts the optional mods sync from the mocked composable without touching the Tauri IPC', () => {
+    useCoreStore().isLoading = false
+    const wrapper = mountApp()
+
+    expect(startSyncWarnings).toHaveBeenCalledTimes(1)
+    expect(startProjectSync).toHaveBeenCalledTimes(1)
+    expect(listenLaunchStepsSpy).not.toHaveBeenCalled()
 
     wrapper.unmount()
   })

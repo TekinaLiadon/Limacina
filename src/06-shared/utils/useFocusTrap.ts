@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { isTopFocusLayer, pushFocusLayer } from './escapeStack'
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -18,13 +19,17 @@ function findFocusable(container: HTMLElement): HTMLElement[] {
 export function useFocusTrap(
   containerRef: Ref<HTMLElement | null>,
   isActive: () => boolean,
+  layerToken: symbol = Symbol(),
 ): void {
   let restoreTarget: HTMLElement | null = null
+  let releaseLayer: (() => void) | null = null
+  const bootTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
   const handleKeydown = (e: KeyboardEvent): void => {
     if (!isActive()) return
     if (e.key === 'Escape') return
     if (e.key !== 'Tab') return
+    if (!isTopFocusLayer(layerToken)) return
     const container = containerRef.value
     if (!container) return
     const focusable = findFocusable(container)
@@ -53,16 +58,28 @@ export function useFocusTrap(
   }
 
   const activate = (): void => {
-    restoreTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    document.addEventListener('keydown', handleKeydown, true)
+    const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const container = containerRef.value
+    if (current !== null && container !== null && !container.contains(current)) {
+      restoreTarget = current
+    } else if (bootTarget !== null && container !== null && !container.contains(bootTarget)) {
+      restoreTarget = bootTarget
+    } else {
+      restoreTarget = current
+    }
+    releaseLayer = pushFocusLayer(layerToken)
+    document.addEventListener('keydown', handleKeydown, true)
     if (container === null || container.contains(document.activeElement)) return
+    if (!isTopFocusLayer(layerToken)) return
     container.focus()
   }
 
   const deactivate = (): void => {
     document.removeEventListener('keydown', handleKeydown, true)
-    if (restoreTarget instanceof HTMLElement) restoreTarget.focus()
+    const wasTop = isTopFocusLayer(layerToken)
+    releaseLayer?.()
+    releaseLayer = null
+    if (wasTop && restoreTarget instanceof HTMLElement) restoreTarget.focus()
     restoreTarget = null
   }
 

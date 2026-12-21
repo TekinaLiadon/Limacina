@@ -5,7 +5,7 @@ describe('renderMarkdown', () => {
   it('renders headings, emphasis and lists', () => {
     const html = renderMarkdown('# Заголовок\n\n**жирный** и *курсив*\n\n- пункт')
 
-    expect(html).toContain('<h1>Заголовок</h1>')
+    expect(html).toMatch(/<h1[^>]*>Заголовок<\/h1>/)
     expect(html).toContain('<strong>жирный</strong>')
     expect(html).toContain('<em>курсив</em>')
     expect(html).toContain('<li>пункт</li>')
@@ -59,6 +59,36 @@ describe('renderMarkdown', () => {
 
     expect(html).toContain('href="https://example.ru/page"')
     expect(html).toContain('href="docs/readme.md"')
+  })
+})
+
+describe('heading anchor ids (TC-1)', () => {
+  it('gives a heading a github slug id in lower case with dashes', () => {
+    const html = renderMarkdown('## Foo Bar')
+
+    expect(html).toMatch(/<h2[^>]*\bid="foo-bar"[^>]*>Foo Bar<\/h2>/)
+  })
+
+  it('gives ids to every heading level', () => {
+    const html = renderMarkdown('# h1\n## h2\n### h3\n#### h4\n##### h5\n###### h6')
+
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
+      expect(html).toMatch(new RegExp(`<h${level}[^>]*\\bid="h${level}"[^>]*>h${level}</h${level}>`))
+    }
+  })
+
+  it('dedupes repeated headings with -1 and -2 suffixes', () => {
+    const html = renderMarkdown('# Foo Bar\n\n# Foo Bar\n\n# Foo Bar')
+
+    expect(html).toMatch(/<h1[^>]*\bid="foo-bar"[^>]*>Foo Bar<\/h1>/)
+    expect(html.match(/id="foo-bar(-[0-9]+)?"/g)?.sort()).toEqual(['id="foo-bar"', 'id="foo-bar-1"', 'id="foo-bar-2"'])
+  })
+
+  it('removes punctuation and keeps unicode letters lower cased', () => {
+    const html = renderMarkdown('## Hello, World!\n\n## Привет Мир')
+
+    expect(html).toMatch(/<h2[^>]*\bid="hello-world"[^>]*>Hello, World!<\/h2>/)
+    expect(html).toMatch(/<h2[^>]*\bid="привет-мир"[^>]*>Привет Мир<\/h2>/)
   })
 })
 

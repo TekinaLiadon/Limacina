@@ -1,7 +1,6 @@
-import { isRecord } from './cpmProjectZip'
 import { convertBbmodelAnimations, isLegacyBbmodel, type BbmodelAnimatorTarget } from './bbmodelAnimations'
 import { PLAYER_PART_ORDINALS, ROOT_PIVOTS } from '@/04-features/cpm-viewer/playerParts'
-import { hasPngSignature } from '@/06-shared'
+import { decodePngDataUrl, isRecord, nameOf, parseJsonRecord, requireNumber, requireVec3 } from '@/06-shared'
 import type { CPMAnimation, CPMChild, CPMConfig, CPMElement, CPMFaceUV, CPMVec3 } from '@/05-entities'
 
 export interface BbmodelParseResult {
@@ -22,7 +21,6 @@ const FACE_TO_CPM: Record<string, string> = {
 const UPSIDE_DOWN_FACES = new Set(['up', 'down'])
 const ROT_BY_DEG: Record<number, string> = { 0: '0', 90: '90', 180: '180', 270: '270' }
 
-const INVALID_JSON_MESSAGE = 'Файл .bbmodel не является корректным JSON'
 const NO_ELEMENTS_MESSAGE = 'Файл .bbmodel не содержит поддерживаемых элементов модели'
 const FIRST_STORE_ID = 100
 
@@ -48,33 +46,13 @@ function groupDataOf(node: CubeNode, state: BbmodelParserState): CubeNode {
   return state.groupsByUuid.get(node.uuid) ?? node
 }
 
-function num(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`Файл .bbmodel повреждён: ${label} должен быть числом`)
-  }
-  return value
-}
-
-function vec3Of(value: unknown, label: string): CPMVec3 {
-  if (!Array.isArray(value) || value.length < 3) {
-    throw new Error(`Файл .bbmodel повреждён: ${label} должен быть тройкой координат`)
-  }
-  const [x, y, z] = value
-  return { x: num(x, label), y: num(y, label), z: num(z, label) }
-}
-
-function nameOf(node: CubeNode, fallback: string): string {
-  const { name } = node
-  return typeof name === 'string' && name.trim() !== '' ? name : fallback
-}
-
 function rotationAxesOf(value: unknown, label: string): CPMVec3 {
   if (!Array.isArray(value) || value.length < 3) return { ...ZERO }
   const [x, y, z] = value
   return {
-    x: num(x ?? 0, label),
-    y: num(y ?? 0, label),
-    z: num(z ?? 0, label),
+    x: requireNumber(x ?? 0, label),
+    y: requireNumber(y ?? 0, label),
+    z: requireNumber(z ?? 0, label),
   }
 }
 
@@ -108,20 +86,7 @@ function extractSkinPng(textures: unknown): Uint8Array | null {
   if (!Array.isArray(textures)) return null
   for (const texture of textures) {
     if (!isRecord(texture) || typeof texture.source !== 'string' || texture.source === '') continue
-    const comma = texture.source.indexOf(',')
-    const base64 = comma >= 0 ? texture.source.slice(comma + 1) : texture.source
-    let binary: string
-    try {
-      binary = atob(base64)
-    } catch {
-      throw new Error(`Текстура "${nameOf(texture, 'texture')}" повреждена`)
-    }
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-    if (!hasPngSignature(bytes)) {
-      throw new Error(`Текстура "${nameOf(texture, 'texture')}" не является PNG-изображением`)
-    }
-    return bytes
+    return decodePngDataUrl(texture.source, nameOf(texture, 'texture'))
   }
   return null
 }
@@ -143,10 +108,10 @@ function faceUVOf(cube: CubeNode): Record<string, CPMFaceUV> | undefined {
       throw new Error(`Поворот грани ${bbFace} куба "${cubeName}" должен быть 0, 90, 180 или 270`)
     }
     faceUV[cpmFace] = {
-      sx: num(sx, label),
-      sy: num(sy, label),
-      ex: num(ex, label),
-      ey: num(ey, label),
+      sx: requireNumber(sx, label),
+      sy: requireNumber(sy, label),
+      ex: requireNumber(ex, label),
+      ey: requireNumber(ey, label),
       rot,
       autoUV: false,
     }
@@ -157,8 +122,8 @@ function faceUVOf(cube: CubeNode): Record<string, CPMFaceUV> | undefined {
 function applyUv(cube: CubeNode, child: CPMChild): void {
   if (cube.box_uv === true && Array.isArray(cube.uv_offset)) {
     const [u, v] = cube.uv_offset
-    child.u = Math.round(num(u, 'uv_offset куба'))
-    child.v = Math.round(num(v, 'uv_offset куба'))
+    child.u = Math.round(requireNumber(u, 'uv_offset куба'))
+    child.v = Math.round(requireNumber(v, 'uv_offset куба'))
     child.textureSize = 1
     return
   }
@@ -168,11 +133,11 @@ function applyUv(cube: CubeNode, child: CPMChild): void {
 
 function parseCube(cube: CubeNode, refOrigin: CPMVec3, state: BbmodelParserState): CPMChild {
   const name = nameOf(cube, 'cube')
-  const from = vec3Of(cube.from, `from куба "${name}"`)
-  const to = vec3Of(cube.to, `to куба "${name}"`)
+  const from = requireVec3(cube.from, `from куба "${name}"`)
+  const to = requireVec3(cube.to, `to куба "${name}"`)
   const inflate = typeof cube.inflate === 'number' && Number.isFinite(cube.inflate) ? cube.inflate : 0
   const rotated = isRotated(cube.rotation)
-  const origin = rotated ? vec3Of(cube.origin, `origin куба "${name}"`) : refOrigin
+  const origin = rotated ? requireVec3(cube.origin, `origin куба "${name}"`) : refOrigin
   const child: CPMChild = {
     name,
     size: {
@@ -217,7 +182,7 @@ function childrenOf(nodes: unknown, state: BbmodelParserState, parentOrigin: CPM
 function parseGroup(node: CubeNode, state: BbmodelParserState, parentOrigin: CPMVec3): CPMChild {
   const data = groupDataOf(node, state)
   const name = nameOf(data, 'group')
-  const origin = vec3Of(data.origin, `origin группы "${name}"`)
+  const origin = requireVec3(data.origin, `origin группы "${name}"`)
   const storeId = state.nextStoreId++
   const child: CPMChild = {
     name,
@@ -244,7 +209,7 @@ function parseRootGroup(
 ): CPMElement | null {
   const data = groupDataOf(node, state)
   const name = nameOf(data, 'group')
-  const origin = vec3Of(data.origin, `origin группы "${name}"`)
+  const origin = requireVec3(data.origin, `origin группы "${name}"`)
   const children = childrenOf(node.children, state, origin)
   if (children.length === 0) return null
 
@@ -281,7 +246,7 @@ function parseRootGroup(
 
 function parseLooseCubeRoot(cube: CubeNode, state: BbmodelParserState): CPMElement {
   const name = nameOf(cube, 'cube')
-  const origin = vec3Of(cube.origin, `origin куба "${name}"`)
+  const origin = requireVec3(cube.origin, `origin куба "${name}"`)
   return {
     id: customRootId(name),
     name,
@@ -293,13 +258,7 @@ function parseLooseCubeRoot(cube: CubeNode, state: BbmodelParserState): CPMEleme
 }
 
 export function parseBbmodel(data: Uint8Array): BbmodelParseResult {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(data))
-  } catch {
-    throw new Error(INVALID_JSON_MESSAGE)
-  }
-  if (!isRecord(parsed)) throw new Error(INVALID_JSON_MESSAGE)
+  const parsed = parseJsonRecord(data)
 
   const { elements } = parsed
   if (!Array.isArray(elements)) throw new Error(NO_ELEMENTS_MESSAGE)
@@ -337,8 +296,8 @@ export function parseBbmodel(data: Uint8Array): BbmodelParseResult {
 
   const skinPng = extractSkinPng(parsed.textures)
   const { resolution } = parsed
-  const width = num(isRecord(resolution) ? resolution.width : undefined, 'resolution.width')
-  const height = num(isRecord(resolution) ? resolution.height : undefined, 'resolution.height')
+  const width = requireNumber(isRecord(resolution) ? resolution.width : undefined, 'resolution.width')
+  const height = requireNumber(isRecord(resolution) ? resolution.height : undefined, 'resolution.height')
 
   const claimedParts = new Set<string>()
   const roots: CPMElement[] = []

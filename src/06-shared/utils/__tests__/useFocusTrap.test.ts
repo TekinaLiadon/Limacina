@@ -188,3 +188,82 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(outside)
   })
 })
+
+describe('useFocusTrap nested layers TC-1', () => {
+  const layerUnmountFns: (() => void)[] = []
+
+  const makeButton = (text: string): HTMLButtonElement => {
+    const button = document.createElement('button')
+    button.textContent = text
+    Object.defineProperty(button, 'offsetParent', { configurable: true, value: document.body })
+    return button
+  }
+
+  const pressTab = (shift: boolean): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: shift,
+      bubbles: true,
+      cancelable: true,
+    })
+    const shim = (e: KeyboardEvent): void => {
+      if (e !== event || e.defaultPrevented) return
+      const focusables = [...document.body.querySelectorAll<HTMLElement>('button')].filter(
+        (element) => !(element as HTMLButtonElement).disabled,
+      )
+      const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const index = current ? focusables.indexOf(current as HTMLElement) : -1
+      if (index === -1) return
+      const next = shift ? focusables[index - 1] : focusables[index + 1]
+      next?.focus()
+    }
+    document.addEventListener('keydown', shim)
+    try {
+      document.body.dispatchEvent(event)
+    } finally {
+      document.removeEventListener('keydown', shim)
+    }
+    return event
+  }
+
+  afterEach(() => {
+    layerUnmountFns.splice(0).forEach((unmount) => unmount())
+    document.body.innerHTML = ''
+  })
+
+  it('TC-1 keeps Tab inside the upper container of two active traps', async () => {
+    const lower = document.createElement('div')
+    lower.tabIndex = -1
+    const lowerBtn = makeButton('низ')
+    lower.appendChild(lowerBtn)
+    document.body.appendChild(lower)
+    const upper = document.createElement('div')
+    upper.tabIndex = -1
+    const noBtn = makeButton('Нет')
+    const yesBtn = makeButton('Да')
+    upper.append(noBtn, yesBtn)
+    document.body.appendChild(upper)
+
+    layerUnmountFns.push(withSetup(() => useFocusTrap(ref(lower), () => true)).unmount)
+    layerUnmountFns.push(withSetup(() => useFocusTrap(ref(upper), () => true)).unmount)
+    await Promise.resolve()
+
+    noBtn.focus()
+    expect(document.activeElement).toBe(noBtn)
+
+    const forward = pressTab(false)
+    expect(document.activeElement).toBe(yesBtn)
+    expect(forward.defaultPrevented).toBe(false)
+    expect(lower.contains(document.activeElement)).toBe(false)
+
+    const wrap = pressTab(false)
+    expect(wrap.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(noBtn)
+    expect(lower.contains(document.activeElement)).toBe(false)
+
+    const backward = pressTab(true)
+    expect(backward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(yesBtn)
+    expect(lower.contains(document.activeElement)).toBe(false)
+  })
+})

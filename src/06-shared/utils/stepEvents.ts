@@ -53,6 +53,11 @@ export function applyStepEvent(steps: StepProgressItem[], event: StepEvent): voi
         step.status = 'active'
         step.label = event.label
         step.shownAt = Date.now()
+        step.skipped = false
+        step.current = 0
+        step.total = 0
+        step.detail = ''
+        step.error = ''
       }
       break
     }

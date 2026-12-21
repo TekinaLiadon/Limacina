@@ -24,7 +24,7 @@ use crate::state::dto::{GlobalState, ProjectConfig};
 use crate::state::launch_state::{try_acquire_launch_step, LaunchStepGuard};
 use crate::utils::env_info::{is_offline_build, is_safe_relative_path, launcher_path};
 use crate::utils::errors::LauncherError;
-use crate::utils::http::{http_client, read_body_capped};
+use crate::utils::http::{bounded_error_body, http_client, read_body_capped, read_error_body_text};
 use crate::{log_err, log_info, minecraft::vanilla::Vanilla, utils::tauri_err::CommandResult};
 use serde::Serialize;
 use tauri_plugin_opener::OpenerExt;
@@ -226,10 +226,11 @@ async fn fetch_optional_mods_inner(state: &Mutex<GlobalState>) -> Result<Vec<Opt
         })?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        log_err!("[optional-mods] Сервер вернул {status}: {body}");
+        let body_text = read_error_body_text(response, &url).await;
+        let bounded = bounded_error_body(&body_text);
+        log_err!("[optional-mods] Сервер вернул {status}: {bounded}");
         return Err(anyhow!(
-            "Сервер вернул {status} при запросе списка необязательных модов ({url}): {body}"
+            "Сервер вернул {status} при запросе списка необязательных модов ({url}): {bounded}"
         ));
     }
     let response_bytes = read_body_capped(response, &url, MAX_OPTIONAL_LIST_BODY_BYTES).await?;
@@ -795,6 +796,62 @@ mod fetch_optional_mods_tests {
                 "optional-mods/b.jar".to_string()
             ],
             "записанный optional_mods должен читаться обратно"
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_optional_mods_bounds_oversized_error_body() {
+        let MockEnv { dir: _, mut server } =
+            MockEnv::acquire("optional_mods_list_oversized_500").await;
+        let padding = "y".repeat(128 * 1024);
+        server
+            .mock("GET", "/v1/launcher/files/optional-mods")
+            .with_status(500)
+            .with_body(format!("сервер упал {padding}"))
+            .create_async()
+            .await;
+
+        let state = online_state(&server.url());
+        let error = fetch_optional_mods_inner(&state)
+            .await
+            .expect_err("500 от сервера должен быть ошибкой");
+
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("500"),
+            "ошибка должна называть статус сервера: {rendered}"
+        );
+        assert!(
+            !rendered.contains(&padding),
+            "тело сверх лимита не должно попадать в ошибку целиком: {}",
+            rendered.chars().count()
+        );
+        assert!(
+            rendered.chars().count() <= 500,
+            "ошибка должна нести не больше 256 символов тела: {}",
+            rendered.chars().count()
+        );
+
+        let drained = crate::utils::logger_utils::drain_startup_logs();
+        let log_line = drained
+            .iter()
+            .find(|payload| {
+                payload.is_error
+                    && payload.line.contains("[optional-mods] Сервер вернул 500")
+                    && !payload.line.contains("boom")
+            })
+            .map(|payload| payload.line.clone());
+        let Some(log_line) = log_line else {
+            panic!("лог ошибки должен попадать в буфер консоли");
+        };
+        assert!(
+            !log_line.contains(&padding),
+            "тело сверх лимита не должно попадать в лог целиком"
+        );
+        assert!(
+            log_line.chars().count() <= 600,
+            "лог должен нести не больше 256 символов тела: {}",
+            log_line.chars().count()
         );
     }
 }

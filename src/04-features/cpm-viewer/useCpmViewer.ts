@@ -15,24 +15,37 @@ export interface CpmViewerOptions {
   background?: number | string | undefined
 }
 
-export function useCpmViewer(
-    container: Ref<HTMLDivElement | null>,
-    cpmData: Ref<CPMData | null>,
-    activeLayerIds: Ref<number[]>,
-    controls: ViewerControls,
-    activeAnimations: Ref<ActiveCpmAnimation[]>,
-    isAnimationPlaying: Ref<boolean>,
-    animationSpeed: Ref<number>,
-    isAnimationLooped: Ref<boolean>,
-    options: CpmViewerOptions = {},
-) {
+interface UseCpmViewerParams {
+  container: Ref<HTMLDivElement | null>
+  cpmData: Ref<CPMData | null>
+  activeLayerIds: Ref<number[]>
+  controls: ViewerControls
+  activeAnimations: Ref<ActiveCpmAnimation[]>
+  isAnimationPlaying: Ref<boolean>
+  animationSpeed: Ref<number>
+  isAnimationLooped: Ref<boolean>
+  options?: CpmViewerOptions | undefined
+}
+
+export function useCpmViewer({
+  container,
+  cpmData,
+  activeLayerIds,
+  controls,
+  activeAnimations,
+  isAnimationPlaying,
+  animationSpeed,
+  isAnimationLooped,
+  options = {},
+}: UseCpmViewerParams) {
   const animationClocks = new Map<string, SharedClock>()
   let player: CpmAnimationPlayer | null = null
   let currentData: CPMData | null = null
   let currentIndex: NodeIndex | null = null
   let tickId = 0
+  let stoppedByFinish = false
 
-  const { modelGroup, loadModel, clearModel } = useViewerModel(
+  const { modelGroup, loadModel, clearModel, invalidate } = useViewerModel(
     container,
     controls,
     {
@@ -46,6 +59,8 @@ export function useCpmViewer(
           isPlaying: isAnimationPlaying,
           onFinished: () => {
             options.onAnimationFinished?.()
+            stoppedByFinish = true
+            stopAnimationTick()
           },
         }, animationClocks)
 
@@ -62,6 +77,7 @@ export function useCpmViewer(
         player?.dispose()
         player = null
         currentIndex = null
+        stoppedByFinish = false
         syncAnimationTick()
       },
       onTextureError: (url: string): void => {
@@ -102,12 +118,17 @@ export function useCpmViewer(
     tickId = 0
     if (player === null || !isAnimationPlaying.value) return
     player.update()
+    invalidate()
+    if (stoppedByFinish) return
     tickId = requestAnimationFrame(tickAnimation)
   }
 
   function syncAnimationTick(): void {
     if (player !== null && isAnimationPlaying.value) {
-      if (tickId === 0) tickId = requestAnimationFrame(tickAnimation)
+      if (tickId === 0) {
+        stoppedByFinish = false
+        tickId = requestAnimationFrame(tickAnimation)
+      }
       return
     }
     stopAnimationTick()
@@ -121,6 +142,7 @@ export function useCpmViewer(
 
   watch((): string => JSON.stringify(activeAnimations.value.map((entry) => entry.animation.id)), (): void => {
     const animations = activeAnimations.value
+    stoppedByFinish = false
     player?.setAnimations(animations)
     options.onPlayingChanged?.(isAnimationPlaying.value && animations.length > 0)
   })

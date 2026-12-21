@@ -87,6 +87,8 @@ const handleCancel = (): void => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 $launch-steps-min-width: 800px;
 
 .launch-progress-scene {
@@ -113,13 +115,7 @@ $launch-steps-min-width: 800px;
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-title);
-    color: var(--login-text-primary);
+    @include mixins.title-typography(true);
   }
 
   &__step {

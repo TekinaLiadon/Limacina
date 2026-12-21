@@ -28,6 +28,7 @@ interface CameraHarness {
   camera: ShallowRef<THREE.PerspectiveCamera | null>
   model: ShallowRef<THREE.Group | null>
   controls: ViewerControls
+  invalidate: ReturnType<typeof vi.fn>
   applyCamera: () => void
   setFitDistance: (distance: number) => void
   unmount: () => void
@@ -37,9 +38,11 @@ function mountCamera(): CameraHarness {
   const camera = shallowRef<THREE.PerspectiveCamera | null>(new THREE.PerspectiveCamera(35, 1))
   const model = shallowRef<THREE.Group | null>(null)
   const controls = createControls()
+  const invalidate = vi.fn()
+  const orbitStub = { autoRotate: false }
 
   const { result, unmount } = withSetup(() => useViewerCamera(
-    { camera, getOrbitControls: (): null => null },
+    { camera, getOrbitControls: (): { autoRotate: boolean } => orbitStub, invalidate } as unknown as Parameters<typeof useViewerCamera>[0],
     model,
     controls,
   ))
@@ -48,6 +51,7 @@ function mountCamera(): CameraHarness {
     camera,
     model,
     controls,
+    invalidate,
     applyCamera: result.applyCamera,
     setFitDistance: result.setFitDistance,
     unmount,
@@ -179,6 +183,53 @@ describe('useViewerCamera', () => {
     const position = harness.camera.value?.position
     expect(position?.x).toBeCloseTo(0)
     expect(position?.z).toBeCloseTo(40)
+    harness.unmount()
+  })
+
+  it('TC-2: applyCamera invalidates the shared scene', () => {
+    const harness = mountCamera()
+    harness.applyCamera()
+    expect(harness.invalidate).toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-2: zoom level change invalidates the shared scene', async () => {
+    const harness = mountCamera()
+    harness.controls.zoomLevel.value = 30
+    await nextTick()
+    expect(harness.invalidate).toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-2: rotationX change invalidates the shared scene', async () => {
+    const harness = mountCamera()
+    harness.controls.rotationX.value = 45
+    await nextTick()
+    expect(harness.invalidate).toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-2: rotationY change invalidates the shared scene', async () => {
+    const harness = mountCamera()
+    harness.controls.rotationY.value = 45
+    await nextTick()
+    expect(harness.invalidate).toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-2: model replacement invalidates the shared scene', async () => {
+    const harness = mountCamera()
+    harness.model.value = new THREE.Group()
+    await nextTick()
+    expect(harness.invalidate).toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-2: autoRotate toggle invalidates the shared scene', async () => {
+    const harness = mountCamera()
+    harness.controls.autoRotate.value = true
+    await nextTick()
+    expect(harness.invalidate).toHaveBeenCalled()
     harness.unmount()
   })
 })

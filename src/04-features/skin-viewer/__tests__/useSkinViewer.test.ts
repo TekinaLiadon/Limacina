@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, type Ref, type ShallowRef } from 'vue'
 import * as THREE from 'three'
 import { withSetup } from '@/test-support/withSetup'
@@ -17,7 +17,10 @@ vi.mock('three', async (importOriginal) => {
   return { ...actual, TextureLoader: createFakeTextureLoader(textureLoads) }
 })
 
-const mountedScene = vi.hoisted(() => ({ current: null as ShallowRef<THREE.Scene | null> | null }))
+const mountedScene = vi.hoisted(() => ({
+  current: null as ShallowRef<THREE.Scene | null> | null,
+  invalidate: null as Mock | null,
+}))
 
 vi.mock('@/06-shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/06-shared')>()
@@ -37,11 +40,14 @@ vi.mock('@/06-shared', async (importOriginal) => {
         scene.value = null
         camera.value = null
       })
+      const invalidate = vi.fn()
+      mountedScene.invalidate = invalidate
       return {
         scene,
         camera,
         renderer: shallowRef<THREE.WebGLRenderer | null>(null),
         getOrbitControls: (): null => null,
+        invalidate,
       }
     },
   }
@@ -116,7 +122,7 @@ async function mountViewer(options: SkinViewerOptions = {}): Promise<{ skinUrl: 
   const container = ref<HTMLDivElement | null>(document.createElement('div'))
   const skinUrl = ref('')
   const slim = ref(false)
-  const { unmount } = withSetup(() => useSkinViewer(container, skinUrl, createControls(), slim, options))
+  const { unmount } = withSetup(() => useSkinViewer({ container, skinUrl, controls: createControls(), slim, options }))
   return { skinUrl, slim, unmount }
 }
 
@@ -130,13 +136,14 @@ describe('useSkinViewer', () => {
   beforeEach(() => {
     textureLoads.length = 0
     mountedScene.current = null
+    mountedScene.invalidate = null
   })
 
   it('loads the model when mounted with the skin url already set', async () => {
     const container = ref<HTMLDivElement | null>(document.createElement('div'))
     const skinUrl = ref('skin.png')
     const slim = ref(false)
-    const { unmount } = withSetup(() => useSkinViewer(container, skinUrl, createControls(), slim))
+    const { unmount } = withSetup(() => useSkinViewer({ container, skinUrl, controls: createControls(), slim }))
 
     await nextTick()
 
@@ -227,6 +234,19 @@ describe('useSkinViewer', () => {
 
     expect(modelGroups()).toHaveLength(1)
     expect(sceneMeshes()).toHaveLength(0)
+    unmount()
+  })
+
+  it('TC-2: slim toggle rebuild invalidates the shared scene', async () => {
+    const { skinUrl, slim, unmount } = await mountViewer()
+    await loadSkin(skinUrl, makeSkinTexture())
+    const invalidate = mountedScene.invalidate as Mock
+    invalidate.mockClear()
+
+    slim.value = true
+    await nextTick()
+
+    expect(invalidate).toHaveBeenCalled()
     unmount()
   })
 })

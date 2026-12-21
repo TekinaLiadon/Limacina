@@ -151,11 +151,36 @@ describe('applyStepEvent', () => {
     expect(stepById(steps, 'unexpected')).toMatchObject({ status: 'active', untracked: true })
   })
 
-  it('started re-activates an existing step with a fresh label', () => {
-    const steps = [doneStep('a')]
-    emit(steps, { type: 'started', id: 'a', label: 'Retry label' })
-    expect(stepById(steps, 'a')).toMatchObject({ status: 'active', label: 'Retry label' })
-  })
+	  it('started re-activates an existing step with a fresh label', () => {
+	    const steps = [doneStep('a')]
+	    emit(steps, { type: 'started', id: 'a', label: 'Retry label' })
+	    expect(stepById(steps, 'a')).toMatchObject({ status: 'active', label: 'Retry label' })
+	  })
+
+	  it('TC-5 started resets the stale counters, detail, error and skipped of an existing step', () => {
+	    const steps: StepProgressItem[] = [
+	      {
+	        ...createStepItem('a', 'Старый шаг', 10),
+	        status: 'done',
+	        skipped: true,
+	        current: 5,
+	        total: 9,
+	        detail: 'старый файл',
+	        error: 'старая ошибка',
+	      },
+	    ]
+	    emit(steps, { type: 'started', id: 'a', label: 'Retry label' })
+
+	    const step = stepById(steps, 'a')
+	    expect(step.status).toBe('active')
+	    expect(step.label).toBe('Retry label')
+	    expect(step.skipped).toBe(false)
+	    expect(step.current).toBe(0)
+	    expect(step.total).toBe(0)
+	    expect(step.detail).toBe('')
+	    expect(step.error).toBe('')
+	    expect(step.shownAt).toBeGreaterThan(0)
+	  })
 
   it('an unknown appended step does not distort the progress denominator', () => {
     const steps = [pendingStep('a'), pendingStep('b')]

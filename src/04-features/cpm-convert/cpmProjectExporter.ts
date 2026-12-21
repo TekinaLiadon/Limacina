@@ -2,7 +2,7 @@ import { CpmBinaryWriter, HEADER, bytesToBase64 } from './cpmBinaryWriter'
 import { ANIMATION_DATA_PART, writeAnimationParts, type CpmAnimationElementIndex } from './cpmAnimationWriter'
 import { readCpmProjectZip } from './cpmProjectZip'
 import { CUSTOM_PART_ORDINAL, PLAYER_PART_ORDINALS } from '@/04-features/cpm-viewer/playerParts'
-import { DEFAULT_RGB, parseHexColor } from '@/06-shared'
+import { DEFAULT_RGB, parseHexColor, readPngSize } from '@/06-shared'
 import type { CPMAnimEnc, CPMAnimation, CPMChild, CPMConfig, CPMElement, CPMFaceUV } from '@/05-entities'
 
 const PT = {
@@ -111,18 +111,6 @@ function epsilonVec(v: { x: number; y: number; z: number } | undefined, eps: num
 function vecNear(v: { x: number; y: number; z: number } | undefined, base: number, eps: number): boolean {
   if (!v) return base === 1
   return Math.abs(v.x - base) < eps && Math.abs(v.y - base) < eps && Math.abs(v.z - base) < eps
-}
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
-
-function pngSize(png: Uint8Array): { w: number; h: number } {
-  const byte = (i: number): number => png[i] ?? 0
-  const isPng = PNG_SIGNATURE.every((expected, index) => byte(index) === expected)
-  if (!isPng || png.length < 24) throw new Error('Некорректный skin.png в файле проекта')
-
-  const w = (byte(16) << 24) | (byte(17) << 16) | (byte(18) << 8) | byte(19)
-  const h = (byte(20) << 24) | (byte(21) << 16) | (byte(22) << 8) | byte(23)
-  return { w, h }
 }
 
 interface FlatModel {
@@ -280,10 +268,17 @@ export function cpmConfigToLinkBytes(config: CPMConfig, skinPng: Uint8Array | nu
   return appendChecksum(w.toArray())
 }
 
-function buildDefinitionBytes(config: CPMConfig, skinPng: Uint8Array | null, source?: CpmAnimationSource): Uint8Array {
-  const { cubes, elementIds, animationElements } = flatten(config)
+interface DefinitionEffects {
+  def: CpmBinaryWriter
+  elementIds: Map<CPMElement | CPMChild, number>
+  renderEffect: (effect: number, writeFn: (writer: CpmBinaryWriter) => void) => void
+  hideElement: (id: number) => void
+}
 
-  const def = new CpmBinaryWriter()
+function createDefinitionEffects(
+  def: CpmBinaryWriter,
+  elementIds: Map<CPMElement | CPMChild, number>,
+): DefinitionEffects {
   const renderEffect = (effect: number, writeFn: (writer: CpmBinaryWriter) => void): void => {
     def.writeObjectBlock(PT.RENDER_EFFECT, (w) => {
       w.writeEnum(effect)
@@ -295,13 +290,18 @@ function buildDefinitionBytes(config: CPMConfig, skinPng: Uint8Array | null, sou
       w.writeVarInt(id)
     })
   }
+  return { def, elementIds, renderEffect, hideElement }
+}
 
+function writeCubes(def: CpmBinaryWriter, cubes: V1Cube[]): void {
   def.writeVarInt(cubes.length)
   const sorted = [...cubes].sort((a, b) => a.id - b.id)
   for (const cube of sorted) {
     writeCubeV1(def, cube)
   }
+}
 
+function writePlayerPartsMask(def: CpmBinaryWriter, config: CPMConfig): void {
   const keepBits = new Array(8).fill(false)
   for (const el of config.elements ?? []) {
     if (el.customPart === true || el.dup === true) continue
@@ -316,156 +316,169 @@ function buildDefinitionBytes(config: CPMConfig, skinPng: Uint8Array | null, sou
     })
     w.writeByte(v)
   })
+}
 
-  if (skinPng) {
-    def.writeObjectBlock(PT.SKIN, (w) => {
-      const { w: pw, h: ph } = pngSize(skinPng)
-      w.writeShort(pw)
-      w.writeShort(ph)
-      w.writeVarInt(skinPng.length)
-      w.writeBytes(skinPng)
-    })
-  }
+function writeSkin(def: CpmBinaryWriter, skinPng: Uint8Array | null): void {
+  if (!skinPng) return
+  def.writeObjectBlock(PT.SKIN, (w) => {
+    const { w: pw, h: ph } = readPngSize(skinPng)
+    w.writeShort(pw)
+    w.writeShort(ph)
+    w.writeVarInt(skinPng.length)
+    w.writeBytes(skinPng)
+  })
+}
 
+function writePlayerPartPositions(
+  def: CpmBinaryWriter,
+  config: CPMConfig,
+  elementIds: Map<CPMElement | CPMChild, number>,
+): void {
   for (const el of config.elements ?? []) {
     if (el.customPart === true || el.dup === true) continue
     if (PLAYER_PART_ORDINALS[el.id] === undefined) continue
-    if (!epsilonVec(el.pos, 0.1) || !epsilonVec(el.rotation, 0.1)) {
-      const id = elementIds.get(el) ?? 0
-      def.writeObjectBlock(PT.PLAYER_PARTPOS, (w) => {
-        w.writeVarInt(id)
-        w.writeVec6b(el.pos ?? { x: 0, y: 0, z: 0 })
-        w.writeAngle(el.rotation ?? { x: 0, y: 0, z: 0 })
-      })
-    }
-  }
-
-  const writeChildEffects = (child: CPMChild): void => {
-    const id = elementIds.get(child) ?? 0
-    const rgb = parseHexColor(child.color) ?? DEFAULT_RGB
-
-    if (child.glow) {
-      renderEffect(RE.GLOW, (w) => {
-        w.writeVarInt(id)
-      })
-    }
-    const meshScale = child.scale
-    const mcScale = child.mcScale ?? 0
-    if (Math.abs(mcScale) > 0.0001 || !vecNear(meshScale, 1, 0.001)) {
-      renderEffect(RE.SCALE, (w) => {
-        w.writeVarInt(id)
-        w.writeFloat2(mcScale)
-        w.writeVec6b(meshScale ?? { x: 1, y: 1, z: 1 })
-      })
-    }
-    if (child.hidden === true) {
-      hideElement(id)
-    }
-    if (child.recolor) {
-      renderEffect(RE.COLOR, (w) => {
-        w.writeVarInt(id)
-        w.writeByte((rgb >>> 16) & 0xFF)
-        w.writeByte((rgb >>> 8) & 0xFF)
-        w.writeByte(rgb & 0xFF)
-      })
-    }
-    if (child.singleTex) {
-      renderEffect(RE.SINGLE_TEX, (w) => {
-        w.writeVarInt(id)
-      })
-    }
-    if (child.extrude) {
-      renderEffect(RE.EXTRUDE, (w) => {
-        w.writeVarInt(id)
-      })
-    }
-    const { faceUV } = child
-    if (faceUV && Object.keys(faceUV).length > 0) {
-      renderEffect(RE.PER_FACE_UV, (w) => {
-        w.writeVarInt(id)
-        writeFaceUVs(w, faceUV)
-      })
-    }
-    if ((child.u ?? 0) > 255 || (child.v ?? 0) > 255) {
-      renderEffect(RE.UV_OVERFLOW, (w) => {
-        w.writeVarInt(id)
-        w.writeVarInt(child.u ?? 0)
-        w.writeVarInt(child.v ?? 0)
-      })
-    }
-  }
-
-  const walkEffects = (elements: (CPMElement | CPMChild)[]): void => {
-    for (const el of elements) {
-      if ('id' in el) {
-        const root = el
-        walkEffects(root.children ?? [])
-      } else {
-        const child = el
-        writeChildEffects(child)
-        walkEffects(child.children ?? [])
-      }
-    }
-  }
-  walkEffects(config.elements ?? [])
-
-  for (const el of config.elements ?? []) {
+    if (epsilonVec(el.pos, 0.1) && epsilonVec(el.rotation, 0.1)) continue
     const id = elementIds.get(el) ?? 0
-    if (el.dup === true) {
-      if (el.show === false) {
-        hideElement(id)
-      }
-      def.writeObjectBlock(PT.DUP_ROOT, (w) => {
-        w.writeVarInt(id)
-        w.writeEnum(PLAYER_PART_ORDINALS[el.id] ?? 0)
-      })
-    } else if (el.customPart === true || ROOT_MODEL_TYPE[el.id] !== undefined) {
-      if (el.show === false) {
-        hideElement(id)
-      }
-      def.writeObjectBlock(PT.MODEL_ROOT, (w) => {
-        w.writeVarInt(id)
-        w.writeEnum(ROOT_MODEL_TYPE[el.id] ?? 0)
-      })
-    }
-    if (el.disableVanillaAnim === true) {
-      renderEffect(RE.DISABLE_VANILLA, (w) => {
-        w.writeVarInt(id)
-      })
-    }
+    def.writeObjectBlock(PT.PLAYER_PARTPOS, (w) => {
+      w.writeVarInt(id)
+      w.writeVec6b(el.pos ?? { x: 0, y: 0, z: 0 })
+      w.writeAngle(el.rotation ?? { x: 0, y: 0, z: 0 })
+    })
   }
+}
 
-  writeAnimationBlock(def, source, animationElements)
+function writeChildEffects(ctx: DefinitionEffects, child: CPMChild): void {
+  const id = ctx.elementIds.get(child) ?? 0
+  const rgb = parseHexColor(child.color) ?? DEFAULT_RGB
 
+  if (child.glow) {
+    ctx.renderEffect(RE.GLOW, (w) => {
+      w.writeVarInt(id)
+    })
+  }
+  const meshScale = child.scale
+  const mcScale = child.mcScale ?? 0
+  if (Math.abs(mcScale) > 0.0001 || !vecNear(meshScale, 1, 0.001)) {
+    ctx.renderEffect(RE.SCALE, (w) => {
+      w.writeVarInt(id)
+      w.writeFloat2(mcScale)
+      w.writeVec6b(meshScale ?? { x: 1, y: 1, z: 1 })
+    })
+  }
+  if (child.hidden === true) {
+    ctx.hideElement(id)
+  }
+  if (child.recolor) {
+    ctx.renderEffect(RE.COLOR, (w) => {
+      w.writeVarInt(id)
+      w.writeByte((rgb >>> 16) & 0xFF)
+      w.writeByte((rgb >>> 8) & 0xFF)
+      w.writeByte(rgb & 0xFF)
+    })
+  }
+  if (child.singleTex) {
+    ctx.renderEffect(RE.SINGLE_TEX, (w) => {
+      w.writeVarInt(id)
+    })
+  }
+  if (child.extrude) {
+    ctx.renderEffect(RE.EXTRUDE, (w) => {
+      w.writeVarInt(id)
+    })
+  }
+  const { faceUV } = child
+  if (faceUV && Object.keys(faceUV).length > 0) {
+    ctx.renderEffect(RE.PER_FACE_UV, (w) => {
+      w.writeVarInt(id)
+      writeFaceUVs(w, faceUV)
+    })
+  }
+  if ((child.u ?? 0) > 255 || (child.v ?? 0) > 255) {
+    ctx.renderEffect(RE.UV_OVERFLOW, (w) => {
+      w.writeVarInt(id)
+      w.writeVarInt(child.u ?? 0)
+      w.writeVarInt(child.v ?? 0)
+    })
+  }
+}
+
+function walkChildEffects(ctx: DefinitionEffects, elements: (CPMElement | CPMChild)[]): void {
+  for (const el of elements) {
+    if ('id' in el) {
+      walkChildEffects(ctx, el.children ?? [])
+      continue
+    }
+    writeChildEffects(ctx, el)
+    walkChildEffects(ctx, el.children ?? [])
+  }
+}
+
+function writeRoot(ctx: DefinitionEffects, el: CPMElement, id: number): void {
+  if (el.dup === true) {
+    if (el.show === false) ctx.hideElement(id)
+    ctx.def.writeObjectBlock(PT.DUP_ROOT, (w) => {
+      w.writeVarInt(id)
+      w.writeEnum(PLAYER_PART_ORDINALS[el.id] ?? 0)
+    })
+  } else if (el.customPart === true || ROOT_MODEL_TYPE[el.id] !== undefined) {
+    if (el.show === false) ctx.hideElement(id)
+    ctx.def.writeObjectBlock(PT.MODEL_ROOT, (w) => {
+      w.writeVarInt(id)
+      w.writeEnum(ROOT_MODEL_TYPE[el.id] ?? 0)
+    })
+  }
+  if (el.disableVanillaAnim === true) {
+    ctx.renderEffect(RE.DISABLE_VANILLA, (w) => {
+      w.writeVarInt(id)
+    })
+  }
+}
+
+function writeRoots(ctx: DefinitionEffects, config: CPMConfig): void {
+  for (const el of config.elements ?? []) {
+    writeRoot(ctx, el, ctx.elementIds.get(el) ?? 0)
+  }
+}
+
+function writeConfigEffects(ctx: DefinitionEffects, config: CPMConfig): void {
   const scaling = config.scaling ?? 1
   if (scaling !== 0 && scaling !== 1) {
-    renderEffect(RE.SCALING, (w) => {
+    ctx.renderEffect(RE.SCALING, (w) => {
       w.writeEnum(0)
       w.writeFloat2(scaling)
     })
   }
-
   if (config.hideHeadIfSkull !== true) {
-    renderEffect(RE.HIDE_SKULL, (w) => {
+    ctx.renderEffect(RE.HIDE_SKULL, (w) => {
       w.writeByte(0)
     })
   }
-
   if (config.removeArmorOffset === true) {
-    renderEffect(RE.REMOVE_ARMOR_OFFSET, (w) => {
+    ctx.renderEffect(RE.REMOVE_ARMOR_OFFSET, (w) => {
       w.writeByte(1)
     })
   }
-
   if (config.removeBedOffset === true) {
-    renderEffect(RE.REMOVE_BED_OFFSET, () => {})
+    ctx.renderEffect(RE.REMOVE_BED_OFFSET, () => {})
   }
-
   if (config.enableInvisGlow === true) {
-    renderEffect(RE.INVIS_GLOW, () => {})
+    ctx.renderEffect(RE.INVIS_GLOW, () => {})
   }
+}
 
+function buildDefinitionBytes(config: CPMConfig, skinPng: Uint8Array | null, source?: CpmAnimationSource): Uint8Array {
+  const { cubes, elementIds, animationElements } = flatten(config)
+  const def = new CpmBinaryWriter()
+  const ctx = createDefinitionEffects(def, elementIds)
+
+  writeCubes(def, cubes)
+  writePlayerPartsMask(def, config)
+  writeSkin(def, skinPng)
+  writePlayerPartPositions(def, config, elementIds)
+  walkChildEffects(ctx, config.elements ?? [])
+  writeRoots(ctx, config)
+  writeAnimationBlock(def, source, animationElements)
+  writeConfigEffects(ctx, config)
   def.writeObjectBlock(PT.END, () => {})
-
   return def.toArray()
 }

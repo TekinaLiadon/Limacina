@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import ConfirmPopup from '../ConfirmPopup.vue'
+import PopupShell from '../PopupShell.vue'
 import { vFocus } from '@/06-shared'
 
 const popupSource = readFileSync(
@@ -273,6 +274,84 @@ describe('ConfirmPopup actions', () => {
 
     wrapper.unmount()
     opener.remove()
+  })
+})
+
+describe('ConfirmPopup nested layers TC-2', () => {
+  afterEach((): void => {
+    document.body.innerHTML = ''
+  })
+
+  const patchVisible = (): void => {
+    document.querySelectorAll<HTMLElement>('button').forEach((element) => {
+      Object.defineProperty(element, 'offsetParent', { configurable: true, value: document.body })
+    })
+  }
+
+  const pressTab = (shift: boolean): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: shift,
+      bubbles: true,
+      cancelable: true,
+    })
+    const shim = (e: KeyboardEvent): void => {
+      if (e !== event || e.defaultPrevented) return
+      const focusables = [...document.body.querySelectorAll<HTMLElement>('button:not([disabled])')]
+      const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const index = current ? focusables.indexOf(current as HTMLElement) : -1
+      if (index === -1) return
+      const next = shift ? focusables[index - 1] : focusables[index + 1]
+      next?.focus()
+    }
+    document.addEventListener('keydown', shim)
+    try {
+      document.body.dispatchEvent(event)
+    } finally {
+      document.removeEventListener('keydown', shim)
+    }
+    return event
+  }
+
+  it('TC-2 reaches Да by Tab in the confirm popup over another popup and returns focus on close', async () => {
+    const bottom = mount(PopupShell, {
+      props: { visible: true },
+      slots: {
+        default: '<button class="tc2-trigger">Триггер</button><button class="tc2-other">Другое</button>',
+      },
+      attachTo: document.body,
+    })
+    await nextTick()
+    const trigger = document.querySelector<HTMLElement>('.tc2-trigger')
+    trigger?.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    const wrapper = mountPopup()
+    await nextTick()
+    await nextTick()
+    patchVisible()
+
+    const noBtn = document.querySelector<HTMLElement>('.confirm-popup__btn')
+    expect(document.activeElement).toBe(noBtn)
+
+    const forward = pressTab(false)
+    expect(forward.defaultPrevented).toBe(false)
+    const [, yesBtn] = document.querySelectorAll<HTMLElement>('.confirm-popup__btn')
+    expect(document.activeElement).toBe(yesBtn)
+
+    await wrapper.setProps({ visible: false })
+    await new Promise((resolve) => { setTimeout(resolve, 32) })
+    expect(document.activeElement).toBe(trigger)
+
+    const other = document.querySelector<HTMLElement>('.tc2-other')
+    other?.focus()
+    const backward = pressTab(true)
+    expect(backward.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('.tc2-trigger'))
+    expect(document.querySelector('.tc2-trigger')?.closest('.popup-shell__overlay')).not.toBeNull()
+
+    wrapper.unmount()
+    bottom.unmount()
   })
 })
 

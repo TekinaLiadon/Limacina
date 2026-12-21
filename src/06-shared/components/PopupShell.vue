@@ -26,8 +26,9 @@ const isShown = computed((): boolean => !props.persistent || props.visible)
 const titleId = randomId()
 const labelledBy = computed((): string | undefined => props.ariaLabelledby ?? (props.title ? titleId : undefined))
 
-useFocusTrap(panelRef, (): boolean => props.visible)
-useEscape((): boolean => props.visible, (): void => emit('close'))
+const layerToken = Symbol()
+useFocusTrap(panelRef, (): boolean => props.visible, layerToken)
+useEscape((): boolean => props.visible, (): void => emit('close'), layerToken)
 </script>
 
 <template>

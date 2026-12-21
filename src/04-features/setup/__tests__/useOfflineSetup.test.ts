@@ -124,15 +124,34 @@ describe('useOfflineSetup', () => {
     expect(router.replace).not.toHaveBeenCalled()
   })
 
-  it('does not re-replace the route while already on setup', async () => {
-    const core = useCoreStore()
-    router.currentRoute.name = 'Setup'
-    await startRedirect()
+	  it('does not re-replace the route while already on setup', async () => {
+	    const core = useCoreStore()
+	    router.currentRoute.name = 'Setup'
+	    await startRedirect()
 
-    core.offlineBuild = true
-    core.setLauncherConfig(makeLauncherConfig({ projectNames: [], currentProject: null }))
-    await nextTick()
+	    core.offlineBuild = true
+	    core.setLauncherConfig(makeLauncherConfig({ projectNames: [], currentProject: null }))
+	    await nextTick()
 
-    expect(router.replace).not.toHaveBeenCalled()
-  })
+	    expect(router.replace).not.toHaveBeenCalled()
+	  })
+
+	  it('TC-2 registers the redirect watcher again after the first scope unmounts', async () => {
+	    const core = useCoreStore()
+	    const { startOfflineSetupRedirect } = await import('../useOfflineSetup')
+	    const first = withSetup((): void => {
+	      startOfflineSetupRedirect()
+	    })
+	    first.unmount()
+
+	    withSetup((): void => {
+	      startOfflineSetupRedirect()
+	    })
+
+	    core.offlineBuild = true
+	    core.setLauncherConfig(makeLauncherConfig({ projectNames: [], currentProject: null }))
+	    await nextTick()
+
+	    expect(router.replace).toHaveBeenCalledWith({ name: 'Setup' })
+	  })
 })

@@ -16,8 +16,14 @@ const emit = defineEmits<{
 
 const container = ref<HTMLDivElement | null>(null)
 
-useSkinViewer(container, toRef(props, 'skinUrl'), useViewerControls(), toRef(props, 'slim'), {
-  onTextureError: () => emit('load-error'),
+useSkinViewer({
+  container,
+  skinUrl: toRef(props, 'skinUrl'),
+  controls: useViewerControls(),
+  slim: toRef(props, 'slim'),
+  options: {
+    onTextureError: () => emit('load-error'),
+  },
 })
 </script>
 

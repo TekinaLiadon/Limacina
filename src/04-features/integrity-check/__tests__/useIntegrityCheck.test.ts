@@ -16,10 +16,50 @@ const api = vi.hoisted(() => ({
   listenIntegritySteps: vi.fn(),
 }))
 
+interface FakeSingletonInstance {
+  start: (register: (track: (stop: () => void) => void) => void | Promise<void>) => Promise<void>
+  stop: () => void
+  isStarted: () => boolean
+  stops: (() => void)[]
+}
+
+const singletonHolder = vi.hoisted(() => {
+  const instances: FakeSingletonInstance[] = []
+  return {
+    instances,
+    factory: (): FakeSingletonInstance => {
+      const stops: (() => void)[] = []
+      let started = false
+      const instance: FakeSingletonInstance = {
+        start: async (register): Promise<void> => {
+          if (started) return
+          await register((stop: () => void): void => {
+            stops.push(stop)
+          })
+          started = true
+        },
+        stop: (): void => {
+          started = false
+          const pending = stops.splice(0)
+          pending.forEach((stop) => stop())
+        },
+        isStarted: (): boolean => started,
+        stops,
+      }
+      instances.push(instance)
+      return instance
+    },
+  }
+})
+
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
   checkFilesIntegrity: api.checkFilesIntegrity,
   listenIntegritySteps: api.listenIntegritySteps,
+}))
+
+vi.mock('@/06-shared/utils/createSingletonListeners', () => ({
+  createSingletonListeners: singletonHolder.factory,
 }))
 
 const makeReport = (failed: string[] = []): IntegrityReport => ({
@@ -40,6 +80,7 @@ describe('useIntegrityCheck', () => {
     setActivePinia(createPinia())
     vi.spyOn(console, 'error').mockImplementation(() => {})
     emitStep = undefined
+    singletonHolder.instances.length = 0
     api.checkFilesIntegrity.mockReset()
     api.listenIntegritySteps.mockReset()
     api.listenIntegritySteps.mockImplementation(async (handler: (event: StepEvent) => void) => {
@@ -356,6 +397,7 @@ describe('useIntegrityCheck', () => {
 
     void check.handleCheck()
     await check.handleCheck()
+    await vi.waitFor(() => expect(api.checkFilesIntegrity).toHaveBeenCalledTimes(1))
 
     expect(api.checkFilesIntegrity).toHaveBeenCalledTimes(1)
   })
@@ -401,5 +443,67 @@ describe('useIntegrityCheck', () => {
 
     expect(api.checkFilesIntegrity).toHaveBeenCalledTimes(1)
     expect(check.report.value).toEqual(makeReport())
+  })
+
+  it('TC-1 wires listenIntegritySteps through createSingletonListeners and releases the unlisten on stop', async () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
+    const stopRecorder = vi.fn()
+    api.listenIntegritySteps.mockImplementation(async (handler: (event: StepEvent) => void) => {
+      emitStep = handler
+      return stopRecorder
+    })
+    api.checkFilesIntegrity.mockResolvedValue(makeReport())
+
+    const first = await setupCheck()
+    await first.check.handleCheck()
+
+	    expect(singletonHolder.instances.length).toBeGreaterThan(0)
+	    const instance = singletonHolder.instances[singletonHolder.instances.length - 1]
+	    if (instance === undefined) throw new Error('integrity singleton listener was not created')
+	    expect(instance.stops).toContain(stopRecorder)
+    expect(stopRecorder).not.toHaveBeenCalled()
+    expect(api.listenIntegritySteps).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    const second = await setupCheck()
+    await second.check.handleCheck()
+
+    expect(api.listenIntegritySteps).toHaveBeenCalledTimes(1)
+
+    instance.stop()
+
+    expect(stopRecorder).toHaveBeenCalledTimes(1)
+  })
+
+  it('TC-1 registers the step listener before the backend check starts', async () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
+    const order: string[] = []
+    api.listenIntegritySteps.mockImplementation(async () => {
+      order.push('listen')
+      return () => {}
+    })
+    api.checkFilesIntegrity.mockImplementation(async () => {
+      order.push('check')
+      return makeReport()
+    })
+    const { check } = await setupCheck()
+
+    await check.handleCheck()
+
+    expect(order).toEqual(['listen', 'check'])
+    expect(api.listenIntegritySteps).toHaveBeenCalledTimes(1)
+  })
+
+  it('TC-1 does not start the backend check when the listener registration fails', async () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
+    api.listenIntegritySteps.mockRejectedValue(new Error('listen down'))
+    api.checkFilesIntegrity.mockResolvedValue(makeReport())
+    const { check } = await setupCheck()
+
+    await check.handleCheck()
+
+    expect(api.checkFilesIntegrity).not.toHaveBeenCalled()
+    expect(check.errorMessage.value).toBe('listen down')
+    expect(check.isChecking.value).toBe(false)
   })
 })

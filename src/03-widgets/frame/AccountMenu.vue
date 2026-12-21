@@ -171,50 +171,15 @@ defineExpose({
 
 .account-menu {
   @include mixins.menu-panel;
+  @include mixins.shell-menu;
 
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   width: 216px;
 
-  &:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-ring-offset);
-  }
-
-  &--up {
-    transform-origin: bottom center;
-  }
-
-  &--down {
-    transform-origin: top center;
-  }
-
   &__item {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    width: 100%;
+    @include mixins.shell-menu-item;
+
     height: 44px;
-    padding: 0 var(--space-8);
-    border: none;
-    border-radius: var(--radius-badge);
-    background: transparent;
-    color: var(--login-text-secondary);
-    font-family: inherit;
     font-size: var(--text-button);
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--surface-hover);
-      color: var(--login-text-primary);
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
 
     &--active {
       background: var(--surface-hover);
@@ -259,17 +224,7 @@ defineExpose({
   }
 
   &__check {
-    display: flex;
-    width: 16px;
-    height: 16px;
-    margin-left: auto;
-    flex-shrink: 0;
-    color: var(--accent-text);
-
-    svg {
-      width: 100%;
-      height: 100%;
-    }
+    @include mixins.shell-menu-check;
   }
 
   &__basket {

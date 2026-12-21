@@ -49,6 +49,7 @@ vi.mock('@/06-shared', async (importOriginal) => {
         camera,
         renderer: shallowRef<THREE.WebGLRenderer | null>(null),
         getOrbitControls: (): null => null,
+        invalidate: vi.fn(),
       }
     },
   }
@@ -115,16 +116,16 @@ function makeConfig(children: CPMChild[]): CPMConfig {
 async function mountViewer(): Promise<{ cpmData: { value: CPMData | null }; unmount: () => void }> {
   const container = ref<HTMLDivElement | null>(document.createElement('div'))
   const cpmData = ref<CPMData | null>(null)
-  const { unmount } = withSetup(() => useCpmViewer(
+  const { unmount } = withSetup(() => useCpmViewer({
     container,
     cpmData,
-    ref<number[]>([]),
-    createControls(),
-    ref<ActiveCpmAnimation[]>([]),
-    ref(false),
-    ref(1),
-    ref(false),
-  ))
+    activeLayerIds: ref<number[]>([]),
+    controls: createControls(),
+    activeAnimations: ref<ActiveCpmAnimation[]>([]),
+    isAnimationPlaying: ref(false),
+    animationSpeed: ref(1),
+    isAnimationLooped: ref(false),
+  }))
   return { cpmData, unmount }
 }
 

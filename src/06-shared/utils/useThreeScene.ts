@@ -16,6 +16,7 @@ interface ThreeSceneState {
   camera: Ref<THREE.PerspectiveCamera | null>
   renderer: Ref<THREE.WebGLRenderer | null>
   getOrbitControls: () => OrbitControls | null
+  invalidate: () => void
 }
 
 export function useThreeScene(
@@ -35,6 +36,7 @@ export function useThreeScene(
   const scene = shallowRef<THREE.Scene | null>(null)
   const camera = shallowRef<THREE.PerspectiveCamera | null>(null)
   let animationId = 0
+  let dirty = false
   let orbitControls: OrbitControls | null = null
   let resizeObserver: ResizeObserver | null = null
   let themeObserver: MutationObserver | null = null
@@ -88,9 +90,21 @@ export function useThreeScene(
     ctrl.maxPolarAngle = Math.PI / 1.6
     ctrl.autoRotate = autoRotate
     ctrl.autoRotateSpeed = autoRotateSpeed
+    ctrl.addEventListener('change', handleControlsChange)
     orbitControls = ctrl
 
     updateRenderLoop()
+  }
+
+  function handleControlsChange(): void {
+    invalidate()
+  }
+
+  const invalidate = (): void => {
+    dirty = true
+    if (animationId !== 0) return
+    if (!isSceneActive()) return
+    animationId = requestAnimationFrame(renderTick)
   }
 
   function renderTick(): void {
@@ -101,9 +115,15 @@ export function useThreeScene(
       animationId = 0
       return
     }
-    animationId = requestAnimationFrame(renderTick)
-    orbitControls.update()
-    r.render(s, cam)
+    const keep = orbitControls.update() || orbitControls.autoRotate
+    animationId = 0
+    if (!isSceneActive()) {
+      dirty = false
+      return
+    }
+    if (dirty || keep) r.render(s, cam)
+    dirty = false
+    if (keep) animationId = requestAnimationFrame(renderTick)
   }
 
   const isSceneActive = (): boolean => {
@@ -113,11 +133,6 @@ export function useThreeScene(
     return document.visibilityState === 'visible'
   }
 
-  const startRenderLoop = (): void => {
-    if (animationId !== 0) return
-    animationId = requestAnimationFrame(renderTick)
-  }
-
   const stopRenderLoop = (): void => {
     if (animationId === 0) return
     cancelAnimationFrame(animationId)
@@ -125,7 +140,7 @@ export function useThreeScene(
   }
 
   const updateRenderLoop = (): void => {
-    if (isSceneActive()) startRenderLoop()
+    if (isSceneActive()) invalidate()
     else stopRenderLoop()
   }
 
@@ -142,6 +157,7 @@ export function useThreeScene(
 
   function cleanup(): void {
     stopRenderLoop()
+    orbitControls?.removeEventListener('change', handleControlsChange)
     themeObserver?.disconnect()
     themeObserver = null
     window.removeEventListener('resize', onResize)
@@ -166,6 +182,7 @@ export function useThreeScene(
     themeObserver = new MutationObserver(() => {
       const s = scene.value
       if (s) applyBackground(s)
+      invalidate()
     })
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     window.addEventListener('resize', onResize)
@@ -185,5 +202,6 @@ export function useThreeScene(
     camera,
     renderer,
     getOrbitControls: () => orbitControls,
+    invalidate,
   }
 }

@@ -1,4 +1,4 @@
-import { hasPngSignature } from '@/06-shared'
+import { decodePngDataUrl, isRecord, nameOf, parseJsonRecord, requireNumber, requireVec3 } from '@/06-shared'
 
 interface FiguraSize {
   width: number
@@ -89,47 +89,21 @@ interface ParserState {
   visitedGroups: Set<string>
 }
 
-const INVALID_JSON_MESSAGE = 'Файл .bbmodel не является корректным JSON'
 const NO_ELEMENTS_MESSAGE = 'Файл .bbmodel не содержит поддерживаемых элементов модели'
-const DAMAGED_MESSAGE = 'Файл .bbmodel повреждён'
 const NO_NAME = 'без имени'
 const CUBE_TYPE = 'cube'
 const MESH_TYPE = 'mesh'
 const MAX_DEPTH = 64
 const ZERO: FiguraVec3 = { x: 0, y: 0, z: 0 }
 
-function isRecord(value: unknown): value is BbRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function nameOf(value: BbRecord, fallback: string): string {
-  const { name } = value
-  return typeof name === 'string' && name.trim() !== '' ? name : fallback
-}
-
-function num(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`${DAMAGED_MESSAGE}: ${label} должен быть числом`)
-  }
-  return value
-}
-
 function optionalNum(value: unknown, label: string): number {
   if (value === undefined || value === null) return 0
-  return num(value, label)
-}
-
-function vec3Of(value: unknown, label: string): FiguraVec3 {
-  if (!Array.isArray(value) || value.length < 3) {
-    throw new Error(`${DAMAGED_MESSAGE}: ${label} должен быть тройкой координат`)
-  }
-  const [x, y, z] = value
-  return { x: num(x, label), y: num(y, label), z: num(z, label) }
+  return requireNumber(value, label)
 }
 
 function originOf(value: unknown, label: string): FiguraVec3 {
   if (value === undefined || value === null) return { ...ZERO }
-  return vec3Of(value, label)
+  return requireVec3(value, label)
 }
 
 function rotationOf(value: unknown): FiguraVec3 {
@@ -141,7 +115,7 @@ function rotationOf(value: unknown): FiguraVec3 {
 function pairOf(value: unknown, label: string, fallback: [number, number]): [number, number] {
   if (!Array.isArray(value) || value.length < 2) return fallback
   const [first, second] = value
-  return [num(first, label), num(second, label)]
+  return [requireNumber(first, label), requireNumber(second, label)]
 }
 
 function textureIndexOf(value: unknown): number | null {
@@ -156,7 +130,7 @@ function faceTextureOf(face: BbRecord): number | null {
 function uvQuadOf(value: unknown, label: string): FiguraUvQuad {
   if (!Array.isArray(value) || value.length < 4) return [0, 0, 0, 0]
   const [u1, v1, u2, v2] = value
-  return [num(u1, label), num(v1, label), num(u2, label), num(v2, label)]
+  return [requireNumber(u1, label), requireNumber(v1, label), requireNumber(u2, label), requireNumber(v2, label)]
 }
 
 function cubeFacesOf(element: BbRecord, name: string): Record<string, FiguraCubeFace> {
@@ -177,7 +151,7 @@ function meshVerticesOf(element: BbRecord, name: string): Record<string, FiguraV
   const vertices: Record<string, FiguraVec3> = {}
   if (!isRecord(element.vertices)) return vertices
   for (const [key, value] of Object.entries(element.vertices)) {
-    vertices[key] = vec3Of(value, `вершины ${key} меша "${name}"`)
+    vertices[key] = requireVec3(value, `вершины ${key} меша "${name}"`)
   }
   return vertices
 }
@@ -223,8 +197,8 @@ function cubeNodeOf(element: BbRecord): FiguraCubeNode {
   return {
     ...nodeBaseOf(element, name),
     kind: CUBE_TYPE,
-    from: vec3Of(element.from, `from куба "${name}"`),
-    to: vec3Of(element.to, `to куба "${name}"`),
+    from: requireVec3(element.from, `from куба "${name}"`),
+    to: requireVec3(element.to, `to куба "${name}"`),
     inflate: optionalNum(element.inflate, `inflate куба "${name}"`),
     boxUv: element.box_uv === true,
     mirrorUv: element.mirror_uv === true,
@@ -345,23 +319,10 @@ function findTexture(textures: unknown): BbRecord | null {
   return null
 }
 
-function decodeTexturePng(source: string, name: string): Uint8Array {
-  const comma = source.indexOf(',')
-  const base64 = comma >= 0 ? source.slice(comma + 1) : source
-  let bytes: Uint8Array
-  try {
-    bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
-  } catch {
-    throw new Error(`Текстура "${name}" повреждена`)
-  }
-  if (!hasPngSignature(bytes)) throw new Error(`Текстура "${name}" не является PNG-изображением`)
-  return bytes
-}
-
 function extractTexturePng(textures: unknown): Uint8Array | null {
   const texture = findTexture(textures)
   if (texture === null) return null
-  return decodeTexturePng(String(texture.source), nameOf(texture, 'texture'))
+  return decodePngDataUrl(String(texture.source), nameOf(texture, 'texture'))
 }
 
 function textureSizeOf(textures: unknown, resolution: FiguraSize): FiguraSize {
@@ -377,24 +338,14 @@ function textureSizeOf(textures: unknown, resolution: FiguraSize): FiguraSize {
 function resolutionOf(parsed: BbRecord): FiguraSize {
   const { resolution } = parsed
   return {
-    width: num(isRecord(resolution) ? resolution.width : undefined, 'resolution.width'),
-    height: num(isRecord(resolution) ? resolution.height : undefined, 'resolution.height'),
+    width: requireNumber(isRecord(resolution) ? resolution.width : undefined, 'resolution.width'),
+    height: requireNumber(isRecord(resolution) ? resolution.height : undefined, 'resolution.height'),
   }
 }
 
-function parseDocument(data: Uint8Array): BbRecord {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(data))
-  } catch {
-    throw new Error(INVALID_JSON_MESSAGE)
-  }
-  if (!isRecord(parsed)) throw new Error(INVALID_JSON_MESSAGE)
-  return parsed
-}
 
 export function parseFiguraModel(data: Uint8Array): FiguraParseResult {
-  const parsed = parseDocument(data)
+  const parsed = parseJsonRecord(data)
   const records = elementRecordsOf(parsed.elements)
   if (records.byUuid.size === 0) throw new Error(NO_ELEMENTS_MESSAGE)
   const { outliner } = parsed

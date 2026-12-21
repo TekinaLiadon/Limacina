@@ -60,22 +60,13 @@ const emit = defineEmits<{
   }
 
   &__eyebrow {
-    display: block;
-    margin: 0 0 var(--space-8);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    letter-spacing: var(--tracking-caption);
-    color: var(--login-text-muted);
+    @include mixins.section-eyebrow;
   }
 
   &__title {
+    @include mixins.title-typography(true);
+
     margin: 0 0 var(--space-12);
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-title);
-    color: var(--login-text-primary);
   }
 
   &__message {

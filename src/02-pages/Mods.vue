@@ -204,17 +204,19 @@ onMounted((): void => {
             :version-numbers="versionNumbers"
             :search-versions-failed="searchVersionsFailed"
             :is-searching="isSearching"
-            :search-error="searchError"
-            :action-error="actionError"
-            :installed-error="installedError"
-            :installed-ids="installedIds"
-            :updates="updates"
-            :installing-id="installingId"
-            @install="handleInstall"
-            @update="handleUpdate"
-            @details="openDetails"
-            @retry-search="loadPage(currentPage)"
-          />
+              :search-error="searchError"
+              :action-error="actionError"
+              :installed-error="installedError"
+              :is-loading-installed="isLoadingInstalled"
+              :installed-ids="installedIds"
+              :updates="updates"
+              :installing-id="installingId"
+              @install="handleInstall"
+              @update="handleUpdate"
+              @details="openDetails"
+              @retry-search="loadPage(currentPage)"
+              @retry-installed="loadInstalled"
+            />
 
           <ModrinthPagination
             v-if="totalPages > 1 && hits.length > 0"
@@ -302,12 +304,7 @@ onMounted((): void => {
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__hint {
@@ -324,38 +321,15 @@ onMounted((): void => {
   }
 
   &__server {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-48) var(--space-16);
-    text-align: center;
+    @include mixins.empty-state;
   }
 
   &__server-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: calc(var(--space-48) * 2);
-    height: calc(var(--space-48) * 2);
-    margin-bottom: var(--space-12);
-    border-radius: var(--radius-card-lg);
-    background: var(--surface-light);
-    color: var(--login-text-secondary);
-
-    svg {
-      width: var(--space-48);
-      height: var(--space-48);
-    }
+    @include mixins.empty-state-icon;
   }
 
   &__server-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__server-text {

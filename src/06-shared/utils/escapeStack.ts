@@ -11,6 +11,24 @@ const handleWindowKeydown = (event: KeyboardEvent): void => {
   topHandler()
 }
 
+type FocusLayerEntry = { token: symbol }
+
+const focusLayers: FocusLayerEntry[] = []
+
+export function pushFocusLayer(token: symbol): () => void {
+  const entry: FocusLayerEntry = { token }
+  focusLayers.push(entry)
+  return (): void => {
+    const index = focusLayers.indexOf(entry)
+    if (index !== -1) focusLayers.splice(index, 1)
+  }
+}
+
+export function isTopFocusLayer(token: symbol): boolean {
+  const last = focusLayers[focusLayers.length - 1]
+  return last !== undefined && last.token === token
+}
+
 export function pushEscapeHandler(handler: EscapeHandler): () => void {
   escapeStack.push(handler)
   if (!isListenerBound) {

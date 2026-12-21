@@ -1,4 +1,4 @@
-import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCoreStore } from '@/05-entities'
 
@@ -12,10 +12,15 @@ export function startOfflineSetupRedirect(): void {
   const route = useRoute()
   const coreStore = useCoreStore()
 
-  watch((): boolean => coreStore.needsOfflineSetup, (needed: boolean): void => {
+  const stopWatcher = watch((): boolean => coreStore.needsOfflineSetup, (needed: boolean): void => {
     if (needed && route.name !== 'Setup') {
       void router.replace({ name: 'Setup' })
     }
+  })
+
+  onScopeDispose((): void => {
+    stopWatcher()
+    isRedirectStarted = false
   })
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { openExternalUrl } from '@/06-shared/utils/externalUrl'
 import { getErrorMessage } from '@/06-shared/api'
 import { resolveMarkdownUrl, renderMarkdown } from '@/06-shared/utils/markdown'
@@ -13,7 +13,40 @@ const emit = defineEmits<{
   'link-error': [message: string]
 }>()
 
+const rootRef = ref<HTMLElement | null>(null)
+
 const html = computed((): string => renderMarkdown(props.source))
+
+function findAnchor(id: string): Element | null {
+  const root = rootRef.value
+  if (root === null) return null
+  const candidates = [id]
+  if (id.startsWith('user-content-')) {
+    candidates.push(id.slice('user-content-'.length))
+  } else {
+    candidates.push(`user-content-${id}`)
+  }
+  const nodes = root.querySelectorAll<Element>('[id]')
+  for (const candidate of candidates) {
+    for (const node of nodes) {
+      if (node.id === candidate) return node
+    }
+  }
+  return null
+}
+
+function scrollToAnchor(fragment: string): void {
+  let id = ''
+  try {
+    id = decodeURIComponent(fragment)
+  } catch {
+    return
+  }
+  if (id === '') return
+  const target = findAnchor(id)
+  if (target === null) return
+  target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
 
 async function handleAnchorClick(event: MouseEvent): Promise<void> {
   const { target } = event
@@ -23,6 +56,10 @@ async function handleAnchorClick(event: MouseEvent): Promise<void> {
   const href = anchor.getAttribute('href')
   if (href === null || href === '') return
   event.preventDefault()
+  if (href.startsWith('#')) {
+    scrollToAnchor(href.slice(1))
+    return
+  }
   try {
     await openExternalUrl(resolveMarkdownUrl(href, props.baseUrl))
   } catch (e: unknown) {
@@ -32,7 +69,7 @@ async function handleAnchorClick(event: MouseEvent): Promise<void> {
 </script>
 
 <template>
-  <div class="markdown-text" @click="handleAnchorClick" v-html="html" />
+  <div ref="rootRef" class="markdown-text" @click="handleAnchorClick" v-html="html" />
 </template>
 
 <style lang="scss">

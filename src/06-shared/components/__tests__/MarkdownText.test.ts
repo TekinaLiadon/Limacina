@@ -74,6 +74,26 @@ describe('MarkdownText', () => {
     wrapper.unmount()
   })
 
+  it('TC-2 opens an http link in the external browser', async () => {
+    const wrapper = mountText('[сайт](http://example.com)')
+
+    await clickAnchor(wrapper.find('a').element)
+
+    expect(openExternalUrl).toHaveBeenCalledOnce()
+    expect(openExternalUrl).toHaveBeenCalledWith('http://example.com/')
+    wrapper.unmount()
+  })
+
+  it('TC-2 opens a mailto link in the external browser', async () => {
+    const wrapper = mountText('[почта](mailto:a@b.c)')
+
+    await clickAnchor(wrapper.find('a').element)
+
+    expect(openExternalUrl).toHaveBeenCalledOnce()
+    expect(openExternalUrl).toHaveBeenCalledWith('mailto:a@b.c')
+    wrapper.unmount()
+  })
+
   it('resolves a relative link against the base url before opening', async () => {
     const wrapper = mountText('[инструкция](docs/readme.md)')
 
@@ -110,6 +130,112 @@ describe('MarkdownText', () => {
     await vi.waitFor(() => expect(wrapper.emitted('link-error')).toHaveLength(1))
 
     expect(wrapper.emitted('link-error')![0]).toEqual(['нет браузера'])
+    wrapper.unmount()
+  })
+
+  it('TC-1 scrolls the heading target of an anchor link and opens nothing externally', async () => {
+    const wrapper = mountText('## Foo Bar\n\n[в раздел](#foo-bar)')
+    const target = wrapper.find('#foo-bar')
+    expect(target.exists()).toBe(true)
+
+    const spy = vi.spyOn(target.element as Element, 'scrollIntoView')
+    await clickAnchor(wrapper.find('a').element)
+    await nextTick()
+
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ block: 'start', behavior: 'smooth' }))
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    spy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('TC-1 does not scroll an element outside the component root for the anchor id', async () => {
+    const outside = document.createElement('div')
+    outside.id = 'outside-target'
+    document.body.appendChild(outside)
+    const wrapper = mountText('[вне](#outside-target)')
+
+    const spy = vi.spyOn(outside as Element, 'scrollIntoView')
+    await clickAnchor(wrapper.find('a').element)
+    await nextTick()
+
+    expect(spy).not.toHaveBeenCalled()
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    spy.mockRestore()
+    outside.remove()
+    wrapper.unmount()
+  })
+
+  const flush = async (): Promise<void> => {
+    await nextTick()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10)
+    })
+  }
+
+  const clickQuiet = (element: Element): void => {
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  }
+
+  it('TC-3 a missing anchor opens nothing, emits nothing and throws nothing', async () => {
+    openExternalUrl.mockRejectedValue(new Error('нет браузера'))
+    const wrapper = mountText('[в никуда](#missing)')
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      clickQuiet(wrapper.find('a').element)
+      await flush()
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled)
+    }
+
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    expect(wrapper.emitted('link-error')).toBeUndefined()
+    expect(unhandled).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('TC-3 an empty anchor opens nothing, emits nothing and throws nothing', async () => {
+    openExternalUrl.mockRejectedValue(new Error('нет браузера'))
+    const wrapper = mountText('[пусто](#)')
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      clickQuiet(wrapper.find('a').element)
+      await flush()
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled)
+    }
+
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    expect(wrapper.emitted('link-error')).toBeUndefined()
+    expect(unhandled).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('TC-3 a malformed fragment opens nothing, emits nothing and throws nothing', async () => {
+    openExternalUrl.mockRejectedValue(new Error('нет браузера'))
+    const wrapper = mountText('[битый](#%)')
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      clickQuiet(wrapper.find('a').element)
+      await flush()
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled)
+    }
+
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    expect(wrapper.emitted('link-error')).toBeUndefined()
+    expect(unhandled).toHaveLength(0)
     wrapper.unmount()
   })
 })

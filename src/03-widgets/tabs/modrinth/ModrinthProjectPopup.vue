@@ -330,12 +330,8 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
+
     overflow-wrap: anywhere;
   }
 

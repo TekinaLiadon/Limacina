@@ -10,6 +10,7 @@ use crate::utils::download_file::{
 };
 use crate::utils::env_info::{ensure_safe_relative_path, get_arch, get_current_os, launcher_path};
 use crate::utils::errors::LauncherError;
+use crate::utils::http::read_json_capped;
 use crate::utils::step_events::{StepChannel, StepHandle};
 use crate::{log_err, log_info, step_try};
 
@@ -47,6 +48,8 @@ struct FoojayPackageInfo {
 struct FoojayPackageInfoResponse {
     result: Vec<FoojayPackageInfo>,
 }
+
+const MAX_JSON_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 fn is_supported_archive_type(archive_type: &str) -> bool {
     if cfg!(target_os = "windows") {
@@ -144,8 +147,22 @@ async fn fetch_package(
         .error_for_status()
         .map_err(|e| LauncherError::Java(format!("Foojay API вернул ошибку: {e:#}")))?;
 
-    let packages: FoojayPackagesResponse = response.json().await.map_err(|e| {
-        LauncherError::Java(format!("Не удалось распарсить ответ Foojay API: {e:#}"))
+    let response_url = response.url().to_string();
+    let packages: FoojayPackagesResponse = read_json_capped(
+        response,
+        &response_url,
+        MAX_JSON_BODY_BYTES,
+        "ответ Foojay API",
+    )
+    .await
+    .map_err(|e| {
+        match e
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<LauncherError>())
+        {
+            Some(LauncherError::SizeLimit(_)) | Some(LauncherError::Cancelled) => e,
+            _ => LauncherError::Java(format!("Не удалось распарсить {e}")).into(),
+        }
     })?;
 
     let pkg = packages.result.into_iter().find_map(|p| {
@@ -177,10 +194,22 @@ async fn fetch_package_checksum(
     let response = response
         .error_for_status()
         .map_err(|e| LauncherError::Java(format!("Foojay API вернул ошибку: {e:#}")))?;
-    let info: FoojayPackageInfoResponse = response.json().await.map_err(|e| {
-        LauncherError::Java(format!(
-            "Не удалось распарсить сведения о пакете Foojay: {e:#}"
-        ))
+    let response_url = response.url().to_string();
+    let info: FoojayPackageInfoResponse = read_json_capped(
+        response,
+        &response_url,
+        MAX_JSON_BODY_BYTES,
+        "сведения о пакете Foojay",
+    )
+    .await
+    .map_err(|e| {
+        match e
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<LauncherError>())
+        {
+            Some(LauncherError::SizeLimit(_)) | Some(LauncherError::Cancelled) => e,
+            _ => LauncherError::Java(format!("Не удалось распарсить {e}")).into(),
+        }
     })?;
 
     let package = info.result.into_iter().next().ok_or_else(|| {

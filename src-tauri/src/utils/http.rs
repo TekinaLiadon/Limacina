@@ -122,6 +122,17 @@ pub(crate) async fn read_body_capped(
     Ok(body)
 }
 
+pub(crate) async fn read_json_capped<T: DeserializeOwned>(
+    response: reqwest::Response,
+    url: &str,
+    max_bytes: u64,
+    parse_context: &str,
+) -> Result<T> {
+    let bytes = read_body_capped(response, url, max_bytes).await?;
+    serde_json::from_slice(&bytes)
+        .map_err(|e| LauncherError::Http(format!("{parse_context}: {e:#}")).into())
+}
+
 pub(crate) async fn read_error_body_text(response: reqwest::Response, url: &str) -> String {
     match read_body_capped(response, url, ERROR_BODY_READ_LIMIT).await {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
@@ -172,8 +183,8 @@ pub(crate) async fn request_json<T: DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::{
-        bounded_error_body, http_client, read_body_capped, request_json, require_success,
-        send_launcher_server,
+        bounded_error_body, http_client, read_body_capped, read_json_capped, request_json,
+        require_success, send_launcher_server,
     };
     use crate::utils::errors::LauncherError;
     use mockito::Server;
@@ -498,6 +509,63 @@ mod tests {
             rendered.contains("не прочитано"),
             "ошибка должна называть причину непрочитанного тела: {rendered}"
         );
+    }
+
+    #[tokio::test]
+    async fn read_json_capped_rejects_oversized_body_with_size_limit() {
+        let mut server = Server::new_async().await;
+        let padding = "x".repeat(4096);
+        server
+            .mock("GET", "/capped-json-over")
+            .with_status(200)
+            .with_body(format!(r#"{{"value":1,"padding":"{padding}"}}"#))
+            .create_async()
+            .await;
+
+        let response = http_client()
+            .get(format!("{}/capped-json-over", server.url()))
+            .send()
+            .await
+            .expect("ответ");
+        let error = read_json_capped::<Payload>(
+            response,
+            &server.url(),
+            1024,
+            "Не удалось разобрать ответ",
+        )
+        .await
+        .expect_err("тело сверх лимита должно отклоняться, а не буферизоваться целиком");
+
+        assert!(
+            matches!(
+                error.downcast_ref::<LauncherError>(),
+                Some(LauncherError::SizeLimit(_))
+            ),
+            "ожидался SizeLimit в цепочке ошибок: {error:#}"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_json_capped_parses_body_within_limit() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/capped-json-ok")
+            .with_status(200)
+            .with_body(r#"{"value": 7}"#)
+            .create_async()
+            .await;
+
+        let response = http_client()
+            .get(format!("{}/capped-json-ok", server.url()))
+            .send()
+            .await
+            .expect("ответ");
+        let payload: Payload =
+            read_json_capped(response, &server.url(), 1024, "Не удалось разобрать ответ")
+                .await
+                .expect("тело в пределах лимита разбирается");
+
+        assert_eq!(payload, Payload { value: 7 });
     }
 }
 

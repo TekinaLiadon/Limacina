@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, type ShallowRef } from 'vue'
 import * as THREE from 'three'
 import { withSetup } from '@/test-support/withSetup'
@@ -20,6 +20,7 @@ vi.mock('three', async (importOriginal) => {
 const mountedScene = vi.hoisted(() => ({
   current: null as ShallowRef<THREE.Scene | null> | null,
   options: null as Record<string, unknown> | null,
+  invalidate: null as Mock | null,
 }))
 
 vi.mock('@/06-shared', async (importOriginal) => {
@@ -41,11 +42,14 @@ vi.mock('@/06-shared', async (importOriginal) => {
         scene.value = null
         camera.value = null
       })
+      const invalidate = vi.fn()
+      mountedScene.invalidate = invalidate
       return {
         scene,
         camera,
         renderer: shallowRef<THREE.WebGLRenderer | null>(null),
         getOrbitControls: (): null => null,
+        invalidate,
       }
     },
   }
@@ -130,6 +134,7 @@ describe('useViewerModel', () => {
   beforeEach(() => {
     textureLoads.length = 0
     mountedScene.current = null
+    mountedScene.invalidate = null
   })
 
   it('builds and adds the model when the texture resolves', async () => {
@@ -251,5 +256,47 @@ describe('useViewerModel', () => {
 
     expect(geometryDispose).toHaveBeenCalledOnce()
     expect(modelGroups()).toHaveLength(0)
+  })
+
+  it('TC-2: showing the model invalidates the shared scene', async () => {
+    const model = mountModel()
+    const invalidate = mountedScene.invalidate as Mock
+
+    model.loadModel('skin.png')
+    await nextTick()
+    await resolveLastLoad(makeTexture())
+
+    expect(invalidate).toHaveBeenCalled()
+    model.unmount()
+  })
+
+  it('TC-2: clearing the model invalidates the shared scene', async () => {
+    const model = mountModel()
+    const invalidate = mountedScene.invalidate as Mock
+    model.loadModel('skin.png')
+    await nextTick()
+    await resolveLastLoad(makeTexture())
+    invalidate.mockClear()
+
+    model.clearModel()
+    await nextTick()
+
+    expect(invalidate).toHaveBeenCalled()
+    model.unmount()
+  })
+
+  it('TC-2: rebuilding the model invalidates the shared scene', async () => {
+    const model = mountModel()
+    const invalidate = mountedScene.invalidate as Mock
+    model.loadModel('skin.png')
+    await nextTick()
+    await resolveLastLoad(makeTexture())
+    invalidate.mockClear()
+
+    model.rebuildModel()
+    await nextTick()
+
+    expect(invalidate).toHaveBeenCalled()
+    model.unmount()
   })
 })

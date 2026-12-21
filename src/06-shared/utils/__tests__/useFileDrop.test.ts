@@ -129,7 +129,7 @@ describe('useFileDrop', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
-  it('starts and stops listening when the enabled flag changes', async () => {
+  it('gates events when the enabled flag changes', async () => {
     const enabled = ref(false)
     const onDrop = vi.fn()
     const onError = vi.fn()
@@ -137,23 +137,90 @@ describe('useFileDrop', () => {
       useFileDrop({ accept: ['cpmproject'], onDrop, onError, enabled: (): boolean => enabled.value }),
     )
 
-    expect(webview.onDragDropEvent).not.toHaveBeenCalled()
+    await waitHandler()
+    expect(webview.onDragDropEvent).toHaveBeenCalledTimes(1)
+
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.cpmproject'] } })
+    expect(result.isDragOver.value).toBe(false)
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.cpmproject'] } })
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+
     enabled.value = true
     await nextTick()
-    await waitHandler()
     handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.cpmproject'] } })
     expect(result.isDragOver.value).toBe(true)
     handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.cpmproject'] } })
     expect(onDrop).toHaveBeenCalledWith('/tmp/hero.cpmproject')
+    expect(result.isDragOver.value).toBe(false)
 
     enabled.value = false
     await nextTick()
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/other.cpmproject'] } })
+    expect(result.isDragOver.value).toBe(false)
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/other.cpmproject'] } })
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onError).not.toHaveBeenCalled()
+    handler?.({ payload: { type: 'leave' } })
+    expect(result.isDragOver.value).toBe(false)
+
+    expect(webview.onDragDropEvent).toHaveBeenCalledTimes(1)
+    unmount()
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('TC-4: keeps the listener registered while disabled and ignores enter and drop', async () => {
+    const onDrop = vi.fn()
+    const onError = vi.fn()
+    const { result } = withSetup(() =>
+      useFileDrop({ accept: ['png'], onDrop, onError, enabled: (): boolean => false }),
+    )
+    await waitHandler()
+
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.png'] } })
+    expect(result.isDragOver.value).toBe(false)
+
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.png'] } })
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.zip'] } })
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+
+    handler?.({ payload: { type: 'leave' } })
+    expect(result.isDragOver.value).toBe(false)
+  })
+
+  it('TC-4: gates as the getter switches between events and leave resets while disabled', async () => {
+    const enabled = ref(true)
+    const onDrop = vi.fn()
+    const onError = vi.fn()
+    const { result } = withSetup(() =>
+      useFileDrop({ accept: ['png'], onDrop, onError, enabled: (): boolean => enabled.value }),
+    )
+    await waitHandler()
+
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.png'] } })
+    expect(result.isDragOver.value).toBe(true)
+
+    enabled.value = false
+    await nextTick()
+
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/other.png'] } })
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/other.png'] } })
+    expect(onDrop).not.toHaveBeenCalled()
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/other.zip'] } })
+    expect(onError).not.toHaveBeenCalled()
+
+    handler?.({ payload: { type: 'leave' } })
     expect(result.isDragOver.value).toBe(false)
 
     enabled.value = true
     await nextTick()
-    await vi.waitFor(() => expect(webview.onDragDropEvent).toHaveBeenCalledTimes(2))
-    unmount()
+    handler?.({ payload: { type: 'enter', paths: ['/tmp/hero.png'] } })
+    expect(result.isDragOver.value).toBe(true)
+    handler?.({ payload: { type: 'drop', paths: ['/tmp/hero.png'] } })
+    expect(onDrop).toHaveBeenCalledWith('/tmp/hero.png')
   })
 })

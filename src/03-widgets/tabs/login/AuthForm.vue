@@ -117,13 +117,7 @@ const handleSubmit = (): void => {
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-title);
-    color: var(--login-text-primary);
+    @include mixins.title-typography(true);
   }
 
   &__subtitle {

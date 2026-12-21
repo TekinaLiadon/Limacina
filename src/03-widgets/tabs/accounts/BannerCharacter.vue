@@ -70,14 +70,20 @@ const createStage = (name: string, setupViewer: (container: Ref<HTMLDivElement |
 const TRANSPARENT_BACKGROUND = 'transparent'
 
 const SkinStage = createStage('BannerSkinStage', (container) => {
-  useSkinViewer(container, skinUrl, controls, slim, {
-    onTextureError: handleTextureError,
-    background: TRANSPARENT_BACKGROUND,
+  useSkinViewer({
+    container,
+    skinUrl,
+    controls,
+    slim,
+    options: {
+      onTextureError: handleTextureError,
+      background: TRANSPARENT_BACKGROUND,
+    },
   })
 })
 
 const CpmStage = createStage('BannerCpmStage', (container) => {
-  useCpmViewer(
+  useCpmViewer({
     container,
     cpmData,
     activeLayerIds,
@@ -86,8 +92,8 @@ const CpmStage = createStage('BannerCpmStage', (container) => {
     isAnimationPlaying,
     animationSpeed,
     isAnimationLooped,
-    { onTextureError: handleTextureError, background: TRANSPARENT_BACKGROUND },
-  )
+    options: { onTextureError: handleTextureError, background: TRANSPARENT_BACKGROUND },
+  })
 })
 
 const FiguraStage = createStage('BannerFiguraStage', (container) => {

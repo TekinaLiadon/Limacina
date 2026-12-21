@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, type Ref, type ShallowRef } from 'vue'
 import * as THREE from 'three'
 import { withSetup } from '@/test-support/withSetup'
@@ -40,10 +40,11 @@ vi.mock('three', async (importOriginal) => {
 const mountedScene = vi.hoisted(() => ({
   current: null as ShallowRef<THREE.Scene | null> | null,
   camera: null as ShallowRef<THREE.PerspectiveCamera | null> | null,
+  invalidate: null as Mock | null,
 }))
 const playerState = vi.hoisted(() => ({
   disposed: 0,
-  instances: [] as { calls: string[] }[],
+  instances: [] as { calls: string[]; host: { onFinished: () => void } | null; finished: boolean }[],
 }))
 
 vi.mock('@/06-shared', async (importOriginal) => {
@@ -65,11 +66,14 @@ vi.mock('@/06-shared', async (importOriginal) => {
         scene.value = null
         camera.value = null
       })
+      const invalidate = vi.fn()
+      mountedScene.invalidate = invalidate
       return {
         scene,
         camera,
         renderer: shallowRef<THREE.WebGLRenderer | null>(null),
         getOrbitControls: (): null => null,
+        invalidate,
       }
     },
   }
@@ -79,8 +83,11 @@ vi.mock('../cpmAnimationPlayer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../cpmAnimationPlayer')>()
   class FakeCpmAnimationPlayer {
     calls: string[] = []
+    host: { onFinished: () => void } | null = null
+    finished = false
 
-    constructor(_index?: unknown) {
+    constructor(_index?: unknown, hostArg?: { onFinished: () => void }) {
+      this.host = hostArg ?? null
       playerState.instances.push(this)
     }
 
@@ -112,8 +119,9 @@ vi.mock('../cpmAnimationPlayer', async (importOriginal) => {
       return 0
     }
 
-    update(): void {
+    update(): boolean {
       this.calls.push('update')
+      return this.finished
     }
 
     dispose(): void {
@@ -297,17 +305,17 @@ async function mountViewer(options: CpmViewerOptions = {}): Promise<ViewerHarnes
   const cpmData = ref<CPMData | null>(null)
   const activeAnimations = ref<ActiveCpmAnimation[]>([])
   const isAnimationPlaying = ref(false)
-  const { unmount } = withSetup(() => useCpmViewer(
+  const { unmount } = withSetup(() => useCpmViewer({
     container,
     cpmData,
-    ref<number[]>([]),
-    createControls(),
+    activeLayerIds: ref<number[]>([]),
+    controls: createControls(),
     activeAnimations,
     isAnimationPlaying,
-    ref(1),
-    ref(false),
+    animationSpeed: ref(1),
+    isAnimationLooped: ref(false),
     options,
-  ))
+  }))
   return { cpmData, activeAnimations, isAnimationPlaying, container, unmount }
 }
 
@@ -397,16 +405,16 @@ describe('useCpmViewer', () => {
   it('loads the model when cpm data arrives before the scene is created', async () => {
     const container = ref<HTMLDivElement | null>(document.createElement('div'))
     const cpmData = ref<CPMData | null>({ config: makeConfig(), textureUrl: 'model.png' })
-    const { unmount } = withSetup(() => useCpmViewer(
+    const { unmount } = withSetup(() => useCpmViewer({
       container,
       cpmData,
-      ref<number[]>([]),
-      createControls(),
-      ref<ActiveCpmAnimation[]>([]),
-      ref(false),
-      ref(1),
-      ref(false),
-    ))
+      activeLayerIds: ref<number[]>([]),
+      controls: createControls(),
+      activeAnimations: ref<ActiveCpmAnimation[]>([]),
+      isAnimationPlaying: ref(false),
+      animationSpeed: ref(1),
+      isAnimationLooped: ref(false),
+    }))
 
     await nextTick()
     expect(textureLoads.length).toBeGreaterThan(0)
@@ -435,16 +443,16 @@ describe('useCpmViewer', () => {
     const container = ref<HTMLDivElement | null>(document.createElement('div'))
     const cpmData = ref<CPMData | null>(null)
     const activeLayers = ref<number[]>([1, 2])
-    const { unmount } = withSetup(() => useCpmViewer(
+    const { unmount } = withSetup(() => useCpmViewer({
       container,
       cpmData,
-      activeLayers,
-      createControls(),
-      ref<ActiveCpmAnimation[]>([]),
-      ref(false),
-      ref(1),
-      ref(false),
-    ))
+      activeLayerIds: activeLayers,
+      controls: createControls(),
+      activeAnimations: ref<ActiveCpmAnimation[]>([]),
+      isAnimationPlaying: ref(false),
+      animationSpeed: ref(1),
+      isAnimationLooped: ref(false),
+    }))
 
     cpmData.value = { config: makeConfigWithHiddenChild(), textureUrl: 'model.png' }
     await nextTick()
@@ -753,5 +761,96 @@ describe('useCpmViewer', () => {
     const colors = meshes.map((mesh) => (mesh.material as THREE.MeshLambertMaterial).color.getHex())
     expect(colors).toEqual([DEFAULT_RGB, DEFAULT_RGB])
     harness.unmount()
+  })
+
+  it('TC-4: animation tick invalidates the scene on every tick while playing', async () => {
+    const raf = vi.mocked(requestAnimationFrame)
+    const harness = await mountViewer()
+    await loadModel(harness, 'model.png')
+    const invalidate = mountedScene.invalidate as Mock
+    invalidate.mockClear()
+    harness.isAnimationPlaying.value = true
+    await nextTick()
+    expect(raf).toHaveBeenCalledTimes(1)
+
+    const [first] = raf.mock.calls[0] ?? []
+    if (!first) throw new Error('animation tick was not scheduled')
+    first(16)
+    expect(playerState.instances[0]?.calls).toContain('update')
+    expect(invalidate).toHaveBeenCalledTimes(1)
+
+    const [second] = raf.mock.calls[1] ?? []
+    if (!second) throw new Error('animation tick was not rescheduled')
+    second(16)
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    harness.unmount()
+  })
+
+  it('TC-4: pause stops the tick and its invalidate', async () => {
+    const raf = vi.mocked(requestAnimationFrame)
+    const harness = await mountViewer()
+    await loadModel(harness, 'model.png')
+    const invalidate = mountedScene.invalidate as Mock
+    harness.isAnimationPlaying.value = true
+    await nextTick()
+    const [first] = raf.mock.calls[0] ?? []
+    if (!first) throw new Error('animation tick was not scheduled')
+    first(16)
+    expect(invalidate).toHaveBeenCalled()
+    invalidate.mockClear()
+
+    const scheduledBefore = raf.mock.calls.length
+    harness.isAnimationPlaying.value = false
+    await nextTick()
+    expect(cancelAnimationFrame).toHaveBeenCalled()
+
+    for (let i = scheduledBefore; i < raf.mock.calls.length; i++) {
+      const callback = raf.mock.calls[i]?.[0]
+      if (callback) callback(16)
+    }
+    expect(invalidate).not.toHaveBeenCalled()
+    harness.unmount()
+  })
+
+  it('TC-4: animation finish stops the tick', async () => {
+    const pending: { id: number; callback: FrameRequestCallback }[] = []
+    let nextId = 1
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
+      const id = nextId++
+      pending.push({ id, callback })
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number): void => {
+      const index = pending.findIndex((entry) => entry.id === id)
+      if (index !== -1) pending.splice(index, 1)
+    })
+    const onFinished = vi.fn()
+    const harness = await mountViewer({ onAnimationFinished: onFinished })
+    await loadModel(harness, 'model.png')
+    harness.isAnimationPlaying.value = true
+    await nextTick()
+    expect(pending.length).toBe(1)
+    const first = pending.shift()
+    if (!first) throw new Error('animation tick was not scheduled')
+    first.callback(16)
+
+    const [player] = playerState.instances
+    if (!player) throw new Error('player was not created')
+    player.finished = true
+    player.host?.onFinished()
+    expect(onFinished).toHaveBeenCalled()
+
+    const updatesBefore = player.calls.filter((call) => call === 'update').length
+    let guard = 0
+    while (pending.length > 0 && guard < 10) {
+      const entry = pending.shift()
+      if (!entry) break
+      entry.callback(16)
+      guard += 1
+    }
+    expect(pending.length).toBe(0)
+    expect(player.calls.filter((call) => call === 'update')).toHaveLength(updatesBefore)
+    harness.unmount()
+    vi.unstubAllGlobals()
   })
 })

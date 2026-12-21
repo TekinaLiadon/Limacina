@@ -48,15 +48,33 @@ function applyFaceUVs(geo: THREE.BoxGeometry, faceUV: Record<string, CPMFaceUV>,
   uvAttr.needsUpdate = true
 }
 
-function applyBoxUVs(
-    geo: THREE.BoxGeometry,
-    u: number, v: number,
-    w: number, h: number, d: number,
-    texSize: number,
-    skinW: number, skinH: number,
-    singleTex: boolean,
-    mirror: boolean,
-): void {
+interface BoxUVOptions {
+  geo: THREE.BoxGeometry
+  u: number
+  v: number
+  w: number
+  h: number
+  d: number
+  texSize: number
+  skinW: number
+  skinH: number
+  singleTex: boolean
+  mirror: boolean
+}
+
+function applyBoxUVs({
+  geo,
+  u,
+  v,
+  w,
+  h,
+  d,
+  texSize,
+  skinW,
+  skinH,
+  singleTex,
+  mirror,
+}: BoxUVOptions): void {
   const uvAttr = uvAttributeOf(geo)
   const ts = Math.abs(texSize)
   const dx = Math.ceil(w * ts)
@@ -113,13 +131,15 @@ function applyBoxUVs(
   uvAttr.needsUpdate = true
 }
 
-function pushQuad(
-    positions: number[],
-    normals: number[],
-    uvs: number[],
-    corners: [number, number, number, number, number][],
-    normal: [number, number, number],
-): void {
+interface QuadOptions {
+  positions: number[]
+  normals: number[]
+  uvs: number[]
+  corners: [number, number, number, number, number][]
+  normal: [number, number, number]
+}
+
+function pushQuad({ positions, normals, uvs, corners, normal }: QuadOptions): void {
   const indices = [0, 1, 2, 0, 2, 3]
   indices.forEach((i) => {
     const [x = 0, y = 0, z = 0, u = 0, v = 0] = corners[i] ?? []
@@ -167,42 +187,78 @@ function buildExtrudedGeometry(
   const normals: number[] = []
   const uvs: number[] = []
 
-  pushQuad(positions, normals, uvs, [
-    [-hw, hh, hd, su(uAtMinX), vTop],
-    [hw, hh, hd, su(uAtMaxX), vTop],
-    [hw, -hh, hd, su(uAtMaxX), vBottom],
-    [-hw, -hh, hd, su(uAtMinX), vBottom],
-  ], [0, 0, 1])
-  pushQuad(positions, normals, uvs, [
-    [-hw, hh, -hd, su(uAtMinX), vTop],
-    [hw, hh, -hd, su(uAtMaxX), vTop],
-    [hw, -hh, -hd, su(uAtMaxX), vBottom],
-    [-hw, -hh, -hd, su(uAtMinX), vBottom],
-  ], [0, 0, -1])
-  pushQuad(positions, normals, uvs, [
-    [hw, hh, hd, su(uWallMaxX), vTop],
-    [hw, hh, -hd, su(uWallMaxX), vTop],
-    [hw, -hh, -hd, su(uWallMaxX), vBottom],
-    [hw, -hh, hd, su(uWallMaxX), vBottom],
-  ], [1, 0, 0])
-  pushQuad(positions, normals, uvs, [
-    [-hw, hh, hd, su(uWallMinX), vTop],
-    [-hw, hh, -hd, su(uWallMinX), vTop],
-    [-hw, -hh, -hd, su(uWallMinX), vBottom],
-    [-hw, -hh, hd, su(uWallMinX), vBottom],
-  ], [-1, 0, 0])
-  pushQuad(positions, normals, uvs, [
-    [-hw, hh, hd, su(uAtMinX), vTop],
-    [hw, hh, hd, su(uAtMaxX), vTop],
-    [hw, hh, -hd, su(uAtMaxX), vTop],
-    [-hw, hh, -hd, su(uAtMinX), vTop],
-  ], [0, 1, 0])
-  pushQuad(positions, normals, uvs, [
-    [-hw, -hh, hd, su(uAtMinX), vBottom],
-    [hw, -hh, hd, su(uAtMaxX), vBottom],
-    [hw, -hh, -hd, su(uAtMaxX), vBottom],
-    [-hw, -hh, -hd, su(uAtMinX), vBottom],
-  ], [0, -1, 0])
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [-hw, hh, hd, su(uAtMinX), vTop],
+      [hw, hh, hd, su(uAtMaxX), vTop],
+      [hw, -hh, hd, su(uAtMaxX), vBottom],
+      [-hw, -hh, hd, su(uAtMinX), vBottom],
+    ],
+    normal: [0, 0, 1],
+  })
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [-hw, hh, -hd, su(uAtMinX), vTop],
+      [hw, hh, -hd, su(uAtMaxX), vTop],
+      [hw, -hh, -hd, su(uAtMaxX), vBottom],
+      [-hw, -hh, -hd, su(uAtMinX), vBottom],
+    ],
+    normal: [0, 0, -1],
+  })
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [hw, hh, hd, su(uWallMaxX), vTop],
+      [hw, hh, -hd, su(uWallMaxX), vTop],
+      [hw, -hh, -hd, su(uWallMaxX), vBottom],
+      [hw, -hh, hd, su(uWallMaxX), vBottom],
+    ],
+    normal: [1, 0, 0],
+  })
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [-hw, hh, hd, su(uWallMinX), vTop],
+      [-hw, hh, -hd, su(uWallMinX), vTop],
+      [-hw, -hh, -hd, su(uWallMinX), vBottom],
+      [-hw, -hh, hd, su(uWallMinX), vBottom],
+    ],
+    normal: [-1, 0, 0],
+  })
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [-hw, hh, hd, su(uAtMinX), vTop],
+      [hw, hh, hd, su(uAtMaxX), vTop],
+      [hw, hh, -hd, su(uAtMaxX), vTop],
+      [-hw, hh, -hd, su(uAtMinX), vTop],
+    ],
+    normal: [0, 1, 0],
+  })
+  pushQuad({
+    positions,
+    normals,
+    uvs,
+    corners: [
+      [-hw, -hh, hd, su(uAtMinX), vBottom],
+      [hw, -hh, hd, su(uAtMaxX), vBottom],
+      [hw, -hh, -hd, su(uAtMaxX), vBottom],
+      [-hw, -hh, -hd, su(uAtMinX), vBottom],
+    ],
+    normal: [0, -1, 0],
+  })
 
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -310,15 +366,19 @@ export function buildCpmModel(config: CPMConfig, texture: THREE.Texture): THREE.
           if (!singleTex && child.faceUV && Object.keys(child.faceUV).length > 0) {
             applyFaceUVs(geo, child.faceUV, skinW, skinH)
           } else {
-            applyBoxUVs(
-                geo,
-                child.u || 0, child.v || 0,
-                size.x, size.y, size.z,
-                effTexSize,
-                skinW, skinH,
-                singleTex,
-                !!child.mirror,
-            )
+            applyBoxUVs({
+              geo,
+              u: child.u || 0,
+              v: child.v || 0,
+              w: size.x,
+              h: size.y,
+              d: size.z,
+              texSize: effTexSize,
+              skinW,
+              skinH,
+              singleTex,
+              mirror: !!child.mirror,
+            })
           }
         }
 

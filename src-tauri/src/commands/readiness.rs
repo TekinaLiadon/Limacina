@@ -277,6 +277,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn java_not_ready_when_cached_required_major_unknown() {
+        let guard = LauncherDirGuard::acquire("readiness_java_major_unknown").await;
+        let mut manifest = vanilla_manifest_json("1.20.1", 4, 6, 8, 10);
+        manifest["javaVersion"]["majorVersion"] = serde_json::json!(21);
+        write_version_manifest(&guard, "1.20.1", &manifest);
+        let project = ProjectConfig {
+            java_path: Some(fake_java(guard.root())),
+            ..solo_project()
+        };
+
+        let node = check_java(&project).await;
+
+        assert_eq!(node.state, ReadinessState::NotReady, "{node:?}");
+        assert!(
+            node.reason.as_deref().unwrap_or("").contains("Java 21"),
+            "причина называет требуемый мажор: {node:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn java_ready_when_cached_required_major_matches() {
+        let guard = LauncherDirGuard::acquire("readiness_java_major_match").await;
+        let mut manifest = vanilla_manifest_json("1.20.1", 4, 6, 8, 10);
+        manifest["javaVersion"]["majorVersion"] = serde_json::json!(21);
+        write_version_manifest(&guard, "1.20.1", &manifest);
+        let project = ProjectConfig {
+            java_path: Some(fake_java(guard.root())),
+            java_version: Some(21),
+            ..solo_project()
+        };
+
+        let node = check_java(&project).await;
+
+        assert_eq!(node.state, ReadinessState::Ready, "{node:?}");
+        assert_eq!(node.reason, None);
+    }
+
+    #[tokio::test]
+    async fn java_ready_when_cached_manifest_has_no_java_requirement() {
+        let guard = LauncherDirGuard::acquire("readiness_java_no_requirement").await;
+        let mut manifest = vanilla_manifest_json("1.20.1", 4, 6, 8, 10);
+        manifest
+            .as_object_mut()
+            .expect("манифест-объект")
+            .remove("javaVersion");
+        write_version_manifest(&guard, "1.20.1", &manifest);
+        let project = ProjectConfig {
+            java_path: Some(fake_java(guard.root())),
+            ..solo_project()
+        };
+
+        let node = check_java(&project).await;
+
+        assert_eq!(node.state, ReadinessState::Ready, "{node:?}");
+        assert_eq!(node.reason, None);
+    }
+
+    #[tokio::test]
+    async fn java_not_ready_when_cached_required_major_differs_at_21() {
+        let guard = LauncherDirGuard::acquire("readiness_java_major_differs_21").await;
+        let mut manifest = vanilla_manifest_json("1.20.1", 4, 6, 8, 10);
+        manifest["javaVersion"]["majorVersion"] = serde_json::json!(21);
+        write_version_manifest(&guard, "1.20.1", &manifest);
+        let project = ProjectConfig {
+            java_path: Some(fake_java(guard.root())),
+            java_version: Some(8),
+            ..solo_project()
+        };
+
+        let node = check_java(&project).await;
+
+        assert_eq!(node.state, ReadinessState::NotReady, "{node:?}");
+        assert!(
+            node.reason.as_deref().unwrap_or("").contains("Java 21"),
+            "причина называет требуемый мажор: {node:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn java_error_when_manifest_cache_is_broken() {
         let guard = LauncherDirGuard::acquire("readiness_java_broken_cache").await;
         write_file(

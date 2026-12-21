@@ -4,6 +4,7 @@ import {
   getPathBaseName,
   runScopedAction,
   type ModelFormat,
+  type ProjectScope,
   type UserContentItem,
 } from '@/06-shared'
 import {
@@ -94,11 +95,21 @@ export interface CpmSettingsOptions {
   extensions?: string[]
   maxBytes?: number
   active?: (() => boolean) | undefined
+  isDropEnabled?: (() => boolean) | undefined
 }
 
 const DEFAULT_ACCEPT = '.cpmproject,.bbmodel'
 const DEFAULT_EXTENSIONS = ['cpmproject', 'bbmodel']
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024
+
+interface ApplyModelParams {
+  config: CPMConfig
+  textureBlob: Blob
+  animations: CPMAnimation[]
+  animEnc: CPMAnimEnc | null
+  bytes: Uint8Array
+  name: string
+}
 
 export function useCpmSettings(
   content: ModelUserContent = useModelUserContent(),
@@ -202,15 +213,17 @@ export function useCpmSettings(
   })
 
   let isDisposed = false
+  let applyGeneration = 0
+  let readScope: ProjectScope | null = null
 
-  function applyModel(
-    config: CPMConfig,
-    textureBlob: Blob,
-    animations: CPMAnimation[],
-    animEnc: CPMAnimEnc | null,
-    bytes: Uint8Array,
-    name: string,
-  ): void {
+  function applyModel({
+    config,
+    textureBlob,
+    animations,
+    animEnc,
+    bytes,
+    name,
+  }: ApplyModelParams): void {
     if (isDisposed) return
     const textureUrl = URL.createObjectURL(textureBlob)
     previews.releaseCurrent()
@@ -221,41 +234,64 @@ export function useCpmSettings(
 
   const isPanelActive = (): boolean => options.active?.() ?? true
 
-  const { isDragOver, openFileDialog: selectCpmFile, loadFromPath } = useUserContentFile({
+  const { isDragOver, openFileDialog, loadFromPath } = useUserContentFile({
     accept: options.accept ?? DEFAULT_ACCEPT,
     extensions: options.extensions ?? DEFAULT_EXTENSIONS,
     maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
-    dropEnabled: isPanelActive,
-    readFile: readCpmProjectFile,
+    dropEnabled: options.isDropEnabled ?? isPanelActive,
+    readFile: async (path: string): Promise<Uint8Array> => {
+      readScope = captureProjectScope((): string => coreStore.currentProject)
+      return readCpmProjectFile(path)
+    },
     processFile: async (bytes: Uint8Array, name: string): Promise<void> => {
+      const scope = readScope
+      readScope = null
+      const generation = applyGeneration
       cpmSkinPng.value = null
       if (/\.bbmodel$/i.test(name)) {
         const model = parseBbmodel(bytes)
         if (model.skinPng === null) throw new Error(BBMODEL_NO_TEXTURE_ERROR)
+        if (scope === null || !scope.isCurrent() || applyGeneration !== generation) return
         cpmSkinPng.value = model.skinPng
-        applyModel(
-          model.config,
-          new Blob([model.skinPng]),
-          model.animations,
-          null,
+        applyModel({
+          config: model.config,
+          textureBlob: new Blob([model.skinPng]),
+          animations: model.animations,
+          animEnc: null,
           bytes,
-          name.replace(/\.bbmodel$/i, ''),
-        )
+          name: name.replace(/\.bbmodel$/i, ''),
+        })
         return
       }
       const project = await parseCpmProjectFile(bytes)
-      applyModel(project.config, project.textureBlob, project.animations, project.animEnc, bytes, name.replace(/\.cpmproject$/i, ''))
+      if (scope === null || !scope.isCurrent() || applyGeneration !== generation) return
+      applyModel({
+        config: project.config,
+        textureBlob: project.textureBlob,
+        animations: project.animations,
+        animEnc: project.animEnc,
+        bytes,
+        name: name.replace(/\.cpmproject$/i, ''),
+      })
     },
     errorMessage: content.errorMessage,
   })
 
+  const selectCpmFile = (): void => {
+    readScope = captureProjectScope((): string => coreStore.currentProject)
+    openFileDialog()
+  }
+
   watch((): string | null => coreStore.pendingCpmProjectPath, (path: string | null): void => {
     if (!path) return
     coreStore.setPendingCpmProjectPath(null)
+    readScope = captureProjectScope((): string => coreStore.currentProject)
     void loadFromPath(path)
   }, { immediate: true })
 
   function resetCpmState(): void {
+    applyGeneration += 1
+    readScope = null
     previews.releaseCurrent()
 
     cpmData.value = null

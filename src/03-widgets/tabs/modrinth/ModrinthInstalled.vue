@@ -191,45 +191,19 @@ const actionErrorTexts = computed((): string[] => {
   }
 
   &__empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-48) var(--space-16);
-    text-align: center;
+    @include mixins.empty-state;
   }
 
   &__empty-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: calc(var(--space-48) * 2);
-    height: calc(var(--space-48) * 2);
-    margin-bottom: var(--space-12);
-    border-radius: var(--radius-card-lg);
-    background: var(--surface-light);
-    color: var(--login-text-secondary);
-
-    svg {
-      width: var(--space-48);
-      height: var(--space-48);
-    }
+    @include mixins.empty-state-icon;
   }
 
   &__empty-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__empty-text {
-    @include mixins.caption-hint(left);
-
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
+    @include mixins.empty-state-text;
   }
 
   &__empty-action {

@@ -124,11 +124,20 @@ function createSingleSampler(values: number[], interpolate: Interpolate): StepSa
   }
 }
 
-function createNaturalSpline(x: number[], y: number[]): StepSampler {
+function splineSpans(x: number[]): number[] {
   const n = x.length - 1
   const h = new Array<number>(n)
   for (let i = 0; i < n; i++) h[i] = (x[i + 1] ?? 0) - (x[i] ?? 0)
+  return h
+}
 
+interface SplineSecondDerivatives {
+  mu: number[]
+  z: number[]
+}
+
+function splineSecondDerivatives(x: number[], y: number[], h: number[]): SplineSecondDerivatives {
+  const n = x.length - 1
   const mu = new Array<number>(n).fill(0)
   const z = new Array<number>(n + 1).fill(0)
   for (let i = 1; i < n; i++) {
@@ -142,7 +151,18 @@ function createNaturalSpline(x: number[], y: number[]): StepSampler {
       - prevH * (z[i - 1] ?? 0)
     ) / g
   }
+  return { mu, z }
+}
 
+interface SplineCoefficients {
+  b: number[]
+  c: number[]
+  d: number[]
+}
+
+function splineCoefficients(y: number[], h: number[], derivatives: SplineSecondDerivatives): SplineCoefficients {
+  const n = h.length
+  const { mu, z } = derivatives
   const b = new Array<number>(n).fill(0)
   const c = new Array<number>(n + 1).fill(0)
   const d = new Array<number>(n).fill(0)
@@ -152,28 +172,41 @@ function createNaturalSpline(x: number[], y: number[]): StepSampler {
     b[j] = ((y[j + 1] ?? 0) - (y[j] ?? 0)) / span - (span * ((c[j + 1] ?? 0) + 2 * (c[j] ?? 0))) / 3
     d[j] = ((c[j + 1] ?? 0) - (c[j] ?? 0)) / (3 * span)
   }
+  return { b, c, d }
+}
 
+function findSplineSegment(x: number[], n: number, v: number, last: number): number {
+  if (!(v < last)) return n - 1
+  let lo = 0
+  let hi = n
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if ((x[mid] ?? 0) <= v) lo = mid
+    else hi = mid
+  }
+  return lo
+}
+
+function createSplineSampler(x: number[], y: number[], coefficients: SplineCoefficients): StepSampler {
+  const n = x.length - 1
   const first = x[0] ?? 0
   const last = x[n] ?? 0
+  const { b, c, d } = coefficients
   return (step) => {
     const v = Math.min(Math.max(step, first), last)
-    let segment = n - 1
-    if (v < last) {
-      let lo = 0
-      let hi = n
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1
-        if ((x[mid] ?? 0) <= v) lo = mid
-        else hi = mid
-      }
-      segment = lo
-    }
+    const segment = findSplineSegment(x, n, v, last)
     const dx = v - (x[segment] ?? 0)
     return (y[segment] ?? 0)
       + (b[segment] ?? 0) * dx
       + (c[segment] ?? 0) * dx * dx
       + (d[segment] ?? 0) * dx * dx * dx
   }
+}
+
+function createNaturalSpline(x: number[], y: number[]): StepSampler {
+  const h = splineSpans(x)
+  const derivatives = splineSecondDerivatives(x, y, h)
+  return createSplineSampler(x, y, splineCoefficients(y, h, derivatives))
 }
 
 function createPolynomialSampler(values: number[], loop: boolean): StepSampler {

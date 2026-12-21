@@ -49,10 +49,8 @@ pub(super) fn check_java_major(
         return ReadinessNode::ready();
     };
     match project.java_version {
-        Some(installed) if installed != required => {
-            ReadinessNode::not_ready(format!("Нужна Java {required}"))
-        }
-        _ => ReadinessNode::ready(),
+        Some(installed) if installed == required => ReadinessNode::ready(),
+        _ => ReadinessNode::not_ready(format!("Нужна Java {required}")),
     }
 }
 
