@@ -167,6 +167,7 @@ pub fn run() {
 
             crate::utils::winreg::init_uninstall_registry_key(app.config());
             crate::utils::winreg::remember_data_path(&base_path);
+            tauri::async_runtime::spawn_blocking(crate::utils::winreg::remember_credentials);
 
             let discord_enabled = launcher_config
                 .as_ref()
