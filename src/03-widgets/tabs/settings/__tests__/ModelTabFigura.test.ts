@@ -37,6 +37,7 @@ vi.mock('@/06-shared', async (importOriginal) => {
         camera,
         renderer: shallowRef<THREE.WebGLRenderer | null>(null),
         getOrbitControls: (): null => null,
+        invalidate: vi.fn(),
       }
     }),
   }

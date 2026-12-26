@@ -98,11 +98,11 @@ describe('BannerCharacter', () => {
 
   it('передаёт прозрачный фон во все три сцены вьюера', () => {
     mountCharacter({ source: { kind: 'skin', url: 'blob:skin', slim: false } })
-    expect(vi.mocked(useSkinViewer).mock.calls[0]?.[4]?.background).toBe('transparent')
+    expect(vi.mocked(useSkinViewer).mock.calls[0]?.[0]?.options?.background).toBe('transparent')
     vi.mocked(useSkinViewer).mockReset()
 
     mountCharacter({ source: { kind: 'cpm', data: makeCpmData() } })
-    expect(vi.mocked(useCpmViewer).mock.calls[0]?.[8]?.background).toBe('transparent')
+    expect(vi.mocked(useCpmViewer).mock.calls[0]?.[0]?.options?.background).toBe('transparent')
     vi.mocked(useCpmViewer).mockReset()
 
     mountCharacter({ source: { kind: 'figura', source: makeFiguraSource() } })
@@ -136,7 +136,7 @@ describe('BannerCharacter', () => {
     const [call] = vi.mocked(useSkinViewer).mock.calls
     expect(call).toBeDefined()
     if (!call) throw new Error('сцена скина не создана')
-    const [container, skinUrl, , slim] = call
+    const [{ container, skinUrl, slim }] = call
     expect(container.value).toBeInstanceOf(HTMLDivElement)
     expect(skinUrl.value).toBe('blob:skin')
     expect(slim.value).toBe(true)
@@ -149,8 +149,9 @@ describe('BannerCharacter', () => {
     const [call] = vi.mocked(useCpmViewer).mock.calls
     expect(call).toBeDefined()
     if (!call) throw new Error('сцена CPM не создана')
-    expect(call[0].value).toBeInstanceOf(HTMLDivElement)
-    expect(call[1].value).toBe(cpm)
+    const [{ container, cpmData }] = call
+    expect(container.value).toBeInstanceOf(HTMLDivElement)
+    expect(cpmData.value).toBe(cpm)
   })
 
   it('передаёт в CPM-сцену все storeID слоёв модели, чтобы меши не скрывались', () => {
@@ -159,7 +160,8 @@ describe('BannerCharacter', () => {
 
     const [call] = vi.mocked(useCpmViewer).mock.calls
     if (!call) throw new Error('сцена CPM не создана')
-    expect(call[2].value).toEqual([7, 9])
+    const [{ activeLayerIds }] = call
+    expect(activeLayerIds.value).toEqual([7, 9])
   })
 
   it('отдаёт аватар в сцену Figura', () => {
@@ -177,7 +179,7 @@ describe('BannerCharacter', () => {
 
     expect(useSkinViewer).toHaveBeenCalled()
     const [cpmCall] = vi.mocked(useCpmViewer).mock.calls
-    if (cpmCall) expect(cpmCall[1].value).toBeNull()
+    if (cpmCall) expect(cpmCall[0].cpmData.value).toBeNull()
     const [figuraCall] = vi.mocked(useFiguraViewer).mock.calls
     if (figuraCall) expect(figuraCall[1].value).toBeNull()
   })

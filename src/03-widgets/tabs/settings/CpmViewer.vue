@@ -38,17 +38,17 @@ const viewerOptions: CpmViewerOptions = {
   onTextureError: () => emit('load-error'),
 }
 
-useCpmViewer(
+useCpmViewer({
   container,
   cpmData,
-  activeLayers,
-  useViewerControls(),
+  activeLayerIds: activeLayers,
+  controls: useViewerControls(),
   activeAnimations,
   isAnimationPlaying,
   animationSpeed,
   isAnimationLooped,
-  viewerOptions,
-)
+  options: viewerOptions,
+})
 </script>
 
 <template>

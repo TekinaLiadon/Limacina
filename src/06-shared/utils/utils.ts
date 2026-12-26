@@ -12,7 +12,7 @@ export function stripAnsi(text: string): string {
 }
 
 export function joinPath(parent: string, child: string): string {
-  const separator = parent.includes('\\') ? '\\' : '/'
+  const separator = parent.includes('\\') || /^[A-Za-z]:/.test(parent) ? '\\' : '/'
   const trimmed = parent.replace(/[\\/]+$/, '')
   const segments: string[] = []
   for (const segment of child.split(/[\\/]+/)) {
@@ -28,7 +28,12 @@ export function joinPath(parent: string, child: string): string {
 
 export function stripPathSuffix(path: string, suffix: string): string {
   const escaped = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return path.replace(new RegExp(`[\\\\/]${escaped}$`), '')
+  const pattern = new RegExp(`[\\\\/]${escaped}$`)
+  if (!pattern.test(path)) return path
+  const result = path.replace(pattern, '')
+  if (/^[A-Za-z]:$/.test(result)) return `${result}\\`
+  if (result === '') return path.startsWith('/') ? '/' : '\\'
+  return result
 }
 
 export function getPathBaseName(path: string): string {

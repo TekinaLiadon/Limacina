@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { hasPngSignature } from '@/06-shared'
+import { hasPngSignature, isRecord } from '@/06-shared'
 import type { CPMConfig } from '@/05-entities'
 
 export interface CpmProjectZip {
@@ -53,9 +53,7 @@ export async function readZipEntryText(budget: ZipReadBudget, file: JSZip.JSZipO
   return new TextDecoder().decode(bytes)
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+export { isRecord }
 
 function isValidCpmConfig(value: unknown): value is CPMConfig {
   if (!isRecord(value)) return false

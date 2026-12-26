@@ -490,25 +490,56 @@ describe('Mods', () => {
     wrapper.unmount()
   })
 
-  it('retries the installed list load from the error row without leaving the page', async () => {
-    installedError.value = 'Не удалось загрузить список установленных модов'
-    installed.value = []
-    const wrapper = mountMods()
-    await viewTab(wrapper, 'Установленные')?.trigger('click')
-    await nextTick()
+	  it('retries the installed list load from the error row without leaving the page', async () => {
+	    installedError.value = 'Не удалось загрузить список установленных модов'
+	    installed.value = []
+	    const wrapper = mountMods()
+	    await viewTab(wrapper, 'Установленные')?.trigger('click')
+	    await nextTick()
 
-    expect(wrapper.find('.modrinth-installed__empty').exists()).toBe(false)
-    expect(wrapper.find('.load-error-row').exists()).toBe(true)
+	    expect(wrapper.find('.modrinth-installed__empty').exists()).toBe(false)
+	    expect(wrapper.find('.load-error-row').exists()).toBe(true)
 
-    loadInstalled.mockClear()
-    const retry = buttonByText(wrapper, 'Повторить')
-    expect(retry).toBeDefined()
-    await retry?.trigger('click')
+	    loadInstalled.mockClear()
+	    const retry = buttonByText(wrapper, 'Повторить')
+	    expect(retry).toBeDefined()
+	    await retry?.trigger('click')
 
-    expect(loadInstalled).toHaveBeenCalledTimes(1)
+	    expect(loadInstalled).toHaveBeenCalledTimes(1)
 
-    wrapper.unmount()
-  })
+	    wrapper.unmount()
+	  })
+
+	  it('TC-2: retries the installed-list load from the catalog banner without leaving the view', async () => {
+	    installedError.value = 'Не удалось загрузить список установленных модов'
+	    const wrapper = mountMods()
+
+	    const alert = wrapper.findAll('[role="alert"]').find((node) => node.text().includes(installedError.value))
+	    expect(alert).toBeDefined()
+	    const retry = buttonByText(wrapper, 'Повторить')
+	    expect(retry).toBeDefined()
+
+	    loadInstalled.mockClear()
+	    loadPage.mockClear()
+	    await retry?.trigger('click')
+
+	    expect(loadInstalled).toHaveBeenCalledTimes(1)
+	    expect(loadPage).not.toHaveBeenCalled()
+	    expect(viewTab(wrapper, 'Каталог')?.attributes('aria-selected')).toBe('true')
+	    expect(wrapper.find('.modrinth-installed').exists()).toBe(false)
+	    expect(wrapper.find('input[placeholder="Поиск модов Modrinth"]').exists()).toBe(true)
+
+	    installedError.value = ''
+	    installed.value = []
+	    await nextTick()
+
+	    const banners = wrapper.findAll('[role="alert"]').filter((node) => node.text().includes('Не удалось загрузить список установленных модов'))
+	    expect(banners).toHaveLength(0)
+	    const row = wrapper.findComponent({ name: 'ModrinthRow' })
+	    expect(row.props('isInstalled')).toBe(false)
+
+	    wrapper.unmount()
+	  })
 
   it('opens the details popup for the catalog row', async () => {
     const wrapper = mountMods()

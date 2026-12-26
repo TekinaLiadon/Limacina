@@ -7,7 +7,7 @@ use crate::updater::{
     STARTUP_CHECK_TIMEOUT,
 };
 use crate::utils::errors::LauncherError;
-use crate::utils::http::with_launcher_id;
+use crate::utils::http::{read_body_capped, with_launcher_id};
 use crate::utils::tauri_err::CommandResult;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -19,6 +19,7 @@ use tauri::State;
 use tokio::sync::Mutex;
 
 const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const HEALTH_BODY_LIMIT: u64 = 64 * 1024;
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const APPLY_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const APPLY_CHECK_TIMEOUT_MESSAGE: &str =
@@ -164,7 +165,7 @@ async fn probe_launcher_server(server_url: &str, timeout: Duration) -> bool {
         log_info!("Сервер лаунчера недоступен: HTTP {}", status.as_u16());
         return false;
     }
-    match response.bytes().await {
+    match read_body_capped(response, &url, HEALTH_BODY_LIMIT).await {
         Ok(_) => true,
         Err(e) => {
             log_info!("Сервер лаунчера недоступен: {}", e);
@@ -640,5 +641,21 @@ mod tests {
         .await
         .expect_err("внутренняя ошибка должна пробрасываться без обёртки");
         assert_eq!(inner.to_string(), "внутренняя ошибка");
+    }
+
+    #[tokio::test]
+    async fn probe_launcher_server_fails_on_oversized_health_body() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/v1/launcher/health")
+            .with_status(200)
+            .with_body("ok ".repeat(32 * 1024))
+            .create_async()
+            .await;
+
+        assert!(
+            !probe_launcher_server(&server.url(), Duration::from_secs(5)).await,
+            "health-тело сверх 64 КиБ не должно считаться доступностью"
+        );
     }
 }

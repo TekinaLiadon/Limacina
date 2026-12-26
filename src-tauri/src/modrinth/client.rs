@@ -10,7 +10,7 @@ use tokio::time::sleep;
 use super::structs::{ModrinthProject, ModrinthVersion, SearchResponse};
 use crate::log_err;
 use crate::utils::errors::LauncherError;
-use crate::utils::http::require_success;
+use crate::utils::http::{read_json_capped, require_success};
 use crate::utils::semaphore::{is_retryable_failure, retry_delay, MAX_RETRIES};
 
 const API_BASE_PROD: &str = "https://api.modrinth.com/v2";
@@ -226,6 +226,7 @@ pub async fn get_versions(version_ids: &[String]) -> Result<Vec<ModrinthVersion>
 }
 
 const RETRY_AFTER_MAX_SECS: u64 = 30;
+const MAX_JSON_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 fn retry_after_header(response: &reqwest::Response) -> Option<Duration> {
     if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -261,13 +262,15 @@ async fn send_json_attempt<T: DeserializeOwned>(
         Ok(response) => response,
         Err(error) => return (Err(error), retry_after),
     };
-    match response.json().await {
-        Ok(parsed) => (Ok(parsed), retry_after),
-        Err(e) => (
-            Err(LauncherError::Http(format!("{parse_context}: {e:#}")).into()),
-            retry_after,
-        ),
-    }
+    let response_url = response.url().to_string();
+    let parsed =
+        match read_json_capped::<T>(response, &response_url, MAX_JSON_BODY_BYTES, parse_context)
+            .await
+        {
+            Ok(parsed) => parsed,
+            Err(e) => return (Err(e), retry_after),
+        };
+    (Ok(parsed), retry_after)
 }
 
 async fn metadata_request_json<T: DeserializeOwned>(
@@ -677,6 +680,43 @@ mod tests {
             guard.len() >= 3,
             "бюджет не должен выметать кеш целиком: {}",
             guard.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn send_json_attempt_rejects_oversized_success_body_with_size_limit() {
+        let MockEnv {
+            dir: _dir,
+            mut server,
+        } = MockEnv::acquire("modrinth_oversized_200").await;
+        let padding = "x".repeat(16 * 1024 * 1024 + 1024);
+        server
+            .mock("GET", "/oversized")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(format!(r#"{{"padding":"{padding}"}}"#))
+            .create_async()
+            .await;
+
+        let client = crate::utils::http::http_client();
+        let (result, retry_after) = send_json_attempt::<serde_json::Value>(
+            client.get(format!("{}/oversized", server.url())),
+            "Не удалось отправить запрос на Modrinth",
+            "Не удалось прочитать ответ Modrinth",
+        )
+        .await;
+
+        let error = result.expect_err("success-тело сверх 16 МиБ должно отклоняться");
+        let typed = error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<LauncherError>());
+        assert!(
+            matches!(typed, Some(LauncherError::SizeLimit(_))),
+            "ожидался SizeLimit в цепочке ошибок: {error}"
+        );
+        assert_eq!(
+            retry_after, None,
+            "200 без Retry-After не должен планировать повтор"
         );
     }
 }

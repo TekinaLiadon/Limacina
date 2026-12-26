@@ -96,7 +96,6 @@ const handleCopyError = (): void => {
 <template>
   <div class="launch-scene">
     <HomeToolbar
-      v-if="!props.showAuth"
       :project-name="props.projectName"
       :server-status="props.serverStatus"
       :mods-node="modsNode"

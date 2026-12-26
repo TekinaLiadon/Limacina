@@ -326,12 +326,7 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__subtitle {
@@ -436,26 +431,11 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
   }
 
   &__search-icon {
-    position: absolute;
-    top: 50%;
-    left: var(--space-12);
-    display: inline-flex;
-    width: var(--icon-size);
-    height: var(--icon-size);
-    color: var(--login-text-muted);
-    transform: translateY(-50%);
-    pointer-events: none;
-
-    svg {
-      width: 100%;
-      height: 100%;
-    }
+    @include mixins.search-field-icon;
   }
 
   &__search-input {
-    .input__text {
-      padding-left: calc(var(--icon-size) + var(--space-12) + var(--space-8));
-    }
+    @include mixins.search-field-input;
   }
 
   &__errors-toggle {

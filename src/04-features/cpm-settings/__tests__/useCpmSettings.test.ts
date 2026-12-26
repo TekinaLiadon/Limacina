@@ -884,4 +884,116 @@ describe('useCpmSettings', () => {
     expect(cpm.uploadedModels.value).toEqual([])
     expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith('blob:mock-texture')
   })
+
+  it('TC-3 does not apply the stale model when the project switches while the file read is in flight', async () => {
+    let releaseRead: (bytes: Uint8Array) => void = () => {}
+    vi.mocked(readCpmProjectFile).mockImplementation(
+      () =>
+        new Promise<Uint8Array>((resolve) => {
+          releaseRead = resolve
+        }),
+    )
+    parser.parseCpmProjectFile.mockResolvedValue(makeProject())
+    const core = useCoreStore()
+    const cpm = setupCpm()
+
+    core.pendingCpmProjectPath = '/models/hero.cpmproject'
+    await vi.waitFor(() => expect(readCpmProjectFile).toHaveBeenCalledTimes(1))
+
+    setProjectScope(core, 'other')
+    await nextTick()
+
+    releaseRead(new Uint8Array(8))
+    await vi.waitFor(() => expect(parser.parseCpmProjectFile).toHaveBeenCalledTimes(1))
+    await nextTick()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+
+    expect(cpm.cpmData.value).toBeNull()
+    expect(cpm.cpmFileBytes.value).toBeNull()
+    expect(cpm.cpmSkinPng.value).toBeNull()
+    expect(cpm.modelName.value).toBe('Модель')
+    expect(vi.mocked(URL.createObjectURL)).not.toHaveBeenCalled()
+  })
+
+  it('TC-3 does not apply the stale model when the project switches while the parse is in flight', async () => {
+    let releaseParse: (project: ReturnType<typeof makeProject>) => void = () => {}
+    vi.mocked(readCpmProjectFile).mockResolvedValue(new Uint8Array(8))
+    parser.parseCpmProjectFile.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseParse = resolve
+        }),
+    )
+    const core = useCoreStore()
+    const cpm = setupCpm()
+
+    core.pendingCpmProjectPath = '/models/hero.cpmproject'
+    await vi.waitFor(() => expect(parser.parseCpmProjectFile).toHaveBeenCalledTimes(1))
+
+    setProjectScope(core, 'other')
+    await nextTick()
+
+    releaseParse(makeProject())
+    await nextTick()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+
+    expect(cpm.cpmData.value).toBeNull()
+    expect(cpm.cpmFileBytes.value).toBeNull()
+    expect(cpm.modelName.value).toBe('Модель')
+    expect(vi.mocked(URL.createObjectURL)).not.toHaveBeenCalled()
+  })
+
+  it('TC-3 does not apply the stale model when the project switches while a dropped file read is in flight', async () => {
+    let releaseRead: (bytes: Uint8Array) => void = () => {}
+    vi.mocked(readCpmProjectFile).mockImplementation(
+      () =>
+        new Promise<Uint8Array>((resolve) => {
+          releaseRead = resolve
+        }),
+    )
+    parser.parseCpmProjectFile.mockResolvedValue(makeProject())
+    const core = useCoreStore()
+    const cpm = setupCpm()
+
+    const pending = cpm.loadFromPath('/models/drop.cpmproject')
+    await vi.waitFor(() => expect(readCpmProjectFile).toHaveBeenCalledTimes(1))
+
+    setProjectScope(core, 'other')
+    await nextTick()
+
+    releaseRead(new Uint8Array(8))
+    await vi.waitFor(() => expect(parser.parseCpmProjectFile).toHaveBeenCalledTimes(1))
+    await nextTick()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+    await pending
+
+    expect(cpm.cpmData.value).toBeNull()
+    expect(cpm.cpmFileBytes.value).toBeNull()
+    expect(cpm.cpmSkinPng.value).toBeNull()
+    expect(cpm.modelName.value).toBe('Модель')
+    expect(vi.mocked(URL.createObjectURL)).not.toHaveBeenCalled()
+  })
+
+  it('TC-3 applies the dropped model in the new project after a cancelled dialog in the old one', async () => {
+    vi.mocked(readCpmProjectFile).mockResolvedValue(new Uint8Array(8))
+    parser.parseCpmProjectFile.mockResolvedValue(makeProject())
+    const core = useCoreStore()
+    const cpm = setupCpm()
+
+    cpm.selectCpmFile()
+    setProjectScope(core, 'other')
+    await nextTick()
+
+    await cpm.loadFromPath('/models/other.cpmproject')
+    await vi.waitFor(() => expect(cpm.cpmData.value).not.toBeNull())
+
+    expect(cpm.cpmFileBytes.value).not.toBeNull()
+    expect(vi.mocked(URL.createObjectURL)).toHaveBeenCalled()
+  })
 })

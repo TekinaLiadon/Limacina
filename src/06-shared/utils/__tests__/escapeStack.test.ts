@@ -76,4 +76,21 @@ describe('escapeStack', () => {
     release()
     expect(remove.mock.calls.filter((call) => call[0] === 'keydown')).toHaveLength(1)
   })
+
+  it('TC-3 keeps the lower handler in the stack while the top one owns Escape', () => {
+    const releaseBottom = pushEscapeHandler(first)
+    const releaseTop = pushEscapeHandler(second)
+
+    press()
+    press()
+    expect(second).toHaveBeenCalledTimes(2)
+    expect(first).not.toHaveBeenCalled()
+
+    releaseTop()
+    press()
+    expect(second).toHaveBeenCalledTimes(2)
+    expect(first).toHaveBeenCalledTimes(1)
+
+    releaseBottom()
+  })
 })

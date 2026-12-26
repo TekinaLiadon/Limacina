@@ -18,25 +18,29 @@ const props = defineProps<{
   versionNumbers: Record<string, string>
   searchVersionsFailed: boolean
   isSearching: boolean
-  searchError: string
-  actionError: string
-  installedError: string
-  installedIds: Set<string>
-  updates: Record<string, string>
-  installingId: string | null
-}>()
+    searchError: string
+    actionError: string
+    installedError: string
+    isLoadingInstalled: boolean
+    installedIds: Set<string>
+    updates: Record<string, string>
+    installingId: string | null
+  }>()
 
-const emit = defineEmits<{
-  install: [hit: ModrinthSearchHit]
-  update: [projectId: string]
-  details: [hit: ModrinthSearchHit]
-  'retry-search': []
-}>()
+  const emit = defineEmits<{
+    install: [hit: ModrinthSearchHit]
+    update: [projectId: string]
+    details: [hit: ModrinthSearchHit]
+    'retry-search': []
+    'retry-installed': []
+  }>()
 
-interface CatalogError {
-  text: string
-  retryable: boolean
-}
+  type RetryKind = 'search' | 'installed'
+
+  interface CatalogError {
+    text: string
+    retry: RetryKind[]
+  }
 
 function versionText(hit: ModrinthSearchHit): string {
   return props.versionNumbers[hit.project_id] ?? ''
@@ -59,19 +63,37 @@ function metaText(hit: ModrinthSearchHit): string {
   return hit.author === null || hit.author === '' ? downloads : `${downloads} · ${hit.author}`
 }
 
-const errors = computed((): CatalogError[] => {
-  const seen = new Set<string>()
-  const result: CatalogError[] = []
-  const add = (text: string, retryable: boolean): void => {
-    if (text === '' || seen.has(text)) return
-    seen.add(text)
-    result.push({ text, retryable })
+  const errors = computed((): CatalogError[] => {
+    const byText = new Map<string, CatalogError>()
+    const add = (text: string, kinds: RetryKind[]): void => {
+      if (text === '') return
+      const existing = byText.get(text)
+      if (existing === undefined) {
+        byText.set(text, { text, retry: [...kinds] })
+        return
+      }
+      for (const kind of kinds) {
+        if (!existing.retry.includes(kind)) existing.retry.push(kind)
+      }
+    }
+    add(props.searchError, ['search'])
+    add(props.actionError, [])
+    add(props.installedError, ['installed'])
+    return Array.from(byText.values())
+  })
+
+  function retryBusy(kinds: RetryKind[]): boolean {
+    const searching = kinds.includes('search') && props.isSearching
+    const loadingInstalled = kinds.includes('installed') && props.isLoadingInstalled
+    return searching || loadingInstalled
   }
-  add(props.searchError, true)
-  add(props.actionError, false)
-  add(props.installedError, false)
-  return result
-})
+
+  function retryError(kinds: RetryKind[]): void {
+    for (const kind of kinds) {
+      if (kind === 'search') emit('retry-search')
+      if (kind === 'installed') emit('retry-installed')
+    }
+  }
 
 const hasSearchError = computed((): boolean => props.searchError !== '')
 const showSkeleton = computed((): boolean => props.isSearching && props.hits.length === 0)
@@ -81,23 +103,22 @@ const showList = computed((): boolean => props.hits.length > 0 && !hasSearchErro
 
 <template>
   <div class="modrinth-catalog">
-    <div
-      v-for="error in errors"
-      :key="error.text"
-      class="modrinth-catalog__error"
-      role="alert"
-    >
-      <span class="modrinth-catalog__error-text">{{ error.text }}</span>
-      <Button
-        v-if="error.retryable"
-        class="btn-secondary modrinth-catalog__error-retry"
-        :is-loading="props.isSearching"
-        :is-disabled="props.isSearching"
-        @click="emit('retry-search')"
+      <div
+        v-for="error in errors"
+        :key="error.text"
+        class="modrinth-catalog__error"
+        role="alert"
       >
-        Повторить
-      </Button>
-    </div>
+        <span class="modrinth-catalog__error-text">{{ error.text }}</span>
+        <Button
+          v-if="error.retry.length > 0"
+          class="btn-secondary modrinth-catalog__error-retry"
+          :is-loading="retryBusy(error.retry)"
+          @click="retryError(error.retry)"
+        >
+          Повторить
+        </Button>
+      </div>
     <p v-if="props.searchVersionsFailed && !hasSearchError" class="modrinth-catalog__versions-hint">
       Версии модов не загрузились, значки версий могут отсутствовать
     </p>
@@ -194,45 +215,19 @@ const showList = computed((): boolean => props.hits.length > 0 && !hasSearchErro
   }
 
   &__empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-48) var(--space-16);
-    text-align: center;
+    @include mixins.empty-state;
   }
 
   &__empty-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: calc(var(--space-48) * 2);
-    height: calc(var(--space-48) * 2);
-    margin-bottom: var(--space-12);
-    border-radius: var(--radius-card-lg);
-    background: var(--surface-light);
-    color: var(--login-text-secondary);
-
-    svg {
-      width: var(--space-48);
-      height: var(--space-48);
-    }
+    @include mixins.empty-state-icon;
   }
 
   &__empty-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__empty {
-    @include mixins.caption-hint(left);
-
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
+    @include mixins.empty-state-text;
   }
 }
 

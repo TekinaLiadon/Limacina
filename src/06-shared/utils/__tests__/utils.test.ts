@@ -13,12 +13,18 @@ import {
 import { copyToClipboard, getPathBaseName, joinPath, matchesExtension, randomId, stripAnsi, stripPathSuffix } from '../utils'
 
 const PATH_SEGMENT = stringMatching(/^[A-Za-z0-9_-]{1,8}$/)
-const PARENT_PATH = record({
-  windows: boolean(),
-  segments: array(PATH_SEGMENT, { minLength: 1, maxLength: 4 }),
-}).map(({ windows, segments }) =>
-  windows ? `C:\\${segments.join('\\')}` : `/${segments.join('/')}`,
+const PARENT_PATH = oneof(
+  record({
+    windows: boolean(),
+    segments: array(PATH_SEGMENT, { minLength: 1, maxLength: 4 }),
+  }).map(({ windows, segments }) =>
+    windows ? `C:\\${segments.join('\\')}` : `/${segments.join('/')}`,
+  ),
+  constantFrom('C:', 'C:\\'),
 )
+const windowsSeparator = (parent: string): string =>
+  parent.includes('\\') || /^[A-Za-z]:/.test(parent) ? '\\' : '/'
+const driveRoot = (parent: string): string => (/^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent)
 const CHILD_NAME = stringMatching(/^[A-Za-z0-9_.+() -]{1,10}$/).filter(
   (name) => name !== '.' && name !== '..',
 )
@@ -68,15 +74,37 @@ describe('stripPathSuffix', () => {
   })
 })
 
+describe('TC-1: корень диска Windows переживает stripPathSuffix и joinPath', () => {
+  it('stripPathSuffix(C:\\Games, Games) возвращает C:\\ с разделителем', () => {
+    expect(stripPathSuffix('C:\\Games', 'Games')).toBe('C:\\')
+  })
+
+  it('roundtrip stripPathSuffix и joinPath возвращает C:\\Games', () => {
+    expect(joinPath(stripPathSuffix('C:\\Games', 'Games'), 'Games')).toBe('C:\\Games')
+  })
+
+  it('joinPath(C:\\, Limacina) и joinPath(C:, Limacina) возвращают C:\\Limacina', () => {
+    expect(joinPath('C:\\', 'Limacina')).toBe('C:\\Limacina')
+    expect(joinPath('C:', 'Limacina')).toBe('C:\\Limacina')
+  })
+})
+
+describe('TC-2: POSIX-корень при снятии последнего сегмента сохраняет разделитель', () => {
+  it('stripPathSuffix(/Limacina, Limacina) возвращает / вместо пустой строки', () => {
+    expect(stripPathSuffix('/Limacina', 'Limacina')).toBe('/')
+  })
+})
+
 describe('joinPath и stripPathSuffix: свойства', () => {
   it('round-trip сохраняет родителя для безопасного имени', () => {
     assert(
       property(PARENT_PATH, CHILD_NAME, (parent, child) => {
         const joined = joinPath(parent, child)
-        const separator = parent.includes('\\') ? '\\' : '/'
-        expect(joined).toBe(`${parent}${separator}${child}`)
+        const separator = windowsSeparator(parent)
+        const trimmed = parent.replace(/[\\/]+$/, '')
+        expect(joined).toBe(`${trimmed}${separator}${child}`)
         expect(joined.startsWith(parent)).toBe(true)
-        expect(stripPathSuffix(joined, child)).toBe(parent)
+        expect(stripPathSuffix(joined, child)).toBe(driveRoot(parent))
       }),
       { numRuns: 100 },
     )
@@ -86,7 +114,7 @@ describe('joinPath и stripPathSuffix: свойства', () => {
     assert(
       property(PARENT_PATH, RAW_CHILD, (parent, child) => {
         const joined = joinPath(parent, child)
-        const separator = parent.includes('\\') ? '\\' : '/'
+        const separator = windowsSeparator(parent)
         const parentSegments = parent.split(separator).filter((segment) => segment !== '')
         const joinedSegments = joined.split(separator).filter((segment) => segment !== '')
         expect(joinedSegments.slice(0, parentSegments.length)).toEqual(parentSegments)

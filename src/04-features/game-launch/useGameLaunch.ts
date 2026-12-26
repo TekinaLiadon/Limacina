@@ -157,18 +157,106 @@ export function useGameLaunch() {
     launch.failActiveStep(getErrorMessage(error))
   }
 
-  const executeSteps = async (isCancelled?: () => boolean): Promise<void> => {
-    let config: ProjectConfig
+  const initializeConfig = async (isCancelled?: () => boolean): Promise<ProjectConfig | null> => {
     try {
-      config = await initializeProject(coreStore.currentProject)
+      return await initializeProject(coreStore.currentProject)
     } catch (e: unknown) {
-      if (isCancelled?.()) return
+      if (isCancelled?.()) return null
       resetLaunchSteps()
       reportError('Не удалось подготовить запуск игры', e)
       launch.failActive(getErrorMessage(e))
-      return
+      return null
     }
-    if (isCancelled?.()) return
+  }
+
+  const readJournalSkipKeys = async (
+    actionSteps: ActionStep[],
+    fingerprint: string,
+  ): Promise<Set<string>> => {
+    const skipKeys = new Set<string>()
+    const journalKeys = actionSteps.flatMap((step) => (step.key !== null ? [step.key] : []))
+    try {
+      for (const key of await loadInstallJournal(coreStore.currentProject, fingerprint, journalKeys)) {
+        skipKeys.add(key)
+      }
+    } catch (e: unknown) {
+      reportJournalFailure('Не удалось прочитать журнал установки, возможно повторное скачивание файлов', e)
+    }
+    return skipKeys
+  }
+
+  const markSkippedPlanSteps = (actionSteps: ActionStep[], skipKeys: Set<string>): void => {
+    const skippedPlanKeys = new Set<string>(
+      actionSteps
+        .filter((step) => step.key !== null && skipKeys.has(step.key))
+        .flatMap((step) => step.plan.map((item) => item.key)),
+    )
+    launch.markStepsSkipped(skippedPlanKeys)
+  }
+
+  const runStep = async (
+    step: ActionStep,
+    fingerprint: string,
+    isCancelled?: () => boolean,
+  ): Promise<boolean> => {
+    try {
+      await step.action()
+    } catch (error: unknown) {
+      await failStep(error, isCancelled)
+      return false
+    }
+    if (step.key !== null) {
+      try {
+        await recordInstallStep(coreStore.currentProject, fingerprint, step.key)
+      } catch (e: unknown) {
+        reportJournalFailure('Не удалось записать журнал установки, при прерывании шаг повторится', e)
+      }
+    }
+    return true
+  }
+
+  const runActionSteps = async (
+    actionSteps: ActionStep[],
+    skipKeys: Set<string>,
+    fingerprint: string,
+    isCancelled?: () => boolean,
+  ): Promise<boolean> => {
+    for (const step of actionSteps) {
+      if (isCancelled?.()) return false
+      if (step.key !== null && skipKeys.has(step.key)) continue
+      if (!(await runStep(step, fingerprint, isCancelled))) return false
+    }
+    return true
+  }
+
+  const finalizeInstall = async (): Promise<boolean> => {
+    try {
+      await clearInstallJournal(coreStore.currentProject)
+    } catch (e: unknown) {
+      reportJournalFailure('Не удалось очистить журнал установки, на запуск это не повлияет', e)
+    }
+    try {
+      coreStore.setProjectConfig(await setInitialized())
+    } catch (error: unknown) {
+      await failStep(error)
+      return false
+    }
+    return true
+  }
+
+  const closeIfRequested = async (): Promise<boolean> => {
+    if (!coreStore.launcherConfig?.closeAfterLaunch) return false
+    try {
+      await exitLauncher()
+    } catch (error: unknown) {
+      await failStep(error)
+    }
+    return true
+  }
+
+  const executeSteps = async (isCancelled?: () => boolean): Promise<void> => {
+    const config = await initializeConfig(isCancelled)
+    if (config === null || isCancelled?.()) return
     coreStore.setProjectConfig(config)
 
     const isInstall = !config.initialized
@@ -183,70 +271,15 @@ export function useGameLaunch() {
     launch.clearLoginError()
 
     const fingerprint = buildInstallFingerprint(config)
-    const skipKeys = new Set<string>()
-    if (isInstall) {
-      const journalKeys = actionSteps.flatMap((step) => (step.key !== null ? [step.key] : []))
-      try {
-        for (const key of await loadInstallJournal(coreStore.currentProject, fingerprint, journalKeys)) {
-          skipKeys.add(key)
-        }
-      } catch (e: unknown) {
-        reportJournalFailure('Не удалось прочитать журнал установки, возможно повторное скачивание файлов', e)
-      }
-      if (skipKeys.size > 0) {
-        const skippedPlanKeys = new Set<string>(
-          actionSteps
-            .filter((step) => step.key !== null && skipKeys.has(step.key))
-            .flatMap((step) => step.plan.map((item) => item.key)),
-        )
-        launch.markStepsSkipped(skippedPlanKeys)
-      }
-    }
+    const skipKeys = isInstall ? await readJournalSkipKeys(actionSteps, fingerprint) : new Set<string>()
+    if (isInstall && skipKeys.size > 0) markSkippedPlanSteps(actionSteps, skipKeys)
 
-    for (const step of actionSteps) {
-      if (isCancelled?.()) return
-      if (step.key !== null && skipKeys.has(step.key)) continue
-
-      try {
-        await step.action()
-        if (step.key !== null) {
-          try {
-            await recordInstallStep(coreStore.currentProject, fingerprint, step.key)
-          } catch (e: unknown) {
-            reportJournalFailure('Не удалось записать журнал установки, при прерывании шаг повторится', e)
-          }
-        }
-      } catch (error: unknown) {
-        await failStep(error, isCancelled)
-        return
-      }
-    }
+    if (!(await runActionSteps(actionSteps, skipKeys, fingerprint, isCancelled))) return
 
     launch.commitLaunch()
 
-    if (isInstall) {
-      try {
-        await clearInstallJournal(coreStore.currentProject)
-      } catch (e: unknown) {
-        reportJournalFailure('Не удалось очистить журнал установки, на запуск это не повлияет', e)
-      }
-      try {
-        coreStore.setProjectConfig(await setInitialized())
-      } catch (error: unknown) {
-        await failStep(error)
-        return
-      }
-    }
-
-    if (coreStore.launcherConfig?.closeAfterLaunch) {
-      try {
-        await exitLauncher()
-      } catch (error: unknown) {
-        await failStep(error)
-        return
-      }
-      return
-    }
+    if (isInstall && !(await finalizeInstall())) return
+    if (await closeIfRequested()) return
 
     await flushLaunchSteps()
     resetLaunchSteps()

@@ -120,13 +120,17 @@ impl LauncherConfig {
         if let Some(path) = test_config_file_path() {
             return Ok(path);
         }
+        Ok(Self::config_dir()?.join("config.json"))
+    }
+
+    pub(crate) fn config_dir() -> Result<std::path::PathBuf> {
         let config_dir = dirs::config_dir().ok_or_else(|| {
             anyhow::Error::new(LauncherError::DiskIo(
                 "Не удалось определить директорию конфигурации".to_string(),
             ))
         })?;
         let launcher_name = crate::utils::env_info::get_launcher_name();
-        Ok(config_dir.join(launcher_name).join("config.json"))
+        Ok(config_dir.join(launcher_name))
     }
 
     fn fallback_path() -> PathBuf {
@@ -354,6 +358,18 @@ pub(crate) fn try_seed_from_installed_exe() -> Option<LauncherConfig> {
 mod tests {
     use super::*;
     use crate::test_support::{ConfigFileGuard, LauncherDirGuard};
+
+    #[test]
+    fn config_dir_is_named_after_launcher() {
+        let dir = LauncherConfig::config_dir().expect("папка настроек");
+
+        assert_eq!(
+            dir.file_name(),
+            Some(std::ffi::OsStr::new(
+                &crate::utils::env_info::get_launcher_name()
+            ))
+        );
+    }
 
     #[tokio::test]
     async fn resolve_errors_when_config_unreadable() {

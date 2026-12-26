@@ -9,6 +9,7 @@ export interface ViewerModelApi {
   getOrbitControls: () => OrbitControls | null
   setFitDistance: (distance: number) => void
   modelBoundingSphereRadius: () => number | null
+  invalidate?: () => void
 }
 
 export interface ViewerModelOptions {
@@ -30,8 +31,9 @@ export function useViewerModel(
   showModel: (texture: THREE.Texture) => void
   rebuildModel: () => void
   clearModel: () => void
+  invalidate: () => void
 } {
-  const { scene, camera, getOrbitControls } = useThreeScene(container, {
+  const { scene, camera, getOrbitControls, invalidate } = useThreeScene(container, {
     enableZoom: options.enableZoom ?? false,
     autoRotate: false,
     background: options.background,
@@ -44,8 +46,9 @@ export function useViewerModel(
   const api: ViewerModelApi = {
     camera,
     getOrbitControls,
+    invalidate,
     ...useViewerCamera(
-      { camera, getOrbitControls },
+      { camera, getOrbitControls, invalidate },
       modelGroup,
       controls,
     ),
@@ -61,6 +64,7 @@ export function useViewerModel(
     modelGroup.value = model
     currentTexture = texture
     options.onModelShown(model, texture, api)
+    invalidate()
   }
 
   function clearModel(): void {
@@ -69,10 +73,14 @@ export function useViewerModel(
     currentTexture = null
     currentUrl = null
     options.onModelCleared?.()
+    invalidate()
   }
 
   function rebuildModel(): void {
-    if (currentTexture) showModel(currentTexture)
+    if (currentTexture) {
+      showModel(currentTexture)
+      invalidate()
+    }
   }
 
   function loadModel(url: string): void {
@@ -93,5 +101,5 @@ export function useViewerModel(
     textureLoader.dispose()
   })
 
-  return { modelGroup, loadModel, showModel, rebuildModel, clearModel }
+  return { modelGroup, loadModel, showModel, rebuildModel, clearModel, invalidate }
 }

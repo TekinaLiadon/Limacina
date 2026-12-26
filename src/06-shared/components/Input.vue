@@ -121,7 +121,7 @@ const stepNumber = (delta: 1 | -1): void => {
   const max = readAttrNumber(attrs.max)
   const typed = readTypedNumber()
   const base = Number.isFinite(typed) ? typed : stepBase(min, step)
-  const next = applyNumberStep(base, delta, step, min, max)
+  const next = applyNumberStep({ current: base, delta, step, min, max })
 
   emitValue(next)
   emit('change', next as T)

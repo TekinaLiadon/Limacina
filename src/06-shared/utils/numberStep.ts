@@ -12,13 +12,21 @@ const decimalPlaces = (value: number): number => {
   return dotIndex === -1 ? 0 : text.length - dotIndex - 1
 }
 
-export const applyNumberStep = (
-  current: number,
-  delta: 1 | -1,
-  step: number,
-  min?: number,
-  max?: number,
-): number => {
+interface NumberStepParams {
+  current: number
+  delta: 1 | -1
+  step: number
+  min?: number | undefined
+  max?: number | undefined
+}
+
+export const applyNumberStep = ({
+  current,
+  delta,
+  step,
+  min,
+  max,
+}: NumberStepParams): number => {
   const base = Number.isFinite(current) ? current : 0
   const safeStep = Number.isFinite(step) && step > 0 ? step : 1
   const next = base + delta * safeStep

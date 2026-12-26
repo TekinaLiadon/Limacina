@@ -21,6 +21,8 @@ withDefaults(defineProps<{
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .settings-page-header {
   display: flex;
   align-items: flex-start;
@@ -36,12 +38,7 @@ withDefaults(defineProps<{
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.title-typography;
   }
 
   &__subtitle {

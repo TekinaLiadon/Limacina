@@ -79,6 +79,7 @@ const sortLabelId = useId()
 
 <style lang="scss">
 @use '@/01-app/assets/breakpoints';
+@use '@/01-app/assets/mixins';
 
 .modrinth-search {
   display: flex;
@@ -93,29 +94,14 @@ const sortLabelId = useId()
   }
 
   &__search-icon {
-    position: absolute;
-    top: 50%;
-    left: var(--space-12);
-    display: inline-flex;
-    width: var(--icon-size);
-    height: var(--icon-size);
-    color: var(--login-text-muted);
-    transform: translateY(-50%);
-    pointer-events: none;
-
-    svg {
-      width: 100%;
-      height: 100%;
-    }
+    @include mixins.search-field-icon;
   }
 
   &__input {
+    @include mixins.search-field-input;
+
     flex: 1 1 auto;
     min-width: 0;
-
-    .input__text {
-      padding-left: calc(var(--icon-size) + var(--space-12) + var(--space-8));
-    }
   }
 
   &__submit {

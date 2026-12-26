@@ -58,6 +58,14 @@ function createParts(slim: boolean): BodyPart[] {
   ]
 }
 
+interface AddMeshParams {
+  part: BodyPart
+  mirrorFrom: BodyPart | null
+  uvShift: [number, number]
+  inflate: number
+  material: THREE.Material
+}
+
 function buildPlayerModel(texture: THREE.Texture, slim: boolean): THREE.Group {
   const group = new THREE.Group()
   const img = texture.image
@@ -68,13 +76,13 @@ function buildPlayerModel(texture: THREE.Texture, slim: boolean): THREE.Group {
   const isOldFormat = texH === 32 * s
   const parts = createParts(slim)
 
-  const addMesh = (
-    part: BodyPart,
-    mirrorFrom: BodyPart | null,
-    uvShift: [number, number],
-    inflate: number,
-    material: THREE.Material,
-  ): void => {
+  const addMesh = ({
+    part,
+    mirrorFrom,
+    uvShift,
+    inflate,
+    material,
+  }: AddMeshParams): void => {
     const geo = new THREE.BoxGeometry(
       part.w + inflate * 2,
       part.h + inflate * 2,
@@ -137,9 +145,9 @@ function buildPlayerModel(texture: THREE.Texture, slim: boolean): THREE.Group {
       : isOldFormat && index === 5
         ? parts[4] ?? null
         : null
-    addMesh(part, mirrorFrom, [0, 0], 0, baseMat)
+    addMesh({ part, mirrorFrom, uvShift: [0, 0], inflate: 0, material: baseMat })
     if (!isOldFormat || index === 0) {
-      addMesh(part, null, part.overlayDelta, part.inflate, overlayMat)
+      addMesh({ part, mirrorFrom: null, uvShift: part.overlayDelta, inflate: part.inflate, material: overlayMat })
     }
   })
 
@@ -153,13 +161,21 @@ export interface SkinViewerOptions {
   background?: number | string | undefined
 }
 
-export function useSkinViewer(
-    container: Ref<HTMLDivElement | null>,
-    skinUrl: Ref<string>,
-    controls: ViewerControls,
-    slim: Ref<boolean>,
-    options: SkinViewerOptions = {},
-) {
+interface UseSkinViewerParams {
+  container: Ref<HTMLDivElement | null>
+  skinUrl: Ref<string>
+  controls: ViewerControls
+  slim: Ref<boolean>
+  options?: SkinViewerOptions | undefined
+}
+
+export function useSkinViewer({
+  container,
+  skinUrl,
+  controls,
+  slim,
+  options = {},
+}: UseSkinViewerParams) {
   const { rebuildModel, loadModel, clearModel } = useViewerModel(
     container,
     controls,

@@ -59,6 +59,8 @@ const dotState = (index: number): DotState => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .launch-dial {
   position: relative;
   flex-shrink: 0;
@@ -116,12 +118,7 @@ const dotState = (index: number): DotState => {
   }
 
   &__percent {
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    line-height: var(--leading-title);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-title);
-    color: var(--login-text-primary);
+    @include mixins.title-typography(true, false);
   }
 
   &__count {

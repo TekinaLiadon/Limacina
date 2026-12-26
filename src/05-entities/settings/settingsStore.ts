@@ -32,10 +32,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const themeFamily = computed<string>(() => parseThemeId(theme.value).family)
   const isDark = computed<boolean>(() => themeMode.value === 'dark')
 
-  function toggleAnimations(): void {
-    setAnimationsEnabled(!animationsEnabled.value)
-  }
-
   function setAnimationsEnabled(value: boolean): void {
     animationsEnabled.value = value
     applyAnimationsPreference(value)
@@ -66,7 +62,6 @@ export const useSettingsStore = defineStore('settings', () => {
     themeMode,
     themeFamily,
     isDark,
-    toggleAnimations,
     setAnimationsEnabled,
     setTheme,
     hydrateTheme,

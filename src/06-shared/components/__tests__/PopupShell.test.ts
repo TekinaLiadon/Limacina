@@ -265,7 +265,6 @@ describe('PopupShell escape stack', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
     wrapper.unmount()
   })
-
   it('closes only the dropdown list on Escape inside a popup', async () => {
     const Host = defineComponent({
       setup(): () => VNode {
@@ -301,5 +300,86 @@ describe('PopupShell escape stack', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
 
     wrapper.unmount()
+  })
+})
+
+describe('PopupShell nested layers TC-2', () => {
+  const patchVisible = (): void => {
+    document.querySelectorAll<HTMLElement>('button').forEach((element) => {
+      Object.defineProperty(element, 'offsetParent', { configurable: true, value: document.body })
+    })
+  }
+
+  const pressTab = (shift: boolean): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: shift,
+      bubbles: true,
+      cancelable: true,
+    })
+    const shim = (e: KeyboardEvent): void => {
+      if (e !== event || e.defaultPrevented) return
+      const focusables = [
+        ...document.body.querySelectorAll<HTMLElement>('button:not([disabled])'),
+      ]
+      const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const index = current ? focusables.indexOf(current as HTMLElement) : -1
+      if (index === -1) return
+      const next = shift ? focusables[index - 1] : focusables[index + 1]
+      next?.focus()
+    }
+    document.addEventListener('keydown', shim)
+    try {
+      document.body.dispatchEvent(event)
+    } finally {
+      document.removeEventListener('keydown', shim)
+    }
+    return event
+  }
+
+  it('TC-2 keeps Tab in the upper popup while nested and holds the lower one after close', async () => {
+    const bottom = mount(PopupShell, {
+      props: { visible: true },
+      slots: {
+        default:
+          '<button class="tc2-trigger">Триггер</button><button class="tc2-other">Другое</button>',
+      },
+      attachTo: document.body,
+    })
+    await bottom.vm.$nextTick()
+    const trigger = document.querySelector<HTMLElement>('.tc2-trigger')
+    trigger?.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    const top = mount(PopupShell, {
+      props: { visible: true },
+      slots: { default: '<button class="tc2-top-first">Верх1</button><button class="tc2-top-last">Верх2</button>' },
+      attachTo: document.body,
+    })
+    await top.vm.$nextTick()
+    patchVisible()
+
+    const topFirst = document.querySelector<HTMLElement>('.tc2-top-first')
+    topFirst?.focus()
+    const forward = pressTab(false)
+    expect(forward.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('.tc2-top-last'))
+
+    const wrap = pressTab(false)
+    expect(wrap.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(topFirst)
+
+    await top.setProps({ visible: false })
+    await flushFrames()
+    expect(document.activeElement).toBe(trigger)
+
+    const bottomOther = document.querySelector<HTMLElement>('.tc2-other')
+    bottomOther?.focus()
+    const bottomWrap = pressTab(false)
+    expect(bottomWrap.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.querySelector('.tc2-trigger'))
+
+    top.unmount()
+    bottom.unmount()
   })
 })

@@ -83,13 +83,21 @@ function applySigns(channel: ChannelName, value: CPMVec3, legacySigns: boolean):
   return { x: wrapAngle360(x), y: wrapAngle360(legacySigns ? value.y : -value.y), z: wrapAngle360(-value.z) }
 }
 
-function parseTrack(
-  uuid: string,
-  entry: unknown,
-  animators: BbmodelAnimatorIndex,
-  animName: string,
-  legacySigns: boolean,
-): AnimatorTrack | null {
+interface ParseTrackParams {
+  uuid: string
+  entry: unknown
+  animators: BbmodelAnimatorIndex
+  animName: string
+  legacySigns: boolean
+}
+
+function parseTrack({
+  uuid,
+  entry,
+  animators,
+  animName,
+  legacySigns,
+}: ParseTrackParams): AnimatorTrack | null {
   const target = animators.get(uuid)
   if (target === undefined) return null
   if (!isRecord(entry)) return null
@@ -130,7 +138,15 @@ function lerp(a: number, b: number, u: number): number {
   return a + (b - a) * u
 }
 
-function catmullRom(p0: number, p1: number, p2: number, p3: number, u: number): number {
+interface CatmullRomParams {
+  p0: number
+  p1: number
+  p2: number
+  p3: number
+  u: number
+}
+
+function catmullRom({ p0, p1, p2, p3, u }: CatmullRomParams): number {
   const u2 = u * u
   const u3 = u2 * u
   return 0.5 * (
@@ -170,13 +186,13 @@ function sampleChannel(keyframes: ChannelKeyframe[], t: number): CPMVec3 {
   const p3 = keyframes[k + 2]?.pre ?? right.pre
   return {
     x: left.catmullrom
-      ? catmullRom(p0.x, left.post.x, right.pre.x, p3.x, u)
+      ? catmullRom({ p0: p0.x, p1: left.post.x, p2: right.pre.x, p3: p3.x, u })
       : lerp(left.post.x, right.pre.x, u),
     y: left.catmullrom
-      ? catmullRom(p0.y, left.post.y, right.pre.y, p3.y, u)
+      ? catmullRom({ p0: p0.y, p1: left.post.y, p2: right.pre.y, p3: p3.y, u })
       : lerp(left.post.y, right.pre.y, u),
     z: left.catmullrom
-      ? catmullRom(p0.z, left.post.z, right.pre.z, p3.z, u)
+      ? catmullRom({ p0: p0.z, p1: left.post.z, p2: right.pre.z, p3: p3.z, u })
       : lerp(left.post.z, right.pre.z, u),
   }
 }
@@ -224,7 +240,7 @@ function convertAnimation(
   if (isRecord(raw.animators)) {
     for (const [uuid, entry] of Object.entries(raw.animators)) {
       if (uuid === 'effects') continue
-      const track = parseTrack(uuid, entry, animators, rawName, legacySigns)
+      const track = parseTrack({ uuid, entry, animators, animName: rawName, legacySigns })
       if (track !== null) tracks.push(track)
     }
   }

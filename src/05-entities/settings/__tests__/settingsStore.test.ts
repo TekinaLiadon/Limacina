@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { useServerStore } from '../../server/serverStore'
 import { useSettingsStore } from '../settingsStore'
 import { THEME_FAMILIES } from '../themes'
 
@@ -92,25 +93,34 @@ describe('useSettingsStore', () => {
     }
   })
 
-  it('toggles animations and persists the preference', () => {
-    const store = useSettingsStore()
-    store.toggleAnimations()
-    expect(store.animationsEnabled).toBe(false)
-    expect(localStorage.getItem(ANIMATIONS_KEY)).toBe('off')
-    expect(document.documentElement.dataset.animations).toBe('off')
-    store.toggleAnimations()
-    expect(store.animationsEnabled).toBe(true)
-    expect(localStorage.getItem(ANIMATIONS_KEY)).toBe('on')
-    expect(document.documentElement.dataset.animations).toBe('on')
-  })
+	  it('applies an explicit animations value', () => {
+	    const store = useSettingsStore()
+	    store.setAnimationsEnabled(false)
+	    expect(store.animationsEnabled).toBe(false)
+	    store.setAnimationsEnabled(true)
+	    expect(document.documentElement.dataset.animations).toBe('on')
+	  })
 
-  it('applies an explicit animations value', () => {
-    const store = useSettingsStore()
-    store.setAnimationsEnabled(false)
-    expect(store.animationsEnabled).toBe(false)
-    store.setAnimationsEnabled(true)
-    expect(document.documentElement.dataset.animations).toBe('on')
-  })
+	  it('TC-4 setAnimationsEnabled updates the state, the dataset and localStorage', () => {
+	    const store = useSettingsStore()
+	    store.setAnimationsEnabled(false)
+	    expect(store.animationsEnabled).toBe(false)
+	    expect(document.documentElement.dataset.animations).toBe('off')
+	    expect(localStorage.getItem(ANIMATIONS_KEY)).toBe('off')
+
+	    store.setAnimationsEnabled(true)
+	    expect(store.animationsEnabled).toBe(true)
+	    expect(document.documentElement.dataset.animations).toBe('on')
+	    expect(localStorage.getItem(ANIMATIONS_KEY)).toBe('on')
+	  })
+
+		  it('TC-4 settingsStore has no dead toggleAnimations action', () => {
+		    const store = useSettingsStore() as unknown as Record<string, unknown>
+		    expect(store.toggleAnimations).toBeUndefined()
+		    expect(typeof store.setAnimationsEnabled).toBe('function')
+		    const server = useServerStore() as unknown as Record<string, unknown>
+		    expect(server.resetServerState).toBeUndefined()
+		  })
 
   it('hydrates the config theme and marks the divergent one', () => {
     const store = useSettingsStore()

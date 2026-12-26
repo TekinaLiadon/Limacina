@@ -1,10 +1,11 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { useCoreStore, useLaunchStore, useNotificationStore } from '@/05-entities'
-import { checkFilesIntegrity, getErrorMessage, listenIntegritySteps, type UnlistenFn } from '@/06-shared/api'
+import { checkFilesIntegrity, getErrorMessage, listenIntegritySteps } from '@/06-shared/api'
 import {
   applyStepEvent,
   captureProjectScope,
   computeStepProgress,
+  createSingletonListeners,
   createStepItem,
   formatCount,
   reportError,
@@ -38,7 +39,7 @@ const isPopupHidden = ref<boolean>(false)
 const report = ref<IntegrityReport | null>(null)
 const errorMessage = ref<string>('')
 
-let unlisten: UnlistenFn | null = null
+const integrityListeners = createSingletonListeners()
 let activeScope: ProjectScope | null = null
 
 export function isIntegrityCheckRunning(): boolean {
@@ -131,11 +132,12 @@ export function useIntegrityCheck(): {
     }
 
     try {
-      if (unlisten === null) {
-        unlisten = await listenIntegritySteps((event: StepEvent) => {
+      const registration = integrityListeners.start(async (track): Promise<void> => {
+        track(await listenIntegritySteps((event: StepEvent) => {
           if (isChecking.value && activeScope !== null && activeScope.isCurrent()) apply(event)
-        })
-      }
+        }))
+      })
+      await registration
       const result = await checkFilesIntegrity()
       if (abortOnProjectSwitch()) return
       report.value = result

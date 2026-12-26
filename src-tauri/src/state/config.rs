@@ -668,6 +668,79 @@ mod recovery_tests {
         guard.root().join("project").join("config")
     }
 
+    async fn mock_launcher_config(
+        server: &mut mockito::ServerGuard,
+        status: usize,
+        body: &str,
+    ) -> mockito::Mock {
+        server
+            .mock("GET", "/v1/launcher/config")
+            .with_status(status)
+            .with_body(body)
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    fn write_empty_version_toml(
+        guard: &LauncherDirGuard,
+        server_url: &str,
+        cpu_cores: u16,
+        auto_join_server: bool,
+    ) -> String {
+        std::fs::create_dir_all(config_dir(guard)).expect("создание config");
+        let content = format!(
+            "projectName = \"Solo\"\nmcVersion = \"\"\nmodLoader = \"vanilla\"\njvmArgs = []\nminMemory = \"-Xms512M\"\nmaxMemory = \"-Xmx4G\"\nonline = true\ninitialized = true\njavaPath = 'old/java.exe'\njavaVersion = 8\ncpuCores = {cpu_cores}\nautoJoinServer = {auto_join_server}\nserverUrl = \"{server_url}\"\n"
+        );
+        std::fs::write(config_dir(guard).join("Solo.toml"), &content)
+            .expect("запись конфига с пустой версией");
+        content
+    }
+
+    async fn assert_repaired_empty_version(
+        server_url: &str,
+        cpu_cores: u16,
+        auto_join_server: bool,
+    ) {
+        let state = Mutex::new(GlobalState::default());
+
+        let repaired = load_repaired_project_config(&state, "Solo")
+            .await
+            .expect("конфиг с пустой версией должен лечиться с сервера");
+
+        assert_eq!(repaired.mc_version, "1.20.1");
+        assert_eq!(repaired.mod_loader, ModLoader::Fabric);
+        assert_eq!(repaired.loader_version.as_deref(), Some("0.19.3"));
+        assert_eq!(
+            repaired.java_path, None,
+            "путь Java сбрасывается: старый ставился под неизвестную версию"
+        );
+        assert_eq!(repaired.java_version, None);
+        assert_eq!(
+            repaired.cpu_cores,
+            Some(cpu_cores),
+            "настройки пользователя сохраняются"
+        );
+        assert_eq!(repaired.auto_join_server, auto_join_server);
+        assert!(
+            !repaired.initialized,
+            "версия могла смениться, нужна переустановка"
+        );
+        assert_eq!(
+            repaired.server_url.as_deref(),
+            Some(server_url),
+            "адрес сервера проекта сохраняется"
+        );
+
+        let disk = load_config("Solo")
+            .await
+            .expect("починенный конфиг должен персиститься");
+        assert_eq!(disk.mc_version, "1.20.1");
+        assert_eq!(disk.mod_loader, ModLoader::Fabric);
+        assert_eq!(disk.cpu_cores, Some(cpu_cores));
+        assert_eq!(disk.auto_join_server, auto_join_server);
+    }
+
     #[tokio::test]
     async fn missing_config_recovery_never_persists_an_empty_default() {
         let guard = LauncherDirGuard::acquire("config_recover_missing_offline").await;
@@ -705,56 +778,12 @@ mod recovery_tests {
             dir: guard,
             mut server,
         } = MockEnv::acquire("config_repair_empty_version").await;
-        let mock = server
-            .mock("GET", "/v1/launcher/config")
-            .with_status(200)
-            .with_body(server_config_body())
-            .expect(1)
-            .create_async()
-            .await;
-        std::fs::create_dir_all(config_dir(&guard)).expect("создание config");
-        std::fs::write(
-            config_dir(&guard).join("Solo.toml"),
-            format!(
-                "projectName = \"Solo\"\nmcVersion = \"\"\nmodLoader = \"vanilla\"\njvmArgs = []\nminMemory = \"-Xms512M\"\nmaxMemory = \"-Xmx4G\"\nonline = true\ninitialized = true\njavaPath = 'old/java.exe'\njavaVersion = 8\ncpuCores = 3\nautoJoinServer = true\nserverUrl = \"{}\"\n",
-                server.url()
-            ),
-        )
-        .expect("запись конфига с пустой версией");
-        let state = Mutex::new(GlobalState::default());
+        let body = server_config_body();
+        let mock = mock_launcher_config(&mut server, 200, &body).await;
+        let server_url = server.url();
+        write_empty_version_toml(&guard, &server_url, 3, true);
 
-        let repaired = load_repaired_project_config(&state, "Solo")
-            .await
-            .expect("конфиг с пустой версией должен лечиться с сервера");
-
-        assert_eq!(repaired.mc_version, "1.20.1");
-        assert_eq!(repaired.mod_loader, ModLoader::Fabric);
-        assert_eq!(repaired.loader_version.as_deref(), Some("0.19.3"));
-        assert_eq!(
-            repaired.java_path, None,
-            "путь Java сбрасывается: старый ставился под неизвестную версию"
-        );
-        assert_eq!(repaired.java_version, None);
-        assert_eq!(
-            repaired.cpu_cores,
-            Some(3),
-            "настройки пользователя сохраняются"
-        );
-        assert!(repaired.auto_join_server);
-        assert!(
-            !repaired.initialized,
-            "версия могла смениться, нужна переустановка"
-        );
-        assert_eq!(
-            repaired.server_url.as_deref(),
-            Some(server.url().as_str()),
-            "адрес сервера проекта сохраняется"
-        );
-
-        let disk = load_config("Solo")
-            .await
-            .expect("починенный конфиг должен персиститься");
-        assert_eq!(disk.mc_version, "1.20.1");
+        assert_repaired_empty_version(&server_url, 3, true).await;
         mock.assert_async().await;
     }
 
@@ -787,20 +816,8 @@ mod recovery_tests {
             dir: guard,
             mut server,
         } = MockEnv::acquire("config_repair_server_failure").await;
-        let mock = server
-            .mock("GET", "/v1/launcher/config")
-            .with_status(500)
-            .with_body("internal server error")
-            .expect(1)
-            .create_async()
-            .await;
-        std::fs::create_dir_all(config_dir(&guard)).expect("создание config");
-        let original_toml = format!(
-            "projectName = \"Solo\"\nmcVersion = \"\"\nmodLoader = \"vanilla\"\njvmArgs = []\nminMemory = \"-Xms512M\"\nmaxMemory = \"-Xmx4G\"\nonline = true\ninitialized = true\ncpuCores = 2\nautoJoinServer = false\nserverUrl = \"{}\"\n",
-            server.url()
-        );
-        std::fs::write(config_dir(&guard).join("Solo.toml"), &original_toml)
-            .expect("запись конфига с пустой версией");
+        let mock = mock_launcher_config(&mut server, 500, "internal server error").await;
+        let original_toml = write_empty_version_toml(&guard, &server.url(), 2, false);
         let state = Mutex::new(GlobalState::default());
 
         let result = load_repaired_project_config(&state, "Solo").await;
@@ -872,20 +889,8 @@ mod recovery_tests {
             dir: guard,
             mut server,
         } = MockEnv::acquire("config_repair_refetch_fails").await;
-        let mock = server
-            .mock("GET", "/v1/launcher/config")
-            .with_status(500)
-            .with_body("internal server error")
-            .expect(1)
-            .create_async()
-            .await;
-        std::fs::create_dir_all(config_dir(&guard)).expect("создание config");
-        let original_toml = format!(
-            "projectName = \"Solo\"\nmcVersion = \"\"\nmodLoader = \"vanilla\"\njvmArgs = []\nminMemory = \"-Xms512M\"\nmaxMemory = \"-Xmx4G\"\nonline = true\ninitialized = true\ncpuCores = 4\nautoJoinServer = true\nserverUrl = \"{}\"\n",
-            server.url()
-        );
-        std::fs::write(config_dir(&guard).join("Solo.toml"), &original_toml)
-            .expect("запись конфига с пустой версией");
+        let mock = mock_launcher_config(&mut server, 500, "internal server error").await;
+        let original_toml = write_empty_version_toml(&guard, &server.url(), 4, true);
         let state = Mutex::new(GlobalState::default());
 
         let result = load_repaired_project_config(&state, "Solo").await;
@@ -909,57 +914,12 @@ mod recovery_tests {
             dir: guard,
             mut server,
         } = MockEnv::acquire("config_repair_refetch_succeeds").await;
-        let mock = server
-            .mock("GET", "/v1/launcher/config")
-            .with_status(200)
-            .with_body(server_config_body())
-            .expect(1)
-            .create_async()
-            .await;
-        std::fs::create_dir_all(config_dir(&guard)).expect("создание config");
-        let original_toml = format!(
-            "projectName = \"Solo\"\nmcVersion = \"\"\nmodLoader = \"vanilla\"\njvmArgs = []\nminMemory = \"-Xms512M\"\nmaxMemory = \"-Xmx4G\"\nonline = true\ninitialized = true\njavaPath = 'old/java.exe'\njavaVersion = 8\ncpuCores = 2\nautoJoinServer = false\nserverUrl = \"{}\"\n",
-            server.url()
-        );
-        std::fs::write(config_dir(&guard).join("Solo.toml"), &original_toml)
-            .expect("запись конфига с пустой версией");
-        let state = Mutex::new(GlobalState::default());
+        let body = server_config_body();
+        let mock = mock_launcher_config(&mut server, 200, &body).await;
+        let server_url = server.url();
+        write_empty_version_toml(&guard, &server_url, 2, false);
 
-        let repaired = load_repaired_project_config(&state, "Solo")
-            .await
-            .expect("конфиг с пустой версией должен лечиться с сервера");
-
-        assert_eq!(repaired.mc_version, "1.20.1");
-        assert_eq!(repaired.mod_loader, ModLoader::Fabric);
-        assert_eq!(repaired.loader_version.as_deref(), Some("0.19.3"));
-        assert_eq!(
-            repaired.java_path, None,
-            "путь Java сбрасывается: старый ставился под неизвестную версию"
-        );
-        assert_eq!(repaired.java_version, None);
-        assert_eq!(
-            repaired.cpu_cores,
-            Some(2),
-            "настройки пользователя сохраняются"
-        );
-        assert!(!repaired.auto_join_server);
-        assert!(
-            !repaired.initialized,
-            "версия могла смениться, нужна переустановка"
-        );
-        assert_eq!(
-            repaired.server_url.as_deref(),
-            Some(server.url().as_str()),
-            "адрес сервера проекта сохраняется"
-        );
-
-        let disk = load_config("Solo")
-            .await
-            .expect("починенный конфиг должен персиститься");
-        assert_eq!(disk.mc_version, "1.20.1");
-        assert_eq!(disk.mod_loader, ModLoader::Fabric);
-        assert_eq!(disk.cpu_cores, Some(2));
-        assert!(!disk.auto_join_server);
+        assert_repaired_empty_version(&server_url, 2, false).await;
         mock.assert_async().await;
     }
 

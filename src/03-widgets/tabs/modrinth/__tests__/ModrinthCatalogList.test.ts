@@ -39,6 +39,7 @@ type CatalogProps = {
   searchError: string
   actionError: string
   installedError: string
+  isLoadingInstalled: boolean
   installedIds: Set<string>
   updates: Record<string, string>
   installingId: string | null
@@ -55,6 +56,7 @@ const mountCatalog = (overrides: Partial<CatalogProps> = {}) =>
       searchError: '',
       actionError: '',
       installedError: '',
+      isLoadingInstalled: false,
       installedIds: new Set<string>(),
       updates: {},
       installingId: null,
@@ -234,20 +236,52 @@ describe('ModrinthCatalogList', () => {
     wrapper.unmount()
   })
 
-  it('TC-15: shows the action error banner above the list without a retry button', () => {
-    const wrapper = mountCatalog({
-      hits: [makeHit('sodium')],
-      actionError: 'Не удалось установить мод',
-    })
+	  it('TC-15: shows the action error banner above the list without a retry button', () => {
+	    const wrapper = mountCatalog({
+	      hits: [makeHit('sodium')],
+	      actionError: 'Не удалось установить мод',
+	    })
 
-    const alert = alertsWith(wrapper, 'Не удалось установить мод')
-    expect(alert).toHaveLength(1)
-    expect(alert[0]?.findAll('button')).toHaveLength(0)
-    expect(buttonByText(wrapper, 'Повторить')).toBeUndefined()
-    expect(wrapper.findAllComponents(ModrinthRow)).toHaveLength(1)
+	    const alert = alertsWith(wrapper, 'Не удалось установить мод')
+	    expect(alert).toHaveLength(1)
+	    expect(alert[0]?.findAll('button')).toHaveLength(0)
+	    expect(buttonByText(wrapper, 'Повторить')).toBeUndefined()
+	    expect(wrapper.findAllComponents(ModrinthRow)).toHaveLength(1)
 
-    wrapper.unmount()
-  })
+	    wrapper.unmount()
+	  })
+
+	  it('TC-1: retries the installed-list load from the catalog error banner', async () => {
+	    const wrapper = mountCatalog({ installedError: 'Не удалось загрузить список установленных модов' })
+
+	    const [alert] = alertsWith(wrapper, 'Не удалось загрузить список установленных модов')
+	    expect(alert).toBeDefined()
+	    const retry = alert?.findAll('button').find((button) => button.text().trim() === 'Повторить')
+	    expect(retry).toBeDefined()
+
+	    await retry?.trigger('click')
+	    expect(wrapper.emitted('retry-installed')).toHaveLength(1)
+	    expect(wrapper.emitted('retry-search')).toBeUndefined()
+
+	    wrapper.unmount()
+	  })
+
+	  it('TC-1: disables the installed-list retry and shows its spinner while isLoadingInstalled', () => {
+	    const wrapper = mountCatalog({
+	      installedError: 'Не удалось загрузить список установленных модов',
+	      isLoadingInstalled: true,
+	    })
+
+	    const [alert] = alertsWith(wrapper, 'Не удалось загрузить список установленных модов')
+	    expect(alert).toBeDefined()
+	    const retry = alert?.findAll('button').find((button) => button.text().trim() === 'Повторить')
+	    expect(retry).toBeDefined()
+	    expect(retry?.attributes('disabled')).toBeDefined()
+	    expect(retry?.attributes('aria-busy')).toBe('true')
+	    expect(retry?.find('.btn__spinner').exists()).toBe(true)
+
+	    wrapper.unmount()
+	  })
 
   it('TC-15: surfaces the search, action and installed-list errors', () => {
     const messages = [
@@ -268,14 +302,34 @@ describe('ModrinthCatalogList', () => {
     wrapper.unmount()
   })
 
-  it('TC-15: prints the same error from two sources only once', () => {
-    const message = 'моды Modrinth требуют загрузчик модов: выберите Fabric, Forge или NeoForge для профиля'
-    const wrapper = mountCatalog({ searchError: message, installedError: message })
+	  it('TC-15: prints the same error from two sources only once', async () => {
+	    const message = 'моды Modrinth требуют загрузчик модов: выберите Fabric, Forge или NeoForge для профиля'
+	    const wrapper = mountCatalog({ searchError: message, installedError: message })
 
-    expect(alertsWith(wrapper, message)).toHaveLength(1)
+	    expect(alertsWith(wrapper, message)).toHaveLength(1)
 
-    wrapper.unmount()
-  })
+	    const retry = buttonByText(wrapper, 'Повторить')
+	    expect(retry).toBeDefined()
+	    await retry?.trigger('click')
+
+	    expect(wrapper.emitted('retry-search')).toHaveLength(1)
+	    expect(wrapper.emitted('retry-installed')).toHaveLength(1)
+
+	    wrapper.unmount()
+	  })
+
+	  it('TC-3: retrying the search error alone keeps retrying the search only', async () => {
+	    const wrapper = mountCatalog({ searchError: 'Не удалось выполнить поиск Modrinth' })
+
+	    const retry = buttonByText(wrapper, 'Повторить')
+	    expect(retry).toBeDefined()
+	    await retry?.trigger('click')
+
+	    expect(wrapper.emitted('retry-search')).toHaveLength(1)
+	    expect(wrapper.emitted('retry-installed')).toBeUndefined()
+
+	    wrapper.unmount()
+	  })
 
   it('warns about missing version numbers only while the search itself succeeded', async () => {
     const wrapper = mountCatalog({ searchVersionsFailed: true })

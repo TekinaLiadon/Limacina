@@ -170,6 +170,72 @@ export async function parseCpmAnimEnc(zip: JSZip, budget: ZipReadBudget): Promis
   return { freeLayers: toSkinLayers(parsed.freeLayers), defaultValues }
 }
 
+function parseAnimationJson(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function resolveInterpolator(
+  rawInterpolator: unknown,
+  fileName: string,
+  unknownInterpolators: string[],
+): CPMAnimationInterpolator {
+  const interpolator = findInterpolator(rawInterpolator)
+  const hasInterpolator = rawInterpolator !== undefined && rawInterpolator !== null
+  if (hasInterpolator && interpolator === undefined) {
+    unknownInterpolators.push(fileName)
+  }
+  return interpolator ?? 'poly_loop'
+}
+
+function buildAnimationFromRaw(
+  raw: Record<string, unknown>,
+  fileName: string,
+  unknownInterpolators: string[],
+): CPMAnimation {
+  const displayName = asString(raw.name) ?? 'Unnamed'
+  const { kind, name, poseIndex } = classify(fileName, displayName)
+  const interpolator = resolveInterpolator(raw.interpolator, fileName, unknownInterpolators)
+  return {
+    id: fileName,
+    name: name || fileName,
+    kind,
+    duration: asNumber(raw.duration) ?? 1000,
+    priority: asNumber(raw.priority) ?? 0,
+    loop: asBoolean(raw.loop) ?? false,
+    additive: asBoolean(raw.additive) ?? false,
+    interpolator,
+    hidden: asBoolean(raw.hidden) ?? false,
+    frames: sanitizeFrames(raw.frames),
+    layerDefault: asNumber(raw.layerDefault) ?? 0,
+    order: asNumber(raw.order) ?? 0,
+    isProperty: asBoolean(raw.isProperty) ?? false,
+    group: asString(raw.group),
+    command: asBoolean(raw.command) ?? false,
+    layerControlled: asBoolean(raw.layerControlled) ?? true,
+    maxValue: asNumber(raw.maxValue) ?? 100,
+    interpolateValue: asBoolean(raw.interpolateVal) ?? true,
+    mustFinish: asBoolean(raw.mustFinish) ?? false,
+    ...(poseIndex === undefined ? {} : { poseIndex }),
+  }
+}
+
+function reportBrokenFiles(brokenFiles: string[]): void {
+  if (brokenFiles.length > 0) {
+    reportError(`Не удалось разобрать файлы анимаций: ${brokenFiles.join(', ')}`)
+  }
+}
+
+function reportUnknownInterpolators(unknownInterpolators: string[]): void {
+  if (unknownInterpolators.length > 0) {
+    reportError(`Неизвестные интерполяторы в файлах анимаций: ${unknownInterpolators.join(', ')}`)
+  }
+}
+
 export async function parseCpmAnimations(zip: JSZip, budget: ZipReadBudget): Promise<CPMAnimation[]> {
   const files = Object.keys(zip.files)
     .filter((path) => path.startsWith(ANIMATIONS_DIR) && path.endsWith('.json'))
@@ -182,61 +248,16 @@ export async function parseCpmAnimations(zip: JSZip, budget: ZipReadBudget): Pro
   for (const path of files) {
     const file = zip.file(path)
     if (!file) continue
-
-    const text = await readZipEntryText(budget, file)
-    let raw: Record<string, unknown> | null
-    try {
-      const parsed: unknown = JSON.parse(text)
-      raw = isRecord(parsed) ? parsed : null
-    } catch {
-      raw = null
-    }
+    const fileName = path.slice(ANIMATIONS_DIR.length)
+    const raw = parseAnimationJson(await readZipEntryText(budget, file))
     if (raw === null) {
-      brokenFiles.push(path.slice(ANIMATIONS_DIR.length))
+      brokenFiles.push(fileName)
       continue
     }
-
-    const fileName = path.slice(ANIMATIONS_DIR.length)
-    const displayName = asString(raw.name) ?? 'Unnamed'
-    const { kind, name, poseIndex } = classify(fileName, displayName)
-
-    const rawInterpolator = raw.interpolator
-    const hasInterpolator = rawInterpolator !== undefined && rawInterpolator !== null
-    if (hasInterpolator && findInterpolator(rawInterpolator) === undefined) {
-      unknownInterpolators.push(fileName)
-    }
-
-    animations.push({
-      id: fileName,
-      name: name || fileName,
-      kind,
-      duration: asNumber(raw.duration) ?? 1000,
-      priority: asNumber(raw.priority) ?? 0,
-      loop: asBoolean(raw.loop) ?? false,
-      additive: asBoolean(raw.additive) ?? false,
-      interpolator: findInterpolator(rawInterpolator) ?? 'poly_loop',
-      hidden: asBoolean(raw.hidden) ?? false,
-      frames: sanitizeFrames(raw.frames),
-      layerDefault: asNumber(raw.layerDefault) ?? 0,
-      order: asNumber(raw.order) ?? 0,
-      isProperty: asBoolean(raw.isProperty) ?? false,
-      group: asString(raw.group),
-      command: asBoolean(raw.command) ?? false,
-      layerControlled: asBoolean(raw.layerControlled) ?? true,
-      maxValue: asNumber(raw.maxValue) ?? 100,
-      interpolateValue: asBoolean(raw.interpolateVal) ?? true,
-      mustFinish: asBoolean(raw.mustFinish) ?? false,
-      ...(poseIndex === undefined ? {} : { poseIndex }),
-    })
+    animations.push(buildAnimationFromRaw(raw, fileName, unknownInterpolators))
   }
 
-  if (brokenFiles.length > 0) {
-    reportError(`Не удалось разобрать файлы анимаций: ${brokenFiles.join(', ')}`)
-  }
-
-  if (unknownInterpolators.length > 0) {
-    reportError(`Неизвестные интерполяторы в файлах анимаций: ${unknownInterpolators.join(', ')}`)
-  }
-
+  reportBrokenFiles(brokenFiles)
+  reportUnknownInterpolators(unknownInterpolators)
   return animations
 }

@@ -22,6 +22,11 @@ vi.mock('three', async (importOriginal) => {
   return { ...actual, WebGLRenderer: FakeWebGLRenderer }
 })
 
+const orbitControlsState = vi.hoisted(() => ({
+  updateReturns: [] as boolean[],
+  defaultUpdate: false,
+}))
+
 vi.mock('three/addons/controls/OrbitControls.js', () => ({
   OrbitControls: class FakeOrbitControls {
     enableDamping = false
@@ -32,8 +37,26 @@ vi.mock('three/addons/controls/OrbitControls.js', () => ({
     maxPolarAngle = Math.PI
     autoRotate = false
     autoRotateSpeed = 0
-    update(): void {}
+    listeners: Record<string, (() => void)[]> = {}
+    update(): boolean {
+      const next = orbitControlsState.updateReturns.shift()
+      return next === undefined ? orbitControlsState.defaultUpdate : next
+    }
     dispose(): void {}
+    addEventListener(type: string, listener: () => void): void {
+      if (!this.listeners[type]) this.listeners[type] = []
+      this.listeners[type].push(listener)
+    }
+    removeEventListener(type: string, listener: () => void): void {
+      const list = this.listeners[type]
+      if (!list) return
+      this.listeners[type] = list.filter((item) => item !== listener)
+    }
+    dispatchEvent(event: { type: string }): void {
+      const list = this.listeners[event.type]
+      if (!list) return
+      list.forEach((listener) => listener())
+    }
   },
 }))
 
@@ -251,5 +274,248 @@ describe('useThreeScene', () => {
     unmount()
 
     expect(teardown).toEqual(['context-loss', 'dispose'])
+  })
+})
+
+interface RafQueue {
+  raf: Mock<(callback: FrameRequestCallback) => number>
+  cancel: Mock<(id: number) => void>
+  pending: { id: number; callback: FrameRequestCallback }[]
+  drain: (limit: number) => number
+  scheduled: () => number
+}
+
+function createRafQueue(): RafQueue {
+  const pending: { id: number; callback: FrameRequestCallback }[] = []
+  let nextId = 1
+  const raf = vi.fn((callback: FrameRequestCallback): number => {
+    const id = nextId++
+    pending.push({ id, callback })
+    return id
+  })
+  const cancel = vi.fn((id: number): void => {
+    const index = pending.findIndex((entry) => entry.id === id)
+    if (index !== -1) pending.splice(index, 1)
+  })
+  const drain = (limit: number): number => {
+    let executed = 0
+    while (pending.length > 0 && executed < limit) {
+      const entry = pending.shift()
+      if (!entry) break
+      entry.callback(16)
+      executed += 1
+    }
+    return executed
+  }
+  return {
+    raf,
+    cancel,
+    pending,
+    drain,
+    scheduled: (): number => pending.length,
+  }
+}
+
+describe('useThreeScene on-demand render', () => {
+  beforeEach(() => {
+    orbitControlsState.updateReturns = []
+    orbitControlsState.defaultUpdate = false
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    )
+  })
+
+  const makeBox = (width: number, height: number): Ref<HTMLDivElement | null> => {
+    const el = document.createElement('div')
+    Object.defineProperty(el, 'clientWidth', { value: width, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: height, configurable: true })
+    return ref<HTMLDivElement | null>(el)
+  }
+
+  const setVisibilityState = (state: 'visible' | 'hidden'): void => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+  }
+
+  const mountVisible = (width = 300, height = 300): { result: ReturnType<typeof useThreeScene>; unmount: () => void } => {
+    const container = makeBox(width, height)
+    setVisibilityState('visible')
+    return withSetup(() => useThreeScene(container))
+  }
+
+  it('TC-1: static viewer draws one frame at start and then keeps no scheduled frame', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+
+    const executed = queue.drain(20)
+    expect(executed).toBeLessThanOrEqual(1)
+    expect(result.renderer.value?.render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+
+    const idle = queue.drain(20)
+    expect(idle).toBe(0)
+    expect(result.renderer.value?.render).toHaveBeenCalledTimes(1)
+
+    unmount()
+  })
+
+  it('TC-2: resize draws exactly one frame and stops', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+    queue.drain(20)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+    queue.raf.mockClear()
+
+    window.dispatchEvent(new Event('resize'))
+
+    const executed = queue.drain(20)
+    expect(executed).toBeLessThanOrEqual(1)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+    unmount()
+  })
+
+  it('TC-2: theme change draws exactly one frame and stops', async () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+    queue.drain(20)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+
+    document.documentElement.setAttribute('data-theme', 'lime-dark')
+    await vi.waitFor(() => {
+      queue.drain(20)
+      expect(render).toHaveBeenCalled()
+    })
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+
+    document.documentElement.removeAttribute('data-theme')
+    unmount()
+  })
+
+  it('TC-2: controls change event draws exactly one frame and stops', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+    queue.drain(20)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+
+    const controls = result.getOrbitControls()
+    controls?.dispatchEvent({ type: 'change' })
+
+    const executed = queue.drain(20)
+    expect(executed).toBeLessThanOrEqual(1)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+    unmount()
+  })
+
+  it('TC-3: autoRotate keeps frames while enabled and stops after it is disabled', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const container = makeBox(300, 300)
+    setVisibilityState('visible')
+    const { result, unmount } = withSetup(() => useThreeScene(container, { autoRotate: true }))
+    const controls = result.getOrbitControls()
+    if (!controls) throw new Error('controls missing')
+    expect(controls.autoRotate).toBe(true)
+
+    const spinning = queue.drain(20)
+    expect(spinning).toBe(20)
+    expect(result.renderer.value?.render).toHaveBeenCalled()
+
+    controls.autoRotate = false
+    queue.drain(20)
+    expect(queue.scheduled()).toBe(0)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+    const idle = queue.drain(20)
+    expect(idle).toBe(0)
+    expect(render).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('TC-3: damping keeps frames while update returns true and stops on false', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+    const controls = result.getOrbitControls()
+    if (!controls) throw new Error('controls missing')
+    controls.enableDamping = true
+    orbitControlsState.updateReturns = [true, true, true, false, false, false]
+
+    const moving = queue.drain(20)
+    expect(moving).toBe(4)
+    expect(queue.scheduled()).toBe(0)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+    const idle = queue.drain(20)
+    expect(idle).toBe(0)
+    expect(render).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('TC-3: hidden tab keeps no frames and returning visibility draws one frame', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const { result, unmount } = mountVisible()
+    queue.drain(20)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+
+    setVisibilityState('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(queue.scheduled()).toBe(0)
+    const hidden = queue.drain(20)
+    expect(hidden).toBe(0)
+    expect(render).not.toHaveBeenCalled()
+
+    setVisibilityState('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    const back = queue.drain(20)
+    expect(back).toBeLessThanOrEqual(1)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+    unmount()
+  })
+
+  it('TC-3: zero size keeps no frames and regaining size draws one frame', () => {
+    const queue = createRafQueue()
+    vi.stubGlobal('requestAnimationFrame', queue.raf)
+    vi.stubGlobal('cancelAnimationFrame', queue.cancel)
+    const container = makeBox(0, 0)
+    setVisibilityState('visible')
+    const { result, unmount } = withSetup(() => useThreeScene(container))
+    expect(queue.scheduled()).toBe(0)
+    const render = result.renderer.value?.render as Mock
+    render.mockClear()
+
+    const el = container.value as HTMLDivElement
+    Object.defineProperty(el, 'clientWidth', { value: 300 })
+    Object.defineProperty(el, 'clientHeight', { value: 300 })
+    window.dispatchEvent(new Event('resize'))
+
+    const back = queue.drain(20)
+    expect(back).toBeLessThanOrEqual(1)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(queue.scheduled()).toBe(0)
+    unmount()
   })
 })

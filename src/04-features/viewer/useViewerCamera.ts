@@ -10,6 +10,7 @@ interface AutoRotatableControls {
 interface ViewerCameraScene {
   camera: Ref<THREE.PerspectiveCamera | null>
   getOrbitControls: () => AutoRotatableControls | null
+  invalidate: () => void
 }
 
 const FIT_MARGIN = 1.08
@@ -48,11 +49,13 @@ export function useViewerCamera(
         dist * Math.cos(elevation) * Math.cos(azimuth),
     )
     camera.lookAt(0, 0, 0)
+    scene.invalidate()
   }
 
   function applyModelRotation(): void {
     const group = model.value
     if (group) group.rotation.y = THREE.MathUtils.degToRad(controls.rotationY.value)
+    scene.invalidate()
   }
 
   function setFitDistance(distance: number): void {
@@ -72,6 +75,7 @@ export function useViewerCamera(
   watch(controls.autoRotate, (enabled: boolean) => {
     const orbit = scene.getOrbitControls()
     if (orbit) orbit.autoRotate = enabled
+    scene.invalidate()
   })
 
   watch(controls.zoomLevel, () => {

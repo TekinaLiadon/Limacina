@@ -223,25 +223,64 @@ function buildTrack(
   }
 }
 
-function buildAnimation(animation: CPMAnimation, elements: CpmAnimationElementIndex): ResolvedAnimation | null {
-  if (animation.kind === 'vanilla-pose' && animation.poseIndex === undefined) return null
-
-  const frames = animation.frames.map((frame) => frame.components)
-  const storeIds = frames
+function collectStoreIds(frames: CPMAnimationFrameComponent[][]): number[] {
+  return frames
     .flatMap((components) => components.map((component) => component.storeID))
     .filter((storeId, index, all) => all.indexOf(storeId) === index)
+}
 
+function buildAnimationTracks(
+  frames: CPMAnimationFrameComponent[][],
+  storeIds: number[],
+  animation: CPMAnimation,
+  elements: CpmAnimationElementIndex,
+): { tracks: TrackChannels[]; componentIds: number[] } {
   const tracks: TrackChannels[] = []
   const componentIds: number[] = []
-  const add = animation.additive
   for (const storeId of storeIds) {
     const element = elements.get(storeId)
     if (element === undefined) continue
-    const track = buildTrack(frames, storeId, element, add)
+    const track = buildTrack(frames, storeId, element, animation.additive)
     if (track === null) continue
     tracks.push(track)
     componentIds.push(element.id)
   }
+  return { tracks, componentIds }
+}
+
+function applyAnimationKind(entry: ResolvedAnimation, animation: CPMAnimation): void {
+  if (animation.kind === 'vanilla-pose') {
+    entry.poseIndex = animation.poseIndex ?? null
+    return
+  }
+  if (animation.kind === 'custom-pose') {
+    entry.poseName = nameId(animation.name)
+    return
+  }
+
+  entry.name = animationName(animation)
+  if (isLayer(animation.kind)) {
+    entry.defaultValue = Math.trunc((animation.layerDefault ?? 0) * 0xFF) & 0xFF
+  }
+  if (isCustom(animation.kind) && !isStaged(animation.kind)) {
+    entry.command = animation.command ?? false
+    if (!entry.command) entry.order = animation.order ?? 0
+    entry.buttonHidden = animation.hidden
+  }
+  if (isLayer(animation.kind) && !entry.command) entry.isProperty = animation.isProperty ?? false
+  if (animation.kind === 'layer' && (animation.group ?? '') !== '') entry.group = animation.group ?? null
+  if (animation.kind === 'value-layer') {
+    entry.maxValue = (animation.maxValue ?? 100) & 0xFF
+    entry.interpolateValue = animation.interpolateValue ?? true
+  }
+}
+
+function buildAnimation(animation: CPMAnimation, elements: CpmAnimationElementIndex): ResolvedAnimation | null {
+  if (animation.kind === 'vanilla-pose' && animation.poseIndex === undefined) return null
+
+  const frames = animation.frames.map((frame) => frame.components)
+  const storeIds = collectStoreIds(frames)
+  const { tracks, componentIds } = buildAnimationTracks(frames, storeIds, animation, elements)
   if (tracks.length === 0) return null
 
   const entry: ResolvedAnimation = {
@@ -250,7 +289,7 @@ function buildAnimation(animation: CPMAnimation, elements: CpmAnimationElementIn
     poseIndex: null,
     poseName: null,
     name: null,
-    add,
+    add: animation.additive,
     loop: animation.loop,
     duration: animation.duration,
     priority: animation.priority,
@@ -270,30 +309,7 @@ function buildAnimation(animation: CPMAnimation, elements: CpmAnimationElementIn
     buttonHidden: false,
   }
 
-  if (animation.kind === 'vanilla-pose') {
-    entry.poseIndex = animation.poseIndex ?? null
-    return entry
-  }
-  if (animation.kind === 'custom-pose') {
-    entry.poseName = nameId(animation.name)
-    return entry
-  }
-
-  entry.name = animationName(animation)
-  if (isLayer(animation.kind)) {
-    entry.defaultValue = Math.trunc((animation.layerDefault ?? 0) * 0xFF) & 0xFF
-  }
-  if (isCustom(animation.kind) && !isStaged(animation.kind)) {
-    entry.command = animation.command ?? false
-    if (!entry.command) entry.order = animation.order ?? 0
-    entry.buttonHidden = animation.hidden
-  }
-  if (isLayer(animation.kind) && !entry.command) entry.isProperty = animation.isProperty ?? false
-  if (animation.kind === 'layer' && (animation.group ?? '') !== '') entry.group = animation.group ?? null
-  if (animation.kind === 'value-layer') {
-    entry.maxValue = (animation.maxValue ?? 100) & 0xFF
-    entry.interpolateValue = animation.interpolateValue ?? true
-  }
+  applyAnimationKind(entry, animation)
   return entry
 }
 
@@ -473,68 +489,98 @@ function buildPart(entries: ResolvedAnimation[], blankId: number, resetId: numbe
   return writer.toArray()
 }
 
-export function writeAnimationParts(source: CpmAnimationExport): Uint8Array[] {
-  const { animEnc } = source
+interface AnimationExportState {
+  entries: ResolvedAnimation[]
+  rest: ResolvedAnimation[]
+  addedPoses: Set<string>
+  addedGestures: Set<string>
+  encId: number
+  usedFallback: boolean
+  freeLayers: CPMSkinLayer[]
+  usableEncoding: boolean
+}
+
+interface ExportMasks {
+  valMask: number
+  defMask: number
+}
+
+function createExportState(animEnc: CPMAnimEnc | null): AnimationExportState {
   const freeLayers = animEnc === null ? [] : SKIN_LAYERS.filter((layer) => animEnc.freeLayers.includes(layer))
-  const usableEncoding = freeLayers.length >= MIN_FREE_LAYERS
+  return {
+    entries: [],
+    rest: [],
+    addedPoses: new Set(),
+    addedGestures: new Set(),
+    encId: 1,
+    usedFallback: false,
+    freeLayers,
+    usableEncoding: freeLayers.length >= MIN_FREE_LAYERS,
+  }
+}
+
+function exportMasks(animEnc: CPMAnimEnc | null): ExportMasks {
   const valMask = animEnc === null ? 0 : skinLayerMask(animEnc.freeLayers)
   const defMask = (animEnc === null ? 0 : skinLayerMask(enabledLayers(animEnc))) & ~valMask
+  return { valMask, defMask }
+}
 
-  const entries: ResolvedAnimation[] = []
-  const rest: ResolvedAnimation[] = []
-  const addedPoses = new Set<string>()
-  const addedGestures = new Set<string>()
-  let usedFallback = false
-  let encId = 1
+function assignTriggeredGid(state: AnimationExportState, animation: CPMAnimation, entry: ResolvedAnimation): void {
+  const added = animation.kind === 'custom-pose' ? state.addedPoses : state.addedGestures
+  const key = animationKey(animation, entry)
+  const layerControlled = animation.layerControlled !== false
 
-  for (const animation of source.animations) {
-    const entry = buildAnimation(animation, source.elements)
-    if (entry === null) continue
-
-    if (isTriggerable(animation.kind)) {
-      const added = animation.kind === 'custom-pose' ? addedPoses : addedGestures
-      const key = animationKey(animation, entry)
-      if (usableEncoding && animation.layerControlled !== false) {
-        if (!added.has(key)) {
-          added.add(key)
-          const mask = encodingMask(encId++, freeLayers)
-          if (mask === null) {
-            usedFallback = true
-            rest.push(entry)
-          } else {
-            entry.gid = mask
-            entry.layerCtrl = true
-          }
-        } else {
-          entry.gid = UNKNOWN_GID
-        }
-      } else {
-        if (animation.layerControlled !== false) usedFallback = true
-        if (!added.has(key)) {
-          added.add(key)
-          rest.push(entry)
-        } else {
-          entry.gid = UNKNOWN_GID
-        }
-      }
+  if (state.usableEncoding && layerControlled) {
+    if (added.has(key)) {
+      entry.gid = UNKNOWN_GID
+      return
     }
-
-    entry.gid = (entry.gid & valMask) | defMask
-    if (isStaged(animation.kind) || isLayer(animation.kind)) entry.gid = UNKNOWN_GID
-    entries.push(entry)
+    added.add(key)
+    const mask = encodingMask(state.encId++, state.freeLayers)
+    if (mask === null) {
+      state.usedFallback = true
+      state.rest.push(entry)
+      return
+    }
+    entry.gid = mask
+    entry.layerCtrl = true
+    return
   }
 
-  const resetId = resetIdOf(defMask, valMask)
-  rest.forEach((entry) => {
-    let next = encId++
-    if (next === resetId) next = encId++
+  if (layerControlled) state.usedFallback = true
+  if (added.has(key)) {
+    entry.gid = UNKNOWN_GID
+    return
+  }
+  added.add(key)
+  state.rest.push(entry)
+}
+
+function processAnimation(
+  state: AnimationExportState,
+  animation: CPMAnimation,
+  elements: CpmAnimationElementIndex,
+  masks: ExportMasks,
+): void {
+  const entry = buildAnimation(animation, elements)
+  if (entry === null) return
+  if (isTriggerable(animation.kind)) assignTriggeredGid(state, animation, entry)
+  entry.gid = (entry.gid & masks.valMask) | masks.defMask
+  if (isStaged(animation.kind) || isLayer(animation.kind)) entry.gid = UNKNOWN_GID
+  state.entries.push(entry)
+}
+
+function assignRestIds(rest: ResolvedAnimation[], startId: number, resetId: number): void {
+  let nextId = startId
+  for (const entry of rest) {
+    let next = nextId++
+    if (next === resetId) next = nextId++
     if (next > MAX_GID) throw new Error(`Контрольный id ${next} не помещается в однобайтовый диапазон`)
     entry.gid = next
-  })
+  }
+}
 
-  if (usedFallback) reportError(LAYER_FALLBACK_MESSAGE)
-  if (entries.length === 0) return []
-
+function chunkEntries(entries: ResolvedAnimation[]): ResolvedAnimation[][] {
   const chunks: ResolvedAnimation[][] = []
   let current: ResolvedAnimation[] = []
   let idCounter = 0
@@ -550,11 +596,28 @@ export function writeAnimationParts(source: CpmAnimationExport): Uint8Array[] {
     current.push(entry)
   }
   if (current.length > 0) chunks.push(current)
+  return chunks
+}
 
-  const blankId = defMask & 0xFF
+function buildParts(chunks: ResolvedAnimation[][], blankId: number, resetId: number): Uint8Array[] {
   return chunks.map((chunk, index) => buildPart(
     chunk,
     index === chunks.length - 1 ? blankId : 0,
     index === chunks.length - 1 ? resetId : 0,
   ))
+}
+
+export function writeAnimationParts(source: CpmAnimationExport): Uint8Array[] {
+  const { animEnc } = source
+  const state = createExportState(animEnc)
+  const masks = exportMasks(animEnc)
+  for (const animation of source.animations) {
+    processAnimation(state, animation, source.elements, masks)
+  }
+  const resetId = resetIdOf(masks.defMask, masks.valMask)
+  assignRestIds(state.rest, state.encId, resetId)
+  if (state.usedFallback) reportError(LAYER_FALLBACK_MESSAGE)
+  if (state.entries.length === 0) return []
+  const chunks = chunkEntries(state.entries)
+  return buildParts(chunks, masks.defMask & 0xFF, resetId)
 }

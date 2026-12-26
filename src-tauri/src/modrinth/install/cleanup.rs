@@ -256,6 +256,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn cleanup_reports_files_it_could_not_remove() {
         let (_env, ctx) =
