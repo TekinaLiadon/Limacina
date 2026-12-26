@@ -43,6 +43,19 @@ const blockBody = (source: string, selector: string): string => {
   throw new Error(`Блок ${selector} не закрыт`)
 }
 
+const expandIncludes = (body: string): string => {
+  const expanded: string[] = []
+  for (const line of body.split('\n')) {
+    const match = line.trim().match(/^@include\s+([a-z0-9-]+);$/)
+    if (match?.[1]) {
+      expanded.push(expandIncludes(mixinBody(match[1])))
+      continue
+    }
+    expanded.push(line)
+  }
+  return expanded.join('\n')
+}
+
 const mixinSignature = (name: string): string => {
   const start = mixinStart(name)
   const open = mixinsSource.indexOf('(', start)
@@ -116,7 +129,7 @@ describe('TC-27 menu-row', () => {
   })
 
   it('hovers on surface-hover and marks the chosen row with the 16 accent check', () => {
-    const body = mixinBody('menu-row')
+    const body = expandIncludes(mixinBody('menu-row'))
 
     expect(body).toContain('var(--surface-hover)')
     expect(body).toContain('var(--accent-text)')
@@ -124,8 +137,9 @@ describe('TC-27 menu-row', () => {
   })
 
   it('keeps the check on the selected row, not on hover', () => {
-    const selected = blockBody(mixinBody('menu-row'), '&--selected')
-    const hover = blockBody(mixinBody('menu-row'), '&:hover')
+    const expanded = expandIncludes(mixinBody('menu-row'))
+    const selected = blockBody(expanded, '&--selected')
+    const hover = blockBody(expanded, '&:hover')
 
     expect(selected).toContain('var(--accent-text)')
     expect(selected).toMatch(/16px|var\(--space-16\)/)

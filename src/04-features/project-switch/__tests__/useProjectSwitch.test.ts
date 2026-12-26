@@ -270,6 +270,7 @@ describe('useProjectSwitch', () => {
     expect(saveCurrentProject).not.toHaveBeenCalled()
     expect(core.currentProject).toBe('alpha')
 
+    await vi.waitFor(() => expect(checkFilesIntegrity).toHaveBeenCalled())
     releaseCheck()
     await checkPromise
     await ps.selectProject('beta')
