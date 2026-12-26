@@ -1,7 +1,7 @@
 {
   "name": "Limacina-front",
   "private": true,
-  "version": "1.2.1",
+  "version": "0.9.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
