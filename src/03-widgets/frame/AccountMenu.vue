@@ -50,16 +50,11 @@ const confirmRow = (index: number): void => {
   openAccount(account)
 }
 
-const { activeIndex, confirmActive, navigationActions } = useListboxNavigation(
+const { activeIndex, menuActions } = useListboxNavigation(
   (): number => rowCount.value,
   panelRef,
   confirmRow,
 )
-
-const menuActions: Record<string, () => void> = {
-  ...navigationActions,
-  ' ': confirmActive,
-}
 
 const deleteActive = (): void => {
   const account = props.accounts[activeIndex.value]

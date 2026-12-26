@@ -709,19 +709,15 @@
   box-shadow: inset 0 0 0 1px var(--border-strong), var(--elevation-raised);
 }
 
-@mixin menu-row {
+@mixin menu-item-base {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
   width: 100%;
-  height: calc(var(--control-height) - var(--space-4));
-  padding: 0 var(--space-8);
   border: none;
   border-radius: var(--radius-badge);
   background: transparent;
   color: var(--login-text-secondary);
   font-family: inherit;
-  font-size: var(--text-button);
   text-align: left;
   cursor: pointer;
 
@@ -734,6 +730,15 @@
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
   }
+}
+
+@mixin menu-row {
+  @include menu-item-base;
+
+  gap: var(--space-8);
+  height: calc(var(--control-height) - var(--space-4));
+  padding: 0 var(--space-8);
+  font-size: var(--text-button);
 
   &--selected {
     color: var(--login-text-primary);
@@ -826,28 +831,10 @@
 }
 
 @mixin shell-menu-item {
-  display: flex;
-  align-items: center;
+  @include menu-item-base;
+
   gap: var(--space-8);
-  width: 100%;
   padding: 0 var(--space-8);
-  border: none;
-  border-radius: var(--radius-badge);
-  background: transparent;
-  color: var(--login-text-secondary);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:hover {
-    background: var(--surface-hover);
-    color: var(--login-text-primary);
-  }
-
-  &:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-ring-offset);
-  }
 }
 
 @mixin shell-menu-check {

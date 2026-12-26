@@ -124,10 +124,12 @@ describe('LaunchScene readiness state (TC-23)', () => {
     wrapper.unmount()
   })
 
-  it('TC-14: hides the status rows while the auth form fills the banner', () => {
+  it('TC-14: keeps the project toolbar with add-profile while the auth form fills the banner', async () => {
     const wrapper = mountScene({ showAuth: true })
     expect(wrapper.find('.project-banner__card--auth').exists()).toBe(true)
-    expect(wrapper.find('.home-toolbar').exists()).toBe(false)
+    expect(wrapper.find('.home-toolbar').exists()).toBe(true)
+    await wrapper.get('.home-toolbar__add').trigger('click')
+    expect(wrapper.emitted('add-profile')).toHaveLength(1)
     wrapper.unmount()
   })
 

@@ -11,6 +11,7 @@ export function useListboxNavigation(
   confirmActive: () => void
   scrollActiveIntoView: () => void
   navigationActions: Record<string, () => void>
+  menuActions: Record<string, () => void>
 } {
   const activeIndex = ref(0)
 
@@ -42,5 +43,18 @@ export function useListboxNavigation(
     Enter: confirmActive,
   }
 
-  return { activeIndex, resetActive, moveActive, confirmActive, scrollActiveIntoView, navigationActions }
+  const menuActions: Record<string, () => void> = {
+    ...navigationActions,
+    ' ': confirmActive,
+  }
+
+  return {
+    activeIndex,
+    resetActive,
+    moveActive,
+    confirmActive,
+    scrollActiveIntoView,
+    navigationActions,
+    menuActions,
+  }
 }

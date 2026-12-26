@@ -38,16 +38,11 @@ const confirmRow = (index: number): void => {
   selectProject(project)
 }
 
-const { activeIndex, confirmActive, navigationActions } = useListboxNavigation(
+const { activeIndex, menuActions } = useListboxNavigation(
   (): number => rowCount.value,
   panelRef,
   confirmRow,
 )
-
-const menuActions: Record<string, () => void> = {
-  ...navigationActions,
-  ' ': confirmActive,
-}
 
 const handleMenuKeydown = (event: KeyboardEvent): void => {
   const action = menuActions[event.key]

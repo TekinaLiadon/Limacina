@@ -320,29 +320,12 @@ onBeforeUnmount((): void => {
   }
 
   &__menu-row {
-    display: flex;
-    align-items: center;
-    width: 100%;
+    @include mixins.menu-item-base;
+
     height: var(--nav-row-height);
     padding: 0 var(--space-12);
-    border: none;
     border-radius: var(--radius-badge);
-    background: transparent;
-    color: var(--login-text-secondary);
-    font-family: inherit;
     font-size: var(--text-button);
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--surface-hover);
-      color: var(--login-text-primary);
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
 
     &--selected {
       background: var(--accent-active-bg);
