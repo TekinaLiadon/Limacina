@@ -389,4 +389,29 @@ describe('SelectBase style (TC-16)', () => {
   it('highlights an option row with surface-hover', () => {
     expect(selectBaseStyle).toContain('var(--surface-hover)')
   })
+
+  it('marks the trigger invalid and described by the hint when asked', () => {
+    const valid = mountSelect()
+    expect(valid.get('.select-base__value').attributes('aria-invalid')).toBeUndefined()
+    expect(valid.get('.select-base__value').attributes('aria-describedby')).toBeUndefined()
+
+    const invalid = mount(SelectBase, {
+      props: {
+        options,
+        title: 'Pick one',
+        invalid: true,
+        ariaDescribedby: 'field-hint',
+      },
+    })
+
+    expect(invalid.get('.select-base').classes()).toContain('select-base--invalid')
+    expect(invalid.get('.select-base__value').attributes('aria-invalid')).toBe('true')
+    expect(invalid.get('.select-base__value').attributes('aria-describedby')).toBe('field-hint')
+  })
+
+  it('paints the invalid trigger with the error ring and the full error ring', () => {
+    expect(selectBaseStyle).toContain('var(--error-border)')
+    expect(selectBaseStyle).toContain('inset 0 0 0 2px var(--error)')
+    expect(selectBaseStyle).not.toContain('inset 0 -2px 0')
+  })
 })

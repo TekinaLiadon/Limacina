@@ -91,7 +91,7 @@ describe('BottomBar composition (TC-18)', () => {
   })
 
   it('TC-18: shows the four tabs in the order Главная, Моды, Настройки, Дебаг', () => {
-    const labels = tabs(mountBar()).map((tab) => tab.find('.bottom-bar__label').text())
+    const labels = tabs(mountBar()).map((tab) => tab.find('.nav-row__label').text())
 
     expect(labels).toEqual(['Главная', 'Моды', 'Настройки', 'Дебаг'])
   })
@@ -172,7 +172,7 @@ describe('BottomBar composition (TC-18)', () => {
 
   it('TC-18: breaks the top line under the active tab by stacking the active tab above it', () => {
     const line = ruleBlock('&::before')
-    const active = ruleBlock('&--active')
+    const active = ruleBlock('&__tab--active.nav-row')
 
     expect(line.length).toBeGreaterThan(0)
     expect(line).toMatch(/background:\s*var\(--border-subtle\)|var\(--border-subtle\)/)
@@ -180,29 +180,34 @@ describe('BottomBar composition (TC-18)', () => {
     expect(line).not.toMatch(/z-index:\s*[1-9]/)
   })
 
-  it('TC-18: keeps the 32 capsule, the 18 icon and the caption label', () => {
-    const style = styleSource()
+  it('TC-18: draws the tab as a NavRow column with the 32 capsule and the 18 icon', () => {
+    const [tab] = tabs(mountBar())
+    const navRowSource = readFileSync(join(process.cwd(), 'src/06-shared/components/NavRow.vue'), 'utf-8')
 
-    expect(style).toContain('var(--nav-cap-size)')
-    expect(style).toContain('var(--icon-size)')
-    expect(style).toContain('var(--text-caption)')
+    expect(tab?.classes()).toContain('nav-row')
+    expect(tab?.classes()).toContain('nav-row--column')
+    expect(tab?.find('.nav-row__cap').exists()).toBe(true)
+    expect(tab?.findComponent(Icon).props('type')).toBe('home')
+    expect(navRowSource).toContain('var(--nav-cap-size)')
+    expect(navRowSource).toContain('var(--icon-size)')
   })
 })
 
 describe('BottomBar label modes (TC-19)', () => {
   it('TC-19: shows labels by default', () => {
-    const visible = mountBar()
-      .findAll('.bottom-bar__label')
-      .filter((label) => label.isVisible())
+    const labels = mountBar()
+      .findAll('.bottom-bar__tab .nav-row__label')
+      .map((label) => label.text())
 
-    expect(visible).toHaveLength(4)
+    expect(labels).toEqual(['Главная', 'Моды', 'Настройки', 'Дебаг'])
   })
 
   it('TC-19: hides labels when labels is false', () => {
     const wrapper = mountBar({ labels: false })
-    const visible = wrapper.findAll('.bottom-bar__label').filter((label) => label.isVisible())
+    const labels = wrapper.findAll('.bottom-bar__tab .nav-row__label').map((label) => label.text())
 
-    expect(visible).toHaveLength(0)
+    expect(labels).toEqual(['', '', '', ''])
+    expect(styleSource()).toMatch(/\.nav-row__label:empty\s*\{\s*display:\s*none/)
   })
 
   it('TC-19: keeps an accessible name on every icon-only tab', () => {
@@ -391,7 +396,7 @@ describe('BottomBar Mods badge (TC-17)', () => {
   it.each([true, false])('TC-17: draws the update count at Моды when labels is %s', (labels) => {
     const bar = mountBar({ labels })
     const [, mods] = tabs(bar)
-    const badge = mods?.find('.bottom-bar__badge')
+    const badge = mods?.find('.nav-row__badge')
 
     expect(mods?.exists()).toBe(true)
     expect(badge?.exists()).toBe(true)
@@ -404,7 +409,7 @@ describe('BottomBar Mods badge (TC-17)', () => {
     )
     const bar = mountBar({ items: withoutBadge })
 
-    expect(tabs(bar)[1]?.find('.bottom-bar__badge').exists()).toBe(false)
+    expect(tabs(bar)[1]?.find('.nav-row__badge').exists()).toBe(false)
     expect(tabs(bar)[1]?.text()).not.toMatch(/\d/)
   })
 
@@ -413,7 +418,7 @@ describe('BottomBar Mods badge (TC-17)', () => {
       item.key === 'mods' ? { ...item, badgeCount: 12 } : item,
     )
     const bar = mountBar({ items: withMore })
-    const badge = tabs(bar)[1]?.find('.bottom-bar__badge')
+    const badge = tabs(bar)[1]?.find('.nav-row__badge')
 
     expect(badge?.exists()).toBe(true)
     expect(badge?.text()).toBe('12')

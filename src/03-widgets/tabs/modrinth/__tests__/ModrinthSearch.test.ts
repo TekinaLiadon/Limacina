@@ -1,9 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { Dropdown, MultiSelect } from '@/06-shared'
 import { MODRINTH_CATEGORIES, MODRINTH_SORTS } from '@/04-features'
 import { stubMatchMedia } from '@/test-support/dom'
 import ModrinthSearch from '../ModrinthSearch.vue'
+
+const searchStyle = ((): string => {
+  const source = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/modrinth/ModrinthSearch.vue'), 'utf-8')
+  return source.slice(source.indexOf('<style'), source.indexOf('</style>'))
+})()
 
 type SearchProps = {
   query: string
@@ -35,13 +42,11 @@ describe('ModrinthSearch', () => {
     const wrapper = mountSearch()
 
     const sortOptions = wrapper.getComponent(Dropdown).props('options')
-    expect(sortOptions).toEqual(MODRINTH_SORTS.map((option) => ({ title: option.label, value: option.value })))
+    expect(sortOptions).toEqual(MODRINTH_SORTS)
     expect(sortOptions).toContainEqual({ title: 'По загрузкам', value: 'downloads' })
 
     const categoryOptions = wrapper.getComponent(MultiSelect).props('options')
-    expect(categoryOptions).toEqual(
-      MODRINTH_CATEGORIES.map((option) => ({ title: option.label, value: option.value })),
-    )
+    expect(categoryOptions).toEqual(MODRINTH_CATEGORIES)
     expect(categoryOptions).toContainEqual({ title: 'Оптимизация', value: 'optimization' })
 
     wrapper.unmount()
@@ -85,5 +90,9 @@ describe('ModrinthSearch', () => {
     expect(button?.attributes('aria-busy')).toBe('true')
 
     wrapper.unmount()
+  })
+
+  it('TC-3: stretches the search field to twice the filter control width', () => {
+    expect(searchStyle).toMatch(/flex:\s*0 1 calc\(var\(--filter-control-width\)\s*\*\s*2\)/)
   })
 })

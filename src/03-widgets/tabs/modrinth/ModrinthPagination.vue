@@ -69,6 +69,8 @@ const paginationItems = computed((): PaginationItem[] => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .modrinth-pagination {
   display: flex;
   align-items: center;
@@ -80,7 +82,7 @@ const paginationItems = computed((): PaginationItem[] => {
     min-width: var(--control-height-sm);
     padding: 0 var(--space-8);
 
-    &--active {
+    @include mixins.selected {
       background: var(--accent-active-bg);
       color: var(--accent-text);
       box-shadow: var(--elevation-inset);

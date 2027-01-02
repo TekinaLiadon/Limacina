@@ -1,88 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
-import { useVirtualizer } from '@tanstack/vue-virtual'
-import { parseLogLine, useDebugConsole, useKillGame, type LogLineParts } from '@/04-features'
-import { Button, Checkbox, Icon, Input, formatCount, useRovingTabs, type PluralForms } from '@/06-shared'
-
-interface DebugRow {
-  parts: LogLineParts
-  isError: boolean
-}
-
-interface EmptyStateText {
-  title: string
-  description: string
-}
-
-interface SessionTabOption {
-  key: string
-  label: string
-  session: string | null
-  isClosable: boolean
-}
+import { computed, ref, watch } from 'vue'
+import { useDebugConsole, useKillGame } from '@/04-features'
+import { Button, Checkbox, Icon, Input, formatCount, type PluralForms } from '@/06-shared'
+import DebugLogList from './DebugLogList.vue'
+import DebugSessionTabs from './DebugSessionTabs.vue'
 
 const { logs, sessionTabs, activeSession, activeLogs, filteredLogs, searchQuery, onlyErrors, linesCount, streamError, startConsoleStream, handleCopy, closeSession } = useDebugConsole()
 const { isGameRunning, isKilling, killGame } = useKillGame()
 
-const ALL_SESSION_KEY = 'all'
-const SESSION_TAB_PREFIX = 'session:'
-
-const sessionTabKey = (session: string | null): string => (session === null ? ALL_SESSION_KEY : `${SESSION_TAB_PREFIX}${session}`)
-
-const sessionTabId = (key: string): string => `debug-session-tab-${encodeURIComponent(key)}`
-
-const sessionTabItems = computed((): SessionTabOption[] => [
-  { key: ALL_SESSION_KEY, label: 'Все', session: null, isClosable: false },
-  ...sessionTabs.value.map((session): SessionTabOption => ({
-    key: sessionTabKey(session.name),
-    label: session.name,
-    session: session.name,
-    isClosable: !session.isLive,
-  })),
-])
-
-const selectSessionTab = (key: string): void => {
-  const item = sessionTabItems.value.find((tab) => tab.key === key)
-  if (!item) return
-  activeSession.value = item.session
-}
-
-const closeSessionTab = (tab: SessionTabOption): void => {
-  if (tab.session === null) return
-  closeSession(tab.session)
-}
-
-const { handleKeydown: handleSessionTabsKeydown } = useRovingTabs<string>({
-  tabs: (): SessionTabOption[] => sessionTabItems.value,
-  isActive: (key: string): boolean => key === sessionTabKey(activeSession.value),
-  tabId: sessionTabId,
-  select: selectSessionTab,
-})
-
 const LINE_FORMS: PluralForms = { one: 'строка', few: 'строки', many: 'строк' }
 
-const rows = computed((): DebugRow[] => filteredLogs.value.map((log): DebugRow => {
-  const parts: LogLineParts = parseLogLine(log.line)
-  return { parts, isError: log.isError || parts.level === 'ERROR' }
-}))
+const logList = ref<InstanceType<typeof DebugLogList> | null>(null)
+const isAutoScroll = computed((): boolean => logList.value?.isAutoScroll ?? true)
 
-const rowAt = (index: number): DebugRow | undefined => rows.value[index]
+const selectSession = (session: string | null): void => {
+  activeSession.value = session
+}
 
-const emptyStateText = computed((): EmptyStateText => {
-  if (filteredLogs.value.length > 0) return { title: '', description: '' }
-  if (logs.value.length === 0) {
-    return {
-      title: 'Логов пока нет',
-      description: 'Строки появятся, когда лаунчер или игра что-нибудь запишут',
-    }
-  }
-  if (activeLogs.value.length === 0) {
-    return activeSession.value === null
-      ? { title: 'Логов пока нет', description: 'Строки появятся, когда лаунчер или игра что-нибудь запишут' }
-      : { title: 'В этой сессии пока нет логов', description: '' }
-  }
-  return { title: 'Под фильтр ничего не подошло', description: '' }
-})
+const enableAutoScroll = (): void => {
+  logList.value?.enableAutoScroll()
+}
 
 const isRetrying = ref<boolean>(false)
 const lastStreamError = ref<string>('')
@@ -106,54 +43,6 @@ const retryStream = async (): Promise<void> => {
     isRetrying.value = false
   }
 }
-
-const parentRef = ref<HTMLDivElement | null>(null)
-const isAutoScroll = ref<boolean>(true)
-const BOTTOM_THRESHOLD = 40
-
-const virtualizer = useVirtualizer(
-  computed(() => ({
-    count: rows.value.length,
-    getScrollElement: () => parentRef.value,
-    estimateSize: () => 22,
-    measureElement: (el: HTMLElement): number => el.getBoundingClientRect().height,
-    overscan: 50,
-    anchorTo: 'end',
-  })),
-)
-
-const measureRow = (el: Element | ComponentPublicInstance | null): void => {
-  if (el instanceof HTMLElement) virtualizer.value.measureElement(el)
-}
-
-const scrollToBottom = (): void => {
-  const lastIndex = rows.value.length - 1
-  if (lastIndex < 0) return
-  virtualizer.value.scrollToIndex(lastIndex, { align: 'end', behavior: 'instant' })
-}
-
-const enableAutoScroll = (): void => {
-  if (rows.value.length === 0) return
-  isAutoScroll.value = true
-  scrollToBottom()
-}
-
-const onScroll = (): void => {
-  const el = parentRef.value
-  if (!el) return
-  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  isAutoScroll.value = distanceToBottom < BOTTOM_THRESHOLD
-}
-
-onMounted((): void => {
-  void nextTick().then(() => scrollToBottom())
-})
-
-watch(() => filteredLogs.value.length, async (): Promise<void> => {
-  if (!isAutoScroll.value) return
-  await nextTick()
-  scrollToBottom()
-})
 </script>
 
 <template>
@@ -164,43 +53,12 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
     </header>
 
     <div class="debug-tab__toolbar">
-      <div
-        class="debug-tab__sessions"
-        role="tablist"
-        aria-label="Потоки консоли"
-        @keydown="handleSessionTabsKeydown"
-      >
-        <div
-          v-for="tab in sessionTabItems"
-          :key="tab.key"
-          class="debug-tab__chip"
-          :class="{
-            'debug-tab__chip--active': activeSession === tab.session,
-            'debug-tab__chip--closable': tab.isClosable,
-          }"
-        >
-          <button
-            :id="sessionTabId(tab.key)"
-            type="button"
-            role="tab"
-            class="debug-tab__chip-label"
-            :aria-selected="activeSession === tab.session"
-            :tabindex="activeSession === tab.session ? 0 : -1"
-            @click="selectSessionTab(tab.key)"
-          >{{ tab.label }}</button>
-          <button
-            v-if="tab.isClosable"
-            type="button"
-            class="debug-tab__chip-close"
-            :aria-label="`Закрыть лог сессии ${tab.label}`"
-            @click="closeSessionTab(tab)"
-          >
-            <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <path d="M3 3l6 6M9 3l-6 6" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <DebugSessionTabs
+        :tabs="sessionTabs"
+        :active-session="activeSession"
+        @select="selectSession"
+        @close="closeSession"
+      />
 
       <div class="debug-tab__search" role="search" aria-label="Поиск по логам">
         <span class="debug-tab__search-icon" aria-hidden="true">
@@ -233,43 +91,13 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
       </Button>
     </div>
 
-    <div class="debug-tab__log">
-      <div
-        v-if="filteredLogs.length > 0"
-        ref="parentRef"
-        class="debug-tab__scroll"
-        role="log"
-        tabindex="0"
-        @scroll.passive="onScroll"
-      >
-        <div
-          class="debug-tab__viewport"
-          :style="{ height: `${virtualizer.getTotalSize()}px` }"
-        >
-          <div
-            v-for="row in virtualizer.getVirtualItems()"
-            :key="row.index"
-            :data-index="row.index"
-            :ref="measureRow"
-            :style="{ transform: `translateY(${row.start}px)` }"
-            class="debug-tab__line"
-            :class="{ 'debug-tab__line--error': rowAt(row.index)?.isError ?? false }"
-          >
-            <span v-if="rowAt(row.index)?.parts.time" class="debug-tab__time">{{ rowAt(row.index)?.parts.time }}</span>
-            <span
-              v-if="rowAt(row.index)?.parts.level"
-              class="debug-tab__level"
-              :class="{ 'debug-tab__level--warn': rowAt(row.index)?.parts.level === 'WARN' }"
-            >{{ rowAt(row.index)?.parts.level }}</span>
-            <span class="debug-tab__text">{{ rowAt(row.index)?.parts.text }}</span>
-          </div>
-        </div>
-      </div>
-      <div v-else class="debug-tab__empty">
-        <p class="debug-tab__empty-title">{{ emptyStateText.title }}</p>
-        <p v-if="emptyStateText.description" class="debug-tab__empty-text">{{ emptyStateText.description }}</p>
-      </div>
-    </div>
+    <DebugLogList
+      ref="logList"
+      :logs="logs"
+      :active-logs="activeLogs"
+      :filtered-logs="filteredLogs"
+      :active-session="activeSession"
+    />
 
     <div class="debug-tab__actions">
       <div class="debug-tab__actions-left">
@@ -326,14 +154,11 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
   }
 
   &__title {
-    @include mixins.title-typography;
+    @include mixins.text(title, primary);
   }
 
   &__subtitle {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
+    @include mixins.text(body-sm, muted);
   }
 
   &__toolbar {
@@ -341,86 +166,6 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-8) var(--space-12);
-  }
-
-  &__sessions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-  }
-
-  &__chip {
-    display: inline-flex;
-    align-items: center;
-    height: var(--control-height-sm);
-    border-radius: var(--radius-pill);
-    background: var(--surface-light);
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
-    color: var(--login-text-secondary);
-    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-
-    &:hover {
-      background: var(--surface-hover);
-      color: var(--login-text-primary);
-    }
-
-    &--active {
-      background: var(--surface-active);
-      color: var(--login-text-primary);
-    }
-  }
-
-  &__chip-label {
-    height: 100%;
-    padding: 0 var(--space-12);
-    border: none;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: inherit;
-    font-family: inherit;
-    font-size: var(--text-button);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-    cursor: pointer;
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-  }
-
-  &__chip--closable &__chip-label {
-    padding-right: var(--space-4);
-  }
-
-  &__chip-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--space-24);
-    height: 100%;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-
-    svg {
-      width: var(--icon-size-sm);
-      height: var(--icon-size-sm);
-    }
-
-    &:hover {
-      color: var(--error);
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
   }
 
   &__search {
@@ -448,128 +193,9 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
     gap: var(--space-12);
   }
 
-  &__stream-error-text {
-    margin: 0;
-  }
-
   &__stream-error-action {
     margin-left: auto;
     flex-shrink: 0;
-  }
-
-  &__log {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-    background: var(--surface-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-card);
-  }
-
-  &__scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-8) 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-mono);
-    line-height: 22px;
-    letter-spacing: normal;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: calc(var(--focus-ring-offset) * -1);
-    }
-  }
-
-  &__viewport {
-    position: relative;
-    width: 100%;
-  }
-
-  &__line {
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: flex;
-    align-items: flex-start;
-    width: 100%;
-    min-height: 22px;
-    padding: 0 var(--space-16);
-    text-align: left;
-
-    &--error {
-      background: var(--error-bg);
-    }
-  }
-
-  &__time {
-    flex: 0 0 92px;
-    width: 92px;
-    color: var(--login-text-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  &__level {
-    flex: 0 0 56px;
-    width: 56px;
-    color: var(--login-text-secondary);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-  }
-
-  &__level--warn {
-    color: var(--accent-text);
-  }
-
-  &__text {
-    flex: 1 1 auto;
-    min-width: 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    color: var(--login-text-secondary);
-  }
-
-  &__line--error &__text,
-  &__line--error &__level {
-    color: var(--error);
-  }
-
-  &__empty {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-8);
-    min-height: 0;
-    padding: var(--space-16);
-    text-align: center;
-  }
-
-  &__empty-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-heading-xs);
-    line-height: var(--leading-heading-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
-  }
-
-  &__empty-text {
-    margin: 0;
-    max-width: var(--settings-row-width);
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
   }
 
   &__actions {
@@ -603,9 +229,8 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
   }
 
   &__count {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
+
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -613,10 +238,6 @@ watch(() => filteredLogs.value.length, async (): Promise<void> => {
   @include breakpoints.media-under-sm {
     &__toolbar {
       gap: var(--space-8);
-    }
-
-    &__sessions {
-      width: 100%;
     }
 
     &__search {

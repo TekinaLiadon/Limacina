@@ -26,7 +26,6 @@ const emit = defineEmits<{
   </Button>
   <Button
     v-else-if="!isInstalled"
-    class="btn-primary"
     :is-loading="isBusy"
     :is-disabled="isBusyAny"
     @click="emit('install')"

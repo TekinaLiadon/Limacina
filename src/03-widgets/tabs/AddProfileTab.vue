@@ -146,7 +146,7 @@ const handleOfflineSubmit = async (): Promise<void> => {
   }
 
   &__title {
-    @include mixins.title-typography(true);
+    @include mixins.text(title, primary);
   }
 
   &__switch {

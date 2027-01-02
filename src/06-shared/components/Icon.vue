@@ -9,6 +9,7 @@ import Console from './svg/Console.vue'
 import Fullscreen from './svg/Fullscreen.vue'
 import Copy from './svg/Copy.vue'
 import Download from './svg/Download.vue'
+import Folder from './svg/Folder.vue'
 import Home from './svg/Home.vue'
 import Lock from './svg/Lock.vue'
 import Minus from './svg/Minus.vue'
@@ -29,8 +30,10 @@ import Search from './svg/Search.vue'
 import Settings from './svg/Settings.vue'
 import Stop from './svg/Stop.vue'
 import Sun from './svg/Sun.vue'
+import Swap from './svg/Swap.vue'
 import Trash from './svg/Trash.vue'
 import Upload from './svg/Upload.vue'
+import User from './svg/User.vue'
 
 const ICONS: Record<IconType, Component> = {
   home: Home,
@@ -44,6 +47,7 @@ const ICONS: Record<IconType, Component> = {
   trash: Trash,
   upload: Upload,
   download: Download,
+  folder: Folder,
   refresh: Refresh,
   lock: Lock,
   play: Play,
@@ -63,6 +67,8 @@ const ICONS: Record<IconType, Component> = {
   repeat: Repeat,
   plus: Plus,
   minus: Minus,
+  swap: Swap,
+  user: User,
 }
 
 defineProps<{

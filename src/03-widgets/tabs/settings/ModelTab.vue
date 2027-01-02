@@ -43,7 +43,6 @@ const activeSubTab = ref<ModelSubTab>('cpm')
 </template>
 
 <style lang="scss">
-@use '@/01-app/assets/mixins';
 @use '@/01-app/assets/breakpoints';
 
 .model-tab {
@@ -86,10 +85,6 @@ const activeSubTab = ref<ModelSubTab>('cpm')
     .figura-viewer__canvas {
       height: 100%;
     }
-  }
-
-  &__viewer-empty {
-    @include mixins.caption-hint;
   }
 
   &__animation-card {

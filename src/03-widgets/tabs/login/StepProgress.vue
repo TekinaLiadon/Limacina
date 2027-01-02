@@ -1,50 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import anime from 'animejs'
-import { cssDurationMs, isAnimationsEnabled, type StepProgressItem } from '@/06-shared'
+import type { StepProgressItem } from '@/06-shared'
 
-import StepCounter from './StepCounter.vue'
-
-const props = withDefaults(defineProps<{
+defineProps<{
   steps: StepProgressItem[]
-  hideCompleted?: boolean
-}>(), {
-  hideCompleted: false,
-})
-
-const rootRef = ref<HTMLDivElement | null>(null)
-
-watch(() => props.steps.map(s => s.status).join(','), () => {
-  const root = rootRef.value
-  if (root === null || !isAnimationsEnabled()) return
-  const indicator = root.querySelector('.step-progress__item--active .step-progress__indicator')
-  if (indicator === null) return
-  anime.remove(indicator)
-  anime({
-    targets: indicator,
-    scale: [1, 1.3, 1],
-    duration: cssDurationMs('--duration-slow', 400),
-    easing: 'easeInOutQuad',
-  })
-}, { flush: 'post' })
-
-const visibleSteps = computed((): StepProgressItem[] => {
-  if (!props.hideCompleted) return props.steps
-  const firstActive = props.steps.findIndex((s) => s.status === 'active')
-  if (firstActive !== -1) return props.steps.slice(firstActive)
-  const firstError = props.steps.findIndex((s) => s.status === 'error')
-  if (firstError !== -1) return props.steps.slice(firstError)
-  let lastSettled = -1
-  for (let i = props.steps.length - 1; i >= 0; i -= 1) {
-    const step = props.steps[i]
-    if (step !== undefined && step.status !== 'pending') {
-      lastSettled = i
-      break
-    }
-  }
-  if (lastSettled === -1) return props.steps
-  return props.steps.slice(lastSettled)
-})
+}>()
 
 const onBeforeLeave = (el: Element): void => {
   const item = el as HTMLElement
@@ -52,66 +11,6 @@ const onBeforeLeave = (el: Element): void => {
   item.style.top = `${item.offsetTop}px`
   item.style.width = `${item.offsetWidth}px`
 }
-
-let heightRun = 0
-let heightEndElement: HTMLElement | null = null
-let heightEndListener: ((event: TransitionEvent) => void) | null = null
-
-const detachHeightEnd = (): void => {
-  if (heightEndElement !== null && heightEndListener !== null) {
-    heightEndElement.removeEventListener('transitionend', heightEndListener)
-  }
-  heightEndElement = null
-  heightEndListener = null
-}
-
-const animateHeight = async (): Promise<void> => {
-  const el = rootRef.value
-  if (el === null || !isAnimationsEnabled()) return
-  const run = ++heightRun
-  const from = el.offsetHeight
-  await nextTick()
-  const current = rootRef.value
-  if (run !== heightRun || current === null) return
-  detachHeightEnd()
-  current.style.transition = 'none'
-  current.style.height = ''
-  current.getBoundingClientRect()
-  const target = current.offsetHeight
-  current.style.height = `${from}px`
-  current.getBoundingClientRect()
-  if (from === target) {
-    current.style.height = ''
-    current.style.transition = ''
-    return
-  }
-  current.style.transition = 'height var(--duration-slow) var(--ease-in-out)'
-  current.style.height = `${target}px`
-  const onEnd = (event: TransitionEvent): void => {
-    if (run !== heightRun) {
-      detachHeightEnd()
-      return
-    }
-    if (event.propertyName !== 'height') return
-    current.style.height = ''
-    current.style.transition = ''
-    detachHeightEnd()
-  }
-  heightEndElement = current
-  heightEndListener = onEnd
-  current.addEventListener('transitionend', onEnd)
-}
-
-onBeforeUnmount((): void => {
-  detachHeightEnd()
-  const root = rootRef.value
-  if (root !== null) anime.remove(root.querySelectorAll('.step-progress__indicator'))
-})
-
-watch(
-  () => props.steps.map(s => `${s.status}|${s.detail}|${s.error}`).join(';'),
-  () => { void animateHeight() },
-)
 
 const STATUS_META: Record<StepProgressItem['status'], { modifier: string; icon: string }> = {
   pending: { modifier: 'step-progress__indicator--pending', icon: '○' },
@@ -129,10 +28,10 @@ const subLabel = (step: StepProgressItem): string => {
 </script>
 
 <template>
-  <div ref="rootRef" class="step-progress">
+  <div class="step-progress">
     <TransitionGroup name="step-progress-fade" @before-leave="onBeforeLeave">
       <div
-        v-for="step in visibleSteps"
+        v-for="step in steps"
         :key="step.key"
         class="step-progress__item"
         :class="`step-progress__item--${step.status}`"
@@ -143,7 +42,9 @@ const subLabel = (step: StepProgressItem): string => {
         <div class="step-progress__content">
           <span class="step-progress__label">
             {{ step.label }}
-            <StepCounter :step="step" />
+            <span v-if="step.status === 'active' && step.total > 0" class="step-progress__counter">
+              {{ step.current }}/{{ step.total }}
+            </span>
           </span>
           <span v-if="subLabel(step)" class="step-progress__sublabel">{{ subLabel(step) }}</span>
         </div>
@@ -153,6 +54,8 @@ const subLabel = (step: StepProgressItem): string => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .step-progress {
   display: flex;
   flex-direction: column;
@@ -174,21 +77,17 @@ const subLabel = (step: StepProgressItem): string => {
   }
 
   &__indicator {
-    width: var(--step-indicator-size);
-    height: var(--step-indicator-size);
-    border-radius: var(--radius-circle);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    @include mixins.box(var(--step-indicator-size));
+
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
-    flex-shrink: 0;
     transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out);
 
     &--active {
       background: var(--login-accent);
       color: var(--text-on-accent);
       box-shadow: 0 0 0 var(--space-4) var(--accent-active-bg);
+      animation: step-progress-pop var(--duration-slow) var(--ease-out);
     }
 
     &--pending {
@@ -219,9 +118,7 @@ const subLabel = (step: StepProgressItem): string => {
   }
 
   &__label {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
+    @include mixins.text(body-sm, secondary);
   }
 
   &__counter {
@@ -231,9 +128,8 @@ const subLabel = (step: StepProgressItem): string => {
   }
 
   &__sublabel {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
+
     overflow-wrap: anywhere;
   }
 

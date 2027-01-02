@@ -156,7 +156,7 @@ export interface ModrinthImportPreview {
   entries: ModrinthModsetEntry[]
 }
 
-export interface ModrinthRemovalFailure {
+interface ModrinthRemovalFailure {
   filename: string
   reason: string
 }

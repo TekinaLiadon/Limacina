@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { MODRINTH_CATEGORIES, MODRINTH_CATEGORY_LABELS } from '../useModrinth'
 
 describe('Modrinth categories', () => {
-  it('gives every filter category its own label', () => {
+  it('gives every filter category its own title', () => {
     expect(MODRINTH_CATEGORIES.length).toBeGreaterThan(0)
 
     for (const category of MODRINTH_CATEGORIES) {
-      expect(category.filterable).toBe(true)
-      expect(category.label).not.toBe('')
-      expect(MODRINTH_CATEGORY_LABELS[category.value]).toBe(category.label)
+      expect(category.title).not.toBe('')
+      expect(MODRINTH_CATEGORY_LABELS[category.value]).toBe(category.title)
     }
   })
 

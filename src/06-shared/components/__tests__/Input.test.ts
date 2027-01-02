@@ -701,6 +701,14 @@ describe('TC-11: Input contract and attributes', () => {
     expect(declarationsOf(containerRules)).toMatch(/flex-direction:\s*row/)
   })
 
+  it('TC-11: applies the label row layout only to labeled fields so an unlabeled field fills its core', () => {
+    const plain = mount(Input, { props: { modelValue: '' } })
+    expect(plain.find('.input__field').classes()).not.toContain('input__field--labeled')
+
+    const labeled = mount(Input, { props: { modelValue: '', label: 'Никнейм' } })
+    expect(labeled.find('.input__field').classes()).toContain('input__field--labeled')
+  })
+
   it('TC-11: compiles the 420 container query onto the real Input classes', () => {
     const css = compiledStyle()
     const containerStart = css.indexOf('@container')
@@ -709,8 +717,9 @@ describe('TC-11: Input contract and attributes', () => {
 
     expect(containerBlock).toMatch(/^@container \(min-width: 420px\)/)
     expect(containerBlock).not.toMatch(/\$/)
-    expect(containerBlock).toMatch(/\.input__field\s*\{[^}]*flex-direction:\s*row/)
-    expect(containerBlock).toMatch(/\.input__field\s+\.input__label\s*\{[^}]*margin-bottom:\s*0/)
+    expect(containerBlock).toMatch(/\.input__field--labeled\s*\{[^}]*flex-direction:\s*row/)
+    expect(containerBlock).toMatch(/\.input__field--labeled\s+\.input__label\s*\{[^}]*margin-bottom:\s*0/)
+    expect(containerBlock).toMatch(/\.input__field--labeled\s+\.input__wrapper\s*\{[^}]*flex:\s*1/)
     const containerClasses = (containerBlock.match(/\.input[\w-]*/g) ?? []).map(token => token.slice(1))
     expect(containerClasses).not.toContain('input')
   })
@@ -770,18 +779,20 @@ describe('TC-12: Input focus, error and hint', () => {
     expect(hoverDeclarations).not.toContain('var(--surface-hover)')
   })
 
-  it('TC-12: focus draws the strong ring and the 2px accent line', () => {
+  it('TC-12: focus draws the strong ring and the full accent ring instead of a bottom-only line', () => {
     const focusDeclarations = declarationsOf(fieldRules(/:focus/))
 
     expect(focusDeclarations).toContain('var(--border-strong)')
-    expect(focusDeclarations).toMatch(/2px[\s\S]*var\(--login-accent\)|var\(--login-accent\)[\s\S]*2px/)
+    expect(focusDeclarations).toContain('var(--ring-accent)')
+    expect(focusDeclarations).not.toMatch(/inset 0 -2px 0/)
   })
 
-  it('TC-12: error draws the error ring and the 2px error line', () => {
+  it('TC-12: error draws the error ring and the full 2px error ring instead of a bottom-only line', () => {
     const errorDeclarations = declarationsOf(styleRules.filter(rule => /invalid|error/.test(rule.selector)))
 
     expect(errorDeclarations).toContain('var(--error-border)')
-    expect(errorDeclarations).toMatch(/2px[\s\S]*var\(--error\)|var\(--error\)[\s\S]*2px/)
+    expect(errorDeclarations).toMatch(/inset 0 0 0 2px var\(--error\)/)
+    expect(errorDeclarations).not.toMatch(/inset 0 -2px 0/)
   })
 
   it('TC-12: renders the hint under the field and links it to the input', () => {

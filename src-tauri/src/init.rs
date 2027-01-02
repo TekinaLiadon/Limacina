@@ -11,7 +11,9 @@ use crate::state::dto::{GlobalState, ProjectConfig};
 use crate::state::launcher_config::LauncherConfig;
 use crate::utils::blocking;
 use crate::utils::download_file::write_atomic;
-use crate::utils::env_info::{default_server_url, get_launcher_name, normalize_server_url};
+use crate::utils::env_info::{
+    default_server_url, get_launcher_name, normalize_server_url, path_from_mixed_separators,
+};
 use crate::utils::errors::LauncherError;
 
 #[derive(Debug)]
@@ -27,47 +29,54 @@ impl InitPaths {
     pub fn new(parent_path: &str) -> Result<Self> {
         let name = get_launcher_name();
         let base = crate::utils::env_info::canonicalize_parent_path(parent_path)?.join(&name);
-        Ok(Self {
+        Ok(Self::from_base(base))
+    }
+
+    pub fn from_base(base: PathBuf) -> Self {
+        Self {
             project: base.join("project"),
             config: base.join("project").join("config"),
             manifest: base.join("manifest"),
             java: base.join("java"),
             base,
-        })
+        }
     }
 
-    pub fn create_dirs(&self) -> Result<()> {
-        LauncherError::classify(self.create_dirs_inner(), LauncherError::DiskIo)
+    pub fn create_base_dirs(&self) -> Result<()> {
+        LauncherError::classify(self.create_base_dirs_inner(), LauncherError::DiskIo)
     }
 
-    fn create_dirs_inner(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.base)
-            .with_context(|| format!("Не удалось создать папку \"{}\"", self.base.display()))?;
-        std::fs::create_dir_all(&self.project)
-            .with_context(|| "Не удалось создать папку \"project\"")?;
-        std::fs::create_dir_all(&self.config)
-            .with_context(|| "Не удалось создать папку \"config\"")?;
-        std::fs::create_dir_all(&self.manifest)
-            .with_context(|| "Не удалось создать папку \"manifest\"")?;
-        std::fs::create_dir_all(&self.java).with_context(|| "Не удалось создать папку \"java\"")?;
+    fn create_base_dirs_inner(&self) -> Result<()> {
+        for dir in [
+            &self.base,
+            &self.project,
+            &self.config,
+            &self.manifest,
+            &self.java,
+        ] {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("Не удалось создать папку \"{}\"", dir.display()))?;
+        }
         Ok(())
     }
+}
+
+pub async fn ensure_launcher_dirs(parent_path: &str, error_context: &str) -> Result<String> {
+    let parent = parent_path.to_string();
+    blocking(error_context, move || -> Result<String> {
+        let paths = InitPaths::new(&parent)?;
+        paths.create_base_dirs()?;
+        Ok(paths.base.to_string_lossy().to_string())
+    })
+    .await?
 }
 
 pub async fn init_launcher(
     state: &Mutex<GlobalState>,
     parent_path: &str,
 ) -> Result<LauncherConfig> {
-    let parent = parent_path.to_string();
-    let launcher_path = blocking(
-        "Не удалось инициализировать лаунчер",
-        move || -> Result<String> {
-            let paths = InitPaths::new(&parent)?;
-            paths.create_dirs()?;
-            Ok(paths.base.to_string_lossy().to_string())
-        },
-    )
-    .await??;
+    let launcher_path =
+        ensure_launcher_dirs(parent_path, "Не удалось инициализировать лаунчер").await?;
 
     update_launcher_config(state, |config| {
         config.apply_default_project();
@@ -82,8 +91,9 @@ pub async fn init_project_config(
     project_name: &str,
     server_url: Option<&str>,
 ) -> Result<ProjectConfig> {
-    let normalized = launcher_path.replace('/', std::path::MAIN_SEPARATOR_STR);
-    let config_dir = PathBuf::from(&normalized).join("project").join("config");
+    let config_dir = path_from_mixed_separators(launcher_path)
+        .join("project")
+        .join("config");
     fs::create_dir_all(&config_dir)
         .await
         .context("Не удалось создать папку конфигурации проекта")?;
@@ -148,137 +158,4 @@ pub async fn init_project_config(
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::commands::launcher_config::update_launcher_config;
-    use crate::state::dto::GlobalState;
-    use crate::state::launcher_config::LauncherConfig;
-    use crate::test_support::{ConfigFileGuard, LauncherDirGuard, MockEnv};
-    use crate::utils::env_info::get_launcher_name;
-    use std::fs;
-    use std::path::PathBuf;
-    use tokio::sync::Mutex;
-
-    use super::{init_launcher, init_project_config, InitPaths};
-
-    #[tokio::test]
-    async fn init_project_config_recreates_broken_toml_from_server() {
-        let MockEnv {
-            dir: guard,
-            mut server,
-        } = MockEnv::acquire("init_broken_toml").await;
-        server
-            .mock("GET", "/v1/launcher/config")
-            .with_status(200)
-            .with_body(
-                r#"{"projectName":"BrokenInit","mcVersion":"1.20.1","modLoader":"vanilla",
-                    "loaderVersion":null,"javaPath":null,"jvmArgs":[],
-                    "minMemory":"-Xms512M","maxMemory":"-Xmx4G"}"#,
-            )
-            .create_async()
-            .await;
-
-        let base = guard.root().to_string_lossy().to_string();
-        let config_dir = guard.root().join("project").join("config");
-        fs::create_dir_all(&config_dir).unwrap();
-        fs::write(config_dir.join("BrokenInit.toml"), "{ это битый toml").unwrap();
-
-        let config = init_project_config(&base, "BrokenInit", Some(&server.url()))
-            .await
-            .expect("битый toml должен пересоздаваться с сервера");
-
-        assert_eq!(config.project_name, "BrokenInit");
-        assert_eq!(config.mc_version, "1.20.1");
-        assert_eq!(config.min_memory, "-Xms512M");
-        let restored = fs::read_to_string(config_dir.join("BrokenInit.toml")).unwrap();
-        assert!(
-            restored.contains("mcVersion"),
-            "на диске должен быть свежий конфиг с сервера: {restored}"
-        );
-        assert!(
-            config_dir.join("BrokenInit.toml.broken").exists(),
-            "битый toml должен сохраняться рядом для диагностики"
-        );
-    }
-
-    #[tokio::test]
-    async fn init_rejects_traversal_name_before_write() {
-        let guard = LauncherDirGuard::acquire("init_traversal_name").await;
-        let base = guard.root().to_string_lossy().to_string();
-
-        let result = init_project_config(&base, "../evil", None).await;
-        assert!(result.is_err(), "traversal-имя должно отклоняться");
-
-        assert!(!guard.root().join("project").join("evil.toml").exists());
-        let config_dir = guard.root().join("project").join("config");
-        let written = config_dir
-            .read_dir()
-            .map(|entries| entries.count())
-            .unwrap_or(0);
-        assert_eq!(written, 0, "в config не должно быть записей");
-    }
-
-    #[test]
-    fn init_paths_reject_traversal_parent() {
-        let error = InitPaths::new("/tmp/limacina_test/../etc")
-            .expect_err("обход «..» в родительском пути должен отклоняться");
-        assert!(
-            error.to_string().contains("\"..\""),
-            "ошибка должна называть причину: {error}"
-        );
-    }
-
-    #[test]
-    fn init_paths_normalize_separators_and_keep_tail() {
-        let paths = InitPaths::new("/tmp/limacina_init_paths_probe/selected")
-            .expect("несуществующий хвост допустим");
-
-        assert_eq!(
-            paths.base,
-            PathBuf::from("/tmp/limacina_init_paths_probe/selected").join(get_launcher_name())
-        );
-    }
-
-    #[tokio::test]
-    async fn init_launcher_keeps_parallel_theme_mutation() {
-        let guard = LauncherDirGuard::acquire("init_launcher_race").await;
-        let _path_guard = ConfigFileGuard::acquire(guard.root(), "config.json");
-        let seeded = LauncherConfig {
-            theme: "seed".to_string(),
-            ..Default::default()
-        };
-        seeded.save().expect("сохранение стартового конфига");
-
-        let state = Mutex::new(GlobalState::default());
-        let parent = guard.root().to_string_lossy().to_string();
-        let expected_path = InitPaths::new(&parent)
-            .expect("пути инициализации")
-            .base
-            .to_string_lossy()
-            .to_string();
-
-        let (init_result, theme_result) = tokio::join!(
-            init_launcher(&state, &parent),
-            update_launcher_config(&state, |config| config.theme = "race-theme".to_string()),
-        );
-        init_result.expect("инициализация лаунчера");
-        theme_result.expect("смена темы");
-
-        let saved = LauncherConfig::load()
-            .expect("чтение сохранённого конфига")
-            .expect("конфиг должен быть записан");
-        assert_eq!(saved.launcher_path, expected_path);
-        assert_eq!(
-            saved.theme, "race-theme",
-            "параллельная смена темы не должна теряться на диске"
-        );
-
-        let in_memory = state
-            .lock()
-            .await
-            .launcher_config
-            .clone()
-            .expect("in-memory конфиг");
-        assert_eq!(in_memory.launcher_path, expected_path);
-        assert_eq!(in_memory.theme, "race-theme");
-    }
-}
+mod tests;

@@ -153,6 +153,23 @@ impl LauncherError {
         )
     }
 
+    pub fn in_chain(error: &anyhow::Error) -> Option<&Self> {
+        error.chain().find_map(|cause| cause.downcast_ref::<Self>())
+    }
+
+    pub fn has_status(error: &anyhow::Error, status: u16) -> bool {
+        error.chain().any(|cause| {
+            matches!(
+                cause.downcast_ref::<Self>(),
+                Some(Self::HttpStatus { status: actual, .. }) if *actual == status
+            )
+        })
+    }
+
+    pub fn is_unauthorized(error: &anyhow::Error) -> bool {
+        Self::has_status(error, 401)
+    }
+
     pub fn is_cancelled_error(error: &anyhow::Error) -> bool {
         error
             .chain()
@@ -161,13 +178,10 @@ impl LauncherError {
 
     pub fn classify<T>(result: Result<T>, wrap: impl FnOnce(String) -> Self) -> Result<T> {
         result.map_err(|e| {
-            let typed = e
-                .chain()
-                .find_map(|cause| cause.downcast_ref::<LauncherError>());
-            match typed {
-                Some(typed) if !typed.is_generic() => e,
-                _ => anyhow!(wrap(format!("{:#}", e))),
+            if Self::in_chain(&e).is_some_and(|typed| !typed.is_generic()) {
+                return e;
             }
+            anyhow!(wrap(format!("{:#}", e)))
         })
     }
 }
@@ -175,217 +189,4 @@ impl LauncherError {
 pub const INTERNAL_ERROR_CODE: &str = "internal";
 
 #[cfg(test)]
-mod tests {
-    use super::{LauncherError, INTERNAL_ERROR_CODE};
-    use anyhow::anyhow;
-    use anyhow::Context as _;
-    use std::collections::HashSet;
-
-    fn code_groups() -> Vec<(LauncherError, &'static str)> {
-        vec![
-            (LauncherError::ProjectNotSelected, "project_not_selected"),
-            (LauncherError::ProjectNameEmpty, "invalid_project_name"),
-            (
-                LauncherError::ProjectExists("x".to_string()),
-                "project_exists",
-            ),
-            (
-                LauncherError::ProjectProtected("x".to_string()),
-                "project_protected",
-            ),
-            (
-                LauncherError::ProjectGameRunning("x".to_string(), "y".to_string()),
-                "project_game_running",
-            ),
-            (
-                LauncherError::ProjectSettingsMismatch("a".to_string(), "b".to_string()),
-                "project_settings_mismatch",
-            ),
-            (
-                LauncherError::OfflineProfile("x".to_string()),
-                "offline_profile",
-            ),
-            (LauncherError::NoSession, "auth_no_session"),
-            (
-                LauncherError::NoSavedCredentials("x".to_string()),
-                "auth_no_saved_credentials",
-            ),
-            (LauncherError::ServerUrlMissing, "server_url_missing"),
-            (LauncherError::UpdateServerMissing, "update_server_missing"),
-            (
-                LauncherError::UpdateVersionMissing("0".to_string()),
-                "update_version_missing",
-            ),
-            (LauncherError::LoaderNotSelected, "loader_not_selected"),
-            (
-                LauncherError::HashMismatch("x".to_string()),
-                "hash_mismatch",
-            ),
-            (LauncherError::SizeLimit("x".to_string()), "size_limit"),
-            (
-                LauncherError::InvalidModFilename("x".to_string()),
-                "invalid_mod_filename",
-            ),
-            (LauncherError::ConfigCorrupt, "config_corrupt"),
-            (LauncherError::DiskIo("x".to_string()), "disk_io"),
-            (
-                LauncherError::ManifestParse("x".to_string()),
-                "manifest_parse",
-            ),
-            (LauncherError::Java("x".to_string()), "java"),
-            (LauncherError::AuthServer("x".to_string()), "auth_server"),
-            (
-                LauncherError::LauncherServer("x".to_string()),
-                "launcher_server",
-            ),
-            (
-                LauncherError::GameDownload("x".to_string()),
-                "game_download",
-            ),
-            (LauncherError::LoaderSetup("x".to_string()), "loader_setup"),
-            (LauncherError::GameProcess("x".to_string()), "game_process"),
-            (LauncherError::LaunchInProgress, "launch_in_progress"),
-            (LauncherError::Update("x".to_string()), "update"),
-            (LauncherError::Modrinth("x".to_string()), "modrinth"),
-            (
-                LauncherError::CredentialsStorage("x".to_string()),
-                "auth_storage",
-            ),
-            (LauncherError::GameOptions("x".to_string()), "game_options"),
-            (LauncherError::PlayerModel("x".to_string()), "player_model"),
-            (
-                LauncherError::FiguraAvatarExists("x".to_string()),
-                "figura_avatar_exists",
-            ),
-            (LauncherError::Cancelled, "cancelled"),
-            (LauncherError::Offline("x".to_string()), "offline"),
-            (LauncherError::UsernameEmpty, "invalid_username"),
-            (LauncherError::PasswordTooShort, "invalid_password"),
-            (
-                LauncherError::SessionMismatch("a".to_string(), "b".to_string()),
-                "auth_session_mismatch",
-            ),
-            (LauncherError::Download("x".to_string()), "download"),
-            (LauncherError::Http("x".to_string()), "http"),
-            (
-                LauncherError::HttpStatus {
-                    status: 404,
-                    message: "x".to_string(),
-                },
-                "http_status",
-            ),
-        ]
-    }
-
-    #[test]
-    fn codes_are_unique_across_catalog() {
-        let codes = code_groups();
-        let unique: HashSet<&str> = codes.iter().map(|(_, code)| *code).collect();
-        assert_eq!(unique.len(), codes.len());
-    }
-
-    #[test]
-    fn codes_are_stable_per_variant_group() {
-        for (variant, expected) in code_groups() {
-            assert_eq!(variant.code(), expected);
-        }
-        for variant in [
-            LauncherError::ProjectNameEmpty,
-            LauncherError::ProjectNameTooLong,
-            LauncherError::ProjectNameInvalidChars,
-            LauncherError::ProjectNameReserved,
-        ] {
-            assert_eq!(variant.code(), "invalid_project_name");
-        }
-        assert_eq!(LauncherError::PasswordUnchanged.code(), "invalid_password");
-    }
-
-    #[test]
-    fn codes_differ_from_internal() {
-        for (variant, _) in code_groups() {
-            assert_ne!(variant.code(), INTERNAL_ERROR_CODE);
-        }
-    }
-
-    #[test]
-    fn classify_keeps_existing_typed_error() {
-        let original = anyhow!(LauncherError::NoSession);
-        let wrapped = LauncherError::classify(
-            Err::<(), _>(original).context("Не удалось запустить игру"),
-            LauncherError::GameProcess,
-        )
-        .unwrap_err();
-        let typed = wrapped
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<LauncherError>());
-        assert!(matches!(typed, Some(LauncherError::NoSession)));
-    }
-
-    #[test]
-    fn classify_wraps_untyped_error() {
-        let wrapped = LauncherError::classify(
-            Err::<(), _>(anyhow!("файл не найден")).context("Чтение конфига"),
-            LauncherError::DiskIo,
-        )
-        .unwrap_err();
-        let typed = wrapped
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<LauncherError>());
-        assert!(matches!(typed, Some(LauncherError::DiskIo(_))));
-        assert_eq!(
-            LauncherError::classify(
-                Err::<(), _>(anyhow!("файл не найден")),
-                LauncherError::DiskIo
-            )
-            .unwrap_err()
-            .to_string(),
-            "Ошибка файловой системы: файл не найден"
-        );
-    }
-
-    #[test]
-    fn classify_overrides_generic_error() {
-        let wrapped = LauncherError::classify(
-            Err::<(), _>(anyhow!(LauncherError::Download(
-                "поток оборвался".to_string()
-            ))),
-            LauncherError::Java,
-        )
-        .unwrap_err();
-        let typed = wrapped
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<LauncherError>());
-        assert!(
-            matches!(typed, Some(LauncherError::Java(_))),
-            "обобщённая ошибка скачивания должна переопределяться доменной обёрткой"
-        );
-        assert_eq!(
-            wrapped.to_string(),
-            "Java: Не удалось скачать файл: поток оборвался"
-        );
-
-        let auth_wrapped = LauncherError::classify(
-            Err::<(), _>(anyhow!(LauncherError::Http(
-                "Неверный логин или пароль".to_string()
-            ))),
-            LauncherError::AuthServer,
-        )
-        .unwrap_err();
-        assert_eq!(
-            auth_wrapped.to_string(),
-            "Сервер авторизации: Неверный логин или пароль"
-        );
-    }
-
-    #[test]
-    fn display_is_russian_user_facing_message() {
-        assert_eq!(
-            LauncherError::ProjectNotSelected.to_string(),
-            "Проект не выбран"
-        );
-        assert_eq!(
-            LauncherError::OfflineProfile("регистрация недоступна".to_string()).to_string(),
-            "Одиночный профиль: регистрация недоступна"
-        );
-    }
-}
+mod tests;

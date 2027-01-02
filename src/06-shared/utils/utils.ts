@@ -1,5 +1,11 @@
 export const randomId = (): string => `re-${crypto.randomUUID()}`
 
+export function eventRect(event: Event): DOMRect | null {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return null
+  return target.getBoundingClientRect()
+}
+
 export async function copyToClipboard(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
 }

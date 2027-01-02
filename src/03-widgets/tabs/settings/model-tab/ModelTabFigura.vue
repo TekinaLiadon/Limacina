@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Button, Skeleton } from '@/06-shared'
+import { Button, NavRow, type FiguraAvatarEntry } from '@/06-shared'
 import { useCoreStore } from '@/05-entities'
 import { FIGURA_ARCHIVE_MAX_BYTES, useFiguraAvatarUpload, useFiguraAvatars } from '@/04-features'
-import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
+import UserContentList from '../UserContentList.vue'
 import {
   EMPTY_STATES,
   ERRORS,
@@ -56,6 +56,8 @@ const isCatalogEmpty = computed((): boolean =>
   avatars.value !== null && avatars.value.length === 0,
 )
 
+const avatarList = computed((): FiguraAvatarEntry[] => avatars.value ?? [])
+
 const textureMessage = computed((): string =>
   textureError.value !== '' || isViewerTextureFailed.value ? ERRORS.figuraTextureMissing : '',
 )
@@ -72,6 +74,10 @@ const archiveHint = computed((): string => FORMAT_HINTS.figura(FIGURA_ARCHIVE_MA
 const select = async (name: string): Promise<void> => {
   await selectAvatar(name)
 }
+
+const avatarKey = (avatar: FiguraAvatarEntry): string => avatar.name
+
+const isAvatarSelected = (avatar: FiguraAvatarEntry): boolean => selectedName.value === avatar.name
 
 const handleTextureError = (): void => {
   isViewerTextureFailed.value = true
@@ -128,42 +134,41 @@ watch((): boolean => props.active, (active: boolean, was: boolean): void => {
         <p class="model-tab__figura-hint">{{ archiveHint }}</p>
         <p class="model-tab__figura-hint">{{ FIGURA_ARCHIVE_HINT }}</p>
 
-        <div v-if="isListLoading" class="model-tab__figura-list" aria-hidden="true">
-          <Skeleton
-            v-for="index in 3"
-            :key="index"
-            variant="line"
-            height="var(--control-height)"
-          />
-        </div>
-        <LoadErrorRow
-          v-else-if="listError !== ''"
-          :message="listError"
-          :is-loading="isListLoading"
-          @retry="refresh"
-        />
-        <div
-          v-else-if="avatars !== null && avatars.length > 0"
+        <UserContentList
           class="model-tab__figura-list"
-          role="group"
-          :aria-label="MODEL_TAB_TITLES.figura"
+          title=""
+          :show-title="false"
+          :items="avatarList"
+          :item-key="avatarKey"
+          :is-active="isAvatarSelected"
+          :is-loading="isListLoading"
+          :error="listError"
+          :group-label="MODEL_TAB_TITLES.figura"
+          empty-title=""
+          empty-hint=""
+          @retry="refresh"
         >
-          <button
-            v-for="avatar in avatars"
-            :key="avatar.name"
-            type="button"
-            class="model-tab__figura-avatar"
-            :class="{ 'model-tab__figura-avatar--active': selectedName === avatar.name }"
-            :aria-pressed="selectedName === avatar.name"
-            @click="select(avatar.name)"
-          >
-            <span class="model-tab__figura-avatar-info">
-              <span class="model-tab__figura-avatar-name">{{ avatar.name }}</span>
-              <span class="model-tab__figura-avatar-author">{{ avatar.authors.join(', ') }}</span>
-            </span>
-            <span v-if="selectedName === avatar.name" class="model-tab__figura-badge">Выбран</span>
-          </button>
-        </div>
+          <template #item="{ item: avatar, active }">
+            <NavRow
+              class="model-tab__figura-avatar"
+              :class="{ 'model-tab__figura-avatar--active': active }"
+              label=""
+              :active="active"
+              :aria-pressed="active"
+              @select="select(avatar.name)"
+            >
+              <template #leading>
+                <span class="model-tab__figura-avatar-info">
+                  <span class="model-tab__figura-avatar-name">{{ avatar.name }}</span>
+                  <span class="model-tab__figura-avatar-author">{{ avatar.authors.join(', ') }}</span>
+                </span>
+              </template>
+              <template v-if="active" #trailing>
+                <span class="model-tab__figura-badge">Выбран</span>
+              </template>
+            </NavRow>
+          </template>
+        </UserContentList>
 
         <p v-if="installError !== ''" class="model-tab__figura-error" role="alert">{{ installError }}</p>
         <p v-if="modelError !== ''" class="model-tab__figura-error" role="alert">{{ modelError }}</p>
@@ -204,8 +209,6 @@ watch((): boolean => props.active, (active: boolean, was: boolean): void => {
 
 .model-tab__figura-error {
   @include mixins.error-box;
-
-  margin: 0;
 }
 
 .model-tab__figura-head {
@@ -224,57 +227,57 @@ watch((): boolean => props.active, (active: boolean, was: boolean): void => {
   @include mixins.caption-hint(left);
 }
 
-.model-tab__figura-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
+.model-tab__figura-avatar.nav-row {
+  @include mixins.subtle-card(var(--pad-control));
 
-.model-tab__figura-avatar {
-  @include mixins.subtle-card(var(--space-8) var(--space-12));
-
-  display: flex;
-  align-items: center;
   gap: var(--space-8);
-  width: 100%;
-  border: none;
-  cursor: pointer;
-  text-align: left;
+  height: auto;
+  min-height: var(--control-height-lg);
+  color: var(--login-text-primary);
   transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
 
-  &:hover {
+  &::before {
+    display: none;
+  }
+
+  &:hover:not(.nav-row--active) {
     background: var(--surface-hover);
   }
 
-  &:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-ring-offset);
+  &.nav-row--active {
+    background: var(--accent-active-bg);
   }
-}
 
-.model-tab__figura-avatar--active {
-  background: var(--accent-active-bg);
+  .nav-row__label {
+    display: none;
+  }
+
+  .nav-row__leading {
+    flex: 1;
+    min-width: 0;
+    margin-left: 0;
+  }
+
+  .nav-row__trailing {
+    margin-left: auto;
+  }
 }
 
 .model-tab__figura-avatar-info {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.model-tab__figura-avatar-name,
-.model-tab__figura-card-name {
-  font-size: var(--text-body-sm);
-  font-weight: var(--weight-medium);
-  color: var(--login-text-primary);
+.model-tab__figura-avatar-name {
+  @include mixins.text(button, primary);
+  @include mixins.truncate;
 }
 
-.model-tab__figura-avatar-author,
-.model-tab__figura-card-author {
-  font-size: var(--text-caption);
-  color: var(--login-text-muted);
+.model-tab__figura-avatar-author {
+  @include mixins.text(caption, muted);
+  @include mixins.truncate;
 }
 
 .model-tab__figura-avatar--active .model-tab__figura-avatar-name,
@@ -296,10 +299,16 @@ watch((): boolean => props.active, (active: boolean, was: boolean): void => {
   align-items: flex-start;
 }
 
+.model-tab__figura-card-name {
+  @include mixins.text(button, primary);
+}
+
+.model-tab__figura-card-author {
+  @include mixins.text(caption, muted);
+}
+
 .model-tab__figura-card-description {
-  margin: 0;
-  font-size: var(--text-body-sm);
-  color: var(--login-text-secondary);
+  @include mixins.text(body-sm, secondary);
 }
 
 @include breakpoints.media-under-md {

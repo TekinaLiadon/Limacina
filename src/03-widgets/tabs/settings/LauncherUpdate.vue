@@ -80,6 +80,7 @@ const versionHint = computed((): string =>
 
 <style lang="scss">
 @use '@/01-app/assets/breakpoints';
+@use '@/01-app/assets/mixins';
 
 .launcher-update {
   --launcher-update-select-width: 190px;
@@ -95,10 +96,8 @@ const versionHint = computed((): string =>
   }
 
   &__empty {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
-    text-align: left;
+    @include mixins.text(body-sm, muted, left);
+
     overflow-wrap: anywhere;
   }
 

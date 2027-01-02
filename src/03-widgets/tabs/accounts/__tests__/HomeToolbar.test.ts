@@ -3,16 +3,26 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import HomeToolbar from '../HomeToolbar.vue'
-import type { ServerStatus } from '@/06-shared'
+import type { ReadinessRingNode, ServerStatus } from '@/06-shared'
 
 const serverStatus: ServerStatus = { online: 38, max: 100, version: '1.21.4' }
+
+const modsNode = (state: ReadinessRingNode['state'], reason = ''): ReadinessRingNode => ({
+  id: 'mods',
+  label: 'Моды',
+  state,
+  reason,
+  tone: state === 'ready' ? 'success' : 'muted',
+  isLit: state === 'ready',
+  action: null,
+})
 
 const mountToolbar = (overrides: Record<string, unknown> = {}) =>
   mount(HomeToolbar, {
     props: {
       projectName: 'Cordelia',
       serverStatus,
-      modsNode: { state: 'checking' },
+      modsNode: modsNode('checking'),
       accountName: 'Tekina',
       isRefreshing: false,
       serverOffline: false,
@@ -54,7 +64,7 @@ describe('HomeToolbar', () => {
   })
 
   it('emits open menus with the clicked anchor rect and routes refresh/add/readiness actions', async () => {
-    const wrapper = mountToolbar({ modsNode: { state: 'not_ready', reason: 'Мод не установлен' } })
+    const wrapper = mountToolbar({ modsNode: modsNode('not_ready', 'Мод не установлен') })
 
     await wrapper.get('.home-toolbar__switch--project').trigger('click')
     await wrapper.get('.home-toolbar__switch--account').trigger('click')
@@ -72,7 +82,7 @@ describe('HomeToolbar', () => {
   })
 
   it('shows the error status and the mods action only when the mods readiness is not ready', () => {
-    const offline = mountToolbar({ serverOffline: true, modsNode: { state: 'error', reason: 'Сервер недоступен' } })
+    const offline = mountToolbar({ serverOffline: true, modsNode: modsNode('error', 'Сервер недоступен') })
 
     expect(offline.get('.home-toolbar__status').text()).toContain('Сервер недоступен')
     expect(offline.get('.home-toolbar__status').text()).not.toContain('игрок')
@@ -81,7 +91,7 @@ describe('HomeToolbar', () => {
     expect(offline.get('.home-toolbar__mods-action').attributes('aria-label')).toContain('Сервер недоступен')
     offline.unmount()
 
-    const ready = mountToolbar({ modsNode: { state: 'ready' } })
+    const ready = mountToolbar({ modsNode: modsNode('ready') })
     expect(ready.find('.home-toolbar__mods-action').exists()).toBe(false)
     ready.unmount()
   })

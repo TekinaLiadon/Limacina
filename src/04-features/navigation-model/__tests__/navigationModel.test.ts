@@ -4,7 +4,6 @@ import {
   boolean,
   check,
   constant,
-  constantFrom,
   integer,
   oneof,
   property,
@@ -15,20 +14,26 @@ import {
 import { resolveNavigation, type NavigationInput, type NavigationItem, type NavigationState } from '../navigationModel'
 import type { SettingsNavItem } from '../../settings-nav/useSettingsNav'
 
-type NumericNavigationInput = NavigationInput & { modsUpdatesCount?: number }
-type NumericNavigationItem = NavigationItem & { badgeCount?: number }
-
 const PANEL_MAX_WIDTH = 991
 const SPINE_MIN_WIDTH = 992
 const LABELS_MAX_WIDTH = 575
 const TILE_MIN_HEIGHT = 700
-const MIN_WINDOW_WIDTH = 520
-const MIN_WINDOW_HEIGHT = 560
 
-const SECTION_KEYS = ['launcher', 'project', 'game', 'skin', 'account'] as const
+const SECTION_KEYS = ['launcher', 'project', 'game', 'account', 'skin', 'model'] as const
 type SectionKey = (typeof SECTION_KEYS)[number]
 
+const NAV_KEYS = ['launcher', 'project', 'game', 'skin', 'account'] as const
+
 const SECTION_LABELS: Record<SectionKey, string> = {
+  launcher: 'Лаунчер',
+  project: 'Проект',
+  game: 'Игра',
+  account: 'Аккаунт',
+  skin: 'Скин',
+  model: 'Модель',
+}
+
+const NAV_LABELS: Record<(typeof NAV_KEYS)[number], string> = {
   launcher: 'Лаунчер',
   project: 'Проект',
   game: 'Игра',
@@ -40,21 +45,10 @@ const SECTION_ROUTES: Record<SectionKey, string> = {
   launcher: 'SettingsLauncher',
   project: 'SettingsProject',
   game: 'SettingsGame',
-  skin: 'SettingsSkin',
   account: 'SettingsAccount',
+  skin: 'SettingsSkin',
+  model: 'SettingsModel',
 }
-
-const ROUTE_NAMES: string[] = [
-  'Accounts',
-  'Mods',
-  'Debug',
-  'SettingsLauncher',
-  'SettingsProject',
-  'SettingsGame',
-  'SettingsSkin',
-  'SettingsAccount',
-  'SettingsModel',
-]
 
 interface SectionSpec {
   isAvailable: boolean
@@ -65,39 +59,45 @@ const availableSpecs: Record<SectionKey, SectionSpec> = {
   launcher: { isAvailable: true, reason: '' },
   project: { isAvailable: true, reason: '' },
   game: { isAvailable: true, reason: '' },
-  skin: { isAvailable: true, reason: '' },
   account: { isAvailable: true, reason: '' },
+  skin: { isAvailable: true, reason: '' },
+  model: { isAvailable: true, reason: '' },
 }
 
 const sectionsFrom = (
   specs: Record<SectionKey, SectionSpec>,
   order: readonly SectionKey[] = SECTION_KEYS,
+  labels: Partial<Record<SectionKey, string>> = {},
 ): SettingsNavItem[] =>
   order.map((key): SettingsNavItem => ({
     key,
-    label: SECTION_LABELS[key],
+    label: labels[key] ?? SECTION_LABELS[key],
     routeName: SECTION_ROUTES[key],
     isAvailable: specs[key].isAvailable,
     reason: specs[key].reason,
   }))
 
-const makeInput = (overrides: Partial<NumericNavigationInput> = {}): NumericNavigationInput => ({
+const makeInput = (overrides: Partial<NavigationInput> = {}): NavigationInput => ({
   viewport: { width: 1440, height: 900 },
-  routeName: 'Accounts',
   debugMode: true,
   settings: sectionsFrom(availableSpecs),
   modsUpdatesCount: 0,
   ...overrides,
 })
 
-const rowByRoute = (state: NavigationState, routeName: string): NumericNavigationItem | undefined =>
-  state.navItems.find((item) => item.routeName === routeName) as NumericNavigationItem | undefined
+const rowByRoute = (state: NavigationState, routeName: string): NavigationItem | undefined =>
+  state.navItems.find((item) => item.routeName === routeName)
 
-const nestedRows = (state: NavigationState) => state.navItems.filter((item) => item.kind === 'nested')
+const nestedRows = (state: NavigationState): NavigationItem[] =>
+  state.navItems.filter((item) => item.kind === 'nested')
 
-const navKeys = (state: NavigationState): string[] => state.navItems.map((item) => item.key)
 
-const sortedRoutes = (state: NavigationState): string[] => [...state.reachableRoutes].sort()
+const availableRoutes = (state: NavigationState): string[] =>
+  [...new Set(
+    state.navItems
+      .filter((item) => item.isAvailable && item.routeName !== '')
+      .map((item) => item.routeName),
+  )].sort()
 
 const availableLabels = (state: NavigationState): string[] =>
   state.navItems
@@ -111,7 +111,7 @@ const expectSingleView = (state: NavigationState, width: number): void => {
 }
 
 const expectSameReachableSet = (left: NavigationState, right: NavigationState): void => {
-  expect(sortedRoutes(left)).toEqual(sortedRoutes(right))
+  expect(availableRoutes(left)).toEqual(availableRoutes(right))
   expect(availableLabels(left)).toEqual(availableLabels(right))
 }
 
@@ -128,14 +128,33 @@ const expectNormalizedReasons = (state: NavigationState, sources: SettingsNavIte
   }
 }
 
-const expectRhythmAndTile = (state: NavigationState, width: number, height: number): void => {
+const expectSettingsFromInput = (state: NavigationState, sources: SettingsNavItem[]): void => {
+  const expected: NavigationItem[] = []
+  for (const key of NAV_KEYS) {
+    const source = sources.find((item) => item.key === key)
+    if (source === undefined) continue
+    const isAvailable = source.isAvailable || source.reason === ''
+    expected.push({
+      key: `settings-${key}`,
+      label: key === 'skin' ? NAV_LABELS.skin : source.label,
+      routeName: source.routeName,
+      icon: 'settings',
+      isAvailable,
+      reason: isAvailable ? '' : source.reason,
+      kind: 'nested',
+      badgeCount: 0,
+    })
+  }
+  expect(nestedRows(state)).toEqual(expected)
+  expect(state.settingsItems).toEqual(expected)
+}
+
+const expectTile = (state: NavigationState, width: number, height: number): void => {
   const inSpine = width > PANEL_MAX_WIDTH
   expect(state.showProjectTile).toBe(inSpine && height >= TILE_MIN_HEIGHT)
-  expect(state.rhythm).toBe(inSpine && height < TILE_MIN_HEIGHT ? 'tight' : 'normal')
 }
 
 const expectDebugAndLabels = (state: NavigationState, width: number, debugMode: boolean): void => {
-  expect(state.debugVisible).toBe(debugMode)
   expect(state.navItems.some((item) => item.routeName === 'Debug')).toBe(debugMode)
   expect(state.showLabels).toBe(!(state.view === 'bottom' && width <= LABELS_MAX_WIDTH))
 }
@@ -147,7 +166,10 @@ const expectModsBadge = (state: NavigationState, expected: number): void => {
   expect(typeof mods?.badgeCount).toBe('number')
 }
 
-const expectOrderedNavItems = (state: NavigationState, debugVisible: boolean): void => {
+const expectOrderedNavItems = (
+  state: NavigationState,
+  debugVisible: boolean,
+): void => {
   const labelRows = state.navItems.filter((item) => item.kind === 'label')
   expect(labelRows).toHaveLength(1)
   const [label] = labelRows
@@ -167,7 +189,10 @@ const expectOrderedNavItems = (state: NavigationState, debugVisible: boolean): v
   if (debugVisible) {
     expect(tail[tail.length - 1]?.routeName).toBe('Debug')
   }
-  expect(tail.filter((item) => item.routeName !== 'Debug').every((item) => item.kind === 'nested')).toBe(true)
+  const nested = tail.filter((item) => item.routeName !== 'Debug')
+  expect(nested.every((item) => item.kind === 'nested')).toBe(true)
+  expect(nested.map((item) => item.key)).toEqual(NAV_KEYS.map((key) => `settings-${key}`))
+  expect(nested.map((item) => item.label)).toEqual(NAV_KEYS.map((key) => NAV_LABELS[key]))
 
   for (const item of state.navItems) {
     expect(item.key).not.toBe('')
@@ -175,14 +200,13 @@ const expectOrderedNavItems = (state: NavigationState, debugVisible: boolean): v
   }
 }
 
-const WIDTH = integer({ min: MIN_WINDOW_WIDTH, max: 2560 })
-const HEIGHT = integer({ min: MIN_WINDOW_HEIGHT, max: 1600 })
+const WIDTH = integer({ min: 0, max: 2560 })
+const HEIGHT = integer({ min: 0, max: 1600 })
 const MODS_UPDATES = integer({ min: 0, max: 99 })
 const WIDTH_SIDES = oneof(
-  integer({ min: MIN_WINDOW_WIDTH, max: PANEL_MAX_WIDTH }),
+  integer({ min: 0, max: PANEL_MAX_WIDTH }),
   integer({ min: SPINE_MIN_WIDTH, max: 2560 }),
 )
-const ROUTE = constantFrom(...ROUTE_NAMES)
 const sectionSpec = record({
   isAvailable: boolean(),
   reason: oneof(constant(''), string({ minLength: 1 })),
@@ -191,8 +215,9 @@ const sectionSpecs = record({
   launcher: sectionSpec,
   project: sectionSpec,
   game: sectionSpec,
-  skin: sectionSpec,
   account: sectionSpec,
+  skin: sectionSpec,
+  model: sectionSpec,
 })
 const SECTION_ORDER = shuffledSubarray([...SECTION_KEYS], {
   minLength: SECTION_KEYS.length,
@@ -202,6 +227,8 @@ const SECTION_ORDER = shuffledSubarray([...SECTION_KEYS], {
 describe('resolveNavigation: примеры TC-25-TC-29', () => {
   it('TC-25 держит ровно один вид навигации по порогу 991', () => {
     const cases: [number, NavigationState['view']][] = [
+      [0, 'bottom'],
+      [519, 'bottom'],
       [520, 'bottom'],
       [575, 'bottom'],
       [991, 'bottom'],
@@ -233,8 +260,9 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
       launcher: { isAvailable: true, reason: '' },
       project: { isAvailable: false, reason: 'Проект ещё не инициализирован' },
       game: { isAvailable: false, reason: '' },
-      skin: { isAvailable: true, reason: 'Требуется авторизация' },
       account: { isAvailable: false, reason: 'Недоступно в офлайн-режиме' },
+      skin: { isAvailable: true, reason: 'Требуется авторизация' },
+      model: { isAvailable: true, reason: '' },
     })
     const state = resolveNavigation(makeInput({ settings }))
 
@@ -252,11 +280,9 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
 
   it('TC-28 показывает Дебаг только по debugMode, а у Модов отдаёт число обновлений', () => {
     const withoutDebug = resolveNavigation(makeInput({ debugMode: false }))
-    expect(withoutDebug.debugVisible).toBe(false)
     expect(rowByRoute(withoutDebug, 'Debug')).toBeUndefined()
 
     const withDebug = resolveNavigation(makeInput({ debugMode: true }))
-    expect(withDebug.debugVisible).toBe(true)
     expect(withDebug.navItems[withDebug.navItems.length - 1]).toMatchObject({
       label: 'Дебаг',
       routeName: 'Debug',
@@ -285,7 +311,7 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
   it('TC-17: при нуле или отсутствии modsUpdatesCount badgeCount равен 0', () => {
     expectModsBadge(resolveNavigation(makeInput({ modsUpdatesCount: 0 })), 0)
 
-    const withoutCount: NumericNavigationInput = { ...makeInput() }
+    const withoutCount: NavigationInput = { ...makeInput() }
     delete withoutCount.modsUpdatesCount
     expectModsBadge(resolveNavigation(withoutCount), 0)
   })
@@ -295,7 +321,7 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
       for (const debugMode of [false, true]) {
         const state = resolveNavigation(makeInput({ viewport: { width, height: 900 }, debugMode }))
         expect(state.navItems.some((item) => item.routeName === 'Mods')).toBe(true)
-        expect(state.mainRows.some((item) => item.routeName === 'Mods')).toBe(true)
+        expect(state.navItems.filter((item) => item.kind === 'main').some((item) => item.routeName === 'Mods')).toBe(true)
         expect(state.bottomTabs.some((item) => item.routeName === 'Mods')).toBe(true)
       }
     }
@@ -306,47 +332,39 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
       view: 'spine',
       menuDirection: 'up',
       showProjectTile: true,
-      rhythm: 'normal',
       showLabels: true,
     })
-    expect(resolveNavigation(makeInput({ viewport: { width: 992, height: 700 } }))).toMatchObject({
-      showProjectTile: true,
-      rhythm: 'normal',
-    })
-    expect(resolveNavigation(makeInput({ viewport: { width: 992, height: 699 } }))).toMatchObject({
-      showProjectTile: false,
-      rhythm: 'tight',
-    })
+    expect(resolveNavigation(makeInput({ viewport: { width: 992, height: 700 } })).showProjectTile).toBe(true)
+    expect(resolveNavigation(makeInput({ viewport: { width: 992, height: 699 } })).showProjectTile).toBe(false)
     expect(resolveNavigation(makeInput({ viewport: { width: 991, height: 900 } }))).toMatchObject({
       view: 'bottom',
       menuDirection: 'down',
       showProjectTile: false,
-      rhythm: 'normal',
     })
     expect(resolveNavigation(makeInput({ viewport: { width: 575, height: 900 } })).showLabels).toBe(false)
     expect(resolveNavigation(makeInput({ viewport: { width: 576, height: 900 } })).showLabels).toBe(true)
   })
 
-  it('собирает navItems в порядке макета и не вводит пункт Модель', () => {
-    const settings: SettingsNavItem[] = [
-      ...sectionsFrom(availableSpecs),
-      { key: 'model', label: 'Модель', routeName: 'SettingsModel', isAvailable: true, reason: '' },
-    ]
+  it('собирает navItems в базовом порядке из пяти разделов настроек и не вводит Модель', () => {
+    const order: SectionKey[] = ['model', 'skin', 'account', 'game', 'project', 'launcher']
+    const settings = sectionsFrom(availableSpecs, order, { launcher: 'Старт' })
     const state = resolveNavigation(makeInput({ settings, debugMode: true }))
 
     expect(state.navItems.map((item) => item.label)).toEqual([
       'Главная',
       'Моды',
       'Настройки',
-      'Лаунчер',
+      'Старт',
       'Проект',
       'Игра',
       'Внешний вид',
       'Аккаунт',
       'Дебаг',
     ])
-    expect(state.navItems.some((item) => item.routeName === 'SettingsModel')).toBe(false)
-    expect(rowByRoute(state, 'SettingsSkin')?.routeName).toBe('SettingsSkin')
+    expect(rowByRoute(state, 'SettingsSkin')?.label).toBe('Внешний вид')
+    expect(rowByRoute(state, 'SettingsModel')).toBeUndefined()
+    expect(state.navItems.some((item) => item.key === 'settings-model')).toBe(false)
+    expectSettingsFromInput(state, settings)
   })
 
   it('нормализует вырожденный вход', () => {
@@ -354,21 +372,31 @@ describe('resolveNavigation: примеры TC-25-TC-29', () => {
       view: 'bottom',
       showLabels: false,
       showProjectTile: false,
-      rhythm: 'normal',
     })
     expect(resolveNavigation(makeInput({ viewport: { width: 100000, height: 100000 } })).view).toBe('spine')
+    expect(resolveNavigation(makeInput({ viewport: { width: 1440, height: 0 } }))).toMatchObject({
+      view: 'spine',
+      showProjectTile: false,
+    })
 
     const empty = resolveNavigation(makeInput({ settings: [] }))
     expect(empty.settingsItems).toEqual([])
     expect(nestedRows(empty)).toEqual([])
 
-    const duplicated = sectionsFrom(
-      { ...availableSpecs, game: { isAvailable: false, reason: 'Недоступно в офлайн-режиме' } },
-      ['game', 'launcher', 'game', 'project', 'game', 'skin', 'account'],
-    )
+    const duplicated: SettingsNavItem[] = [
+      { key: 'game', label: 'Игра', routeName: 'SettingsGame', isAvailable: false, reason: 'Недоступно в офлайн-режиме' },
+      { key: 'launcher', label: 'Лаунчер', routeName: 'SettingsLauncher', isAvailable: true, reason: '' },
+      { key: 'game', label: 'Игра', routeName: 'SettingsGame', isAvailable: true, reason: '' },
+      { key: 'project', label: 'Проект', routeName: 'SettingsProject', isAvailable: true, reason: '' },
+    ]
     const deduped = resolveNavigation(makeInput({ settings: duplicated }))
     expect(nestedRows(deduped).filter((item) => item.routeName === 'SettingsGame')).toHaveLength(1)
-    expect(nestedRows(deduped)).toHaveLength(5)
+    expect(nestedRows(deduped)).toHaveLength(3)
+    expect(rowByRoute(deduped, 'SettingsGame')).toMatchObject({
+      isAvailable: false,
+      reason: 'Недоступно в офлайн-режиме',
+    })
+    expectSettingsFromInput(deduped, duplicated)
 
     const lockedWithoutReason = sectionsFrom({ ...availableSpecs, project: { isAvailable: false, reason: '' } })
     expect(rowByRoute(resolveNavigation(makeInput({ settings: lockedWithoutReason })), 'SettingsProject')).toMatchObject({
@@ -414,16 +442,15 @@ describe('INV-217-1: ровно один вид навигации', () => {
 describe('INV-217-2: одинаковый набор достижимого в двух видах', () => {
   it('INV-217-2: маршруты и подписи совпадают в корешке и нижней панели', () => {
     assert(
-      property(WIDTH, HEIGHT, boolean(), ROUTE, sectionSpecs, (width, height, debugMode, routeName, specs) => {
+      property(WIDTH, HEIGHT, boolean(), sectionSpecs, (width, height, debugMode, specs) => {
         const otherWidth = width > PANEL_MAX_WIDTH ? PANEL_MAX_WIDTH : SPINE_MIN_WIDTH
         const left = resolveNavigation(
-          makeInput({ viewport: { width, height }, debugMode, routeName, settings: sectionsFrom(specs) }),
+          makeInput({ viewport: { width, height }, debugMode, settings: sectionsFrom(specs) }),
         )
         const right = resolveNavigation(
           makeInput({
             viewport: { width: otherWidth, height },
             debugMode,
-            routeName,
             settings: sectionsFrom(specs),
           }),
         )
@@ -438,21 +465,20 @@ describe('INV-217-2: одинаковый набор достижимого в �
   it('INV-217-2 краснеет на подсаженном нарушении набора маршрутов', () => {
     const violating = (state: NavigationState): NavigationState => ({
       ...state,
-      reachableRoutes: [...state.reachableRoutes, 'PlantedRoute'],
+      navItems: [...state.navItems, { ...state.navItems[0]!, routeName: 'PlantedRoute' }],
     })
 
     const run = check(
-      property(WIDTH, HEIGHT, boolean(), ROUTE, sectionSpecs, (width, height, debugMode, routeName, specs) => {
+      property(WIDTH, HEIGHT, boolean(), sectionSpecs, (width, height, debugMode, specs) => {
         const otherWidth = width > PANEL_MAX_WIDTH ? PANEL_MAX_WIDTH : SPINE_MIN_WIDTH
         const left = resolveNavigation(
-          makeInput({ viewport: { width, height }, debugMode, routeName, settings: sectionsFrom(specs) }),
+          makeInput({ viewport: { width, height }, debugMode, settings: sectionsFrom(specs) }),
         )
         const right = violating(
           resolveNavigation(
             makeInput({
               viewport: { width: otherWidth, height },
               debugMode,
-              routeName,
               settings: sectionsFrom(specs),
             }),
           ),
@@ -503,62 +529,29 @@ describe('INV-217-3: нормализация причин блокировки'
   })
 })
 
-describe('INV-217-4: порядок пунктов задаёт модель', () => {
-  it('INV-217-4: порядок не зависит от размера, маршрута, блокировок и порядка входа', () => {
+describe('INV-217-4: вложенные пункты — фиксированный набор из пяти разделов', () => {
+  it('INV-217-4: порядок и подписи базовые, маршруты и причины берутся из settings', () => {
     assert(
-      property(WIDTH, HEIGHT, ROUTE, sectionSpecs, SECTION_ORDER, (width, height, routeName, specs, order) => {
-        const canonical = resolveNavigation(
-          makeInput({
-            viewport: { width: 1440, height: 900 },
-            routeName: 'Accounts',
-            debugMode: true,
-            settings: sectionsFrom(availableSpecs),
-          }),
-        )
-        const variant = resolveNavigation(
-          makeInput({
-            viewport: { width, height },
-            routeName,
-            debugMode: true,
-            settings: sectionsFrom(specs, order),
-          }),
-        )
+      property(sectionSpecs, SECTION_ORDER, (specs, order) => {
+        const sources = sectionsFrom(specs, order)
+        const state = resolveNavigation(makeInput({ settings: sources }))
 
-        expect(navKeys(variant)).toEqual(navKeys(canonical))
-        expect(variant.navItems.map((item) => item.kind)).toEqual(canonical.navItems.map((item) => item.kind))
+        expectSettingsFromInput(state, sources)
+        expect(nestedRows(state)).toHaveLength(NAV_KEYS.length)
+        expect(nestedRows(state).some((item) => item.routeName === 'SettingsModel')).toBe(false)
       }),
       { numRuns: 100 },
     )
   })
 
-  it('INV-217-4 краснеет на перевёрнутом порядке', () => {
-    const violating = (state: NavigationState): NavigationState => ({
-      ...state,
-      navItems: [...state.navItems].reverse(),
-    })
+  it('INV-217-4 краснеет на перевёрнутом порядке вложенных пунктов', () => {
+    const violating = (state: NavigationState): NavigationState =>
+      ({ ...state, navItems: [...state.navItems].reverse() })
 
     const run = check(
-      property(WIDTH, HEIGHT, ROUTE, sectionSpecs, (width, height, routeName, specs) => {
-        const canonical = resolveNavigation(
-          makeInput({
-            viewport: { width: 1440, height: 900 },
-            routeName: 'Accounts',
-            debugMode: true,
-            settings: sectionsFrom(availableSpecs),
-          }),
-        )
-        const variant = violating(
-          resolveNavigation(
-            makeInput({
-              viewport: { width, height },
-              routeName,
-              debugMode: true,
-              settings: sectionsFrom(specs),
-            }),
-          ),
-        )
-
-        expect(navKeys(variant)).toEqual(navKeys(canonical))
+      property(sectionSpecs, SECTION_ORDER, (specs, order) => {
+        const sources = sectionsFrom(specs, order)
+        expectSettingsFromInput(violating(resolveNavigation(makeInput({ settings: sources }))), sources)
       }),
       { numRuns: 100 },
     )
@@ -567,26 +560,25 @@ describe('INV-217-4: порядок пунктов задаёт модель', (
   })
 })
 
-describe('INV-217-5: плитка и ритм по высоте 700', () => {
-  it('INV-217-5: плитка и обычный ритм от 700 в корешке, плотный ниже', () => {
+describe('INV-217-5: плитка по высоте 700', () => {
+  it('INV-217-5: плитка в корешке на высоте от 700 и скрыта ниже', () => {
     assert(
       property(HEIGHT, WIDTH_SIDES, (height, width) => {
-        expectRhythmAndTile(resolveNavigation(makeInput({ viewport: { width, height } })), width, height)
+        expectTile(resolveNavigation(makeInput({ viewport: { width, height } })), width, height)
       }),
       { numRuns: 100 },
     )
   })
 
-  it('INV-217-5 краснеет на плите при плотном ритме', () => {
+  it('INV-217-5 краснеет на подмене видимости плитки', () => {
     const violating = (state: NavigationState): NavigationState => ({
       ...state,
-      showProjectTile: true,
-      rhythm: 'tight',
+      showProjectTile: !state.showProjectTile,
     })
 
     const run = check(
       property(HEIGHT, WIDTH_SIDES, (height, width) => {
-        expectRhythmAndTile(violating(resolveNavigation(makeInput({ viewport: { width, height } }))), width, height)
+        expectTile(violating(resolveNavigation(makeInput({ viewport: { width, height } }))), width, height)
       }),
       { numRuns: 100 },
     )
@@ -610,16 +602,18 @@ describe('INV-217-6: Дебаг по признаку и подписи по ш�
   })
 
   it('INV-217-6 краснеет на подмене видимости Дебага и подписей', () => {
-    const violating = (state: NavigationState): NavigationState => ({
+    const violating = (state: NavigationState, debugMode: boolean): NavigationState => ({
       ...state,
-      debugVisible: !state.debugVisible,
+      navItems: debugMode
+        ? state.navItems.filter((item) => item.routeName !== 'Debug')
+        : [...state.navItems, { ...state.navItems[0]!, key: 'planted-debug', routeName: 'Debug' }],
       showLabels: !state.showLabels,
     })
 
     const run = check(
       property(boolean(), WIDTH, (debugMode, width) => {
         expectDebugAndLabels(
-          violating(resolveNavigation(makeInput({ viewport: { width, height: 900 }, debugMode }))),
+          violating(resolveNavigation(makeInput({ viewport: { width, height: 900 }, debugMode })), debugMode),
           width,
           debugMode,
         )
@@ -634,9 +628,9 @@ describe('INV-217-6: Дебаг по признаку и подписи по ш�
 describe('INV-217-7: числовой badgeCount Модов', () => {
   it('INV-217-7: badgeCount у Модов равен modsUpdatesCount в любом виде и на любом размере', () => {
     assert(
-      property(WIDTH, HEIGHT, boolean(), ROUTE, MODS_UPDATES, (width, height, debugMode, routeName, modsUpdatesCount) => {
+      property(WIDTH, HEIGHT, boolean(), MODS_UPDATES, (width, height, debugMode, modsUpdatesCount) => {
         expectModsBadge(
-          resolveNavigation(makeInput({ viewport: { width, height }, debugMode, routeName, modsUpdatesCount })),
+          resolveNavigation(makeInput({ viewport: { width, height }, debugMode, modsUpdatesCount })),
           modsUpdatesCount,
         )
       }),
@@ -653,10 +647,10 @@ describe('INV-217-7: числовой badgeCount Модов', () => {
     })
 
     const run = check(
-      property(WIDTH, HEIGHT, boolean(), ROUTE, MODS_UPDATES, (width, height, debugMode, routeName, modsUpdatesCount) => {
+      property(WIDTH, HEIGHT, boolean(), MODS_UPDATES, (width, height, debugMode, modsUpdatesCount) => {
         expectModsBadge(
           violating(
-            resolveNavigation(makeInput({ viewport: { width, height }, debugMode, routeName, modsUpdatesCount })),
+            resolveNavigation(makeInput({ viewport: { width, height }, debugMode, modsUpdatesCount })),
             modsUpdatesCount,
           ),
           modsUpdatesCount,
@@ -672,10 +666,11 @@ describe('INV-217-7: числовой badgeCount Модов', () => {
 describe('INV-217-8: структура и порядок navItems', () => {
   it('INV-217-8: main до заголовка Настройки, вложенные после, Дебаг последним', () => {
     assert(
-      property(WIDTH, HEIGHT, boolean(), sectionSpecs, ROUTE, (width, height, debugMode, specs, routeName) => {
+      property(WIDTH, HEIGHT, boolean(), sectionSpecs, SECTION_ORDER, (width, height, debugMode, specs, order) => {
+        const sources = sectionsFrom(specs, order)
         expectOrderedNavItems(
           resolveNavigation(
-            makeInput({ viewport: { width, height }, debugMode, routeName, settings: sectionsFrom(specs) }),
+            makeInput({ viewport: { width, height }, debugMode, settings: sources }),
           ),
           debugMode,
         )
@@ -691,11 +686,12 @@ describe('INV-217-8: структура и порядок navItems', () => {
     })
 
     const run = check(
-      property(WIDTH, HEIGHT, boolean(), sectionSpecs, ROUTE, (width, height, debugMode, specs, routeName) => {
+      property(WIDTH, HEIGHT, boolean(), sectionSpecs, SECTION_ORDER, (width, height, debugMode, specs, order) => {
+        const sources = sectionsFrom(specs, order)
         expectOrderedNavItems(
           violating(
             resolveNavigation(
-              makeInput({ viewport: { width, height }, debugMode, routeName, settings: sectionsFrom(specs) }),
+              makeInput({ viewport: { width, height }, debugMode, settings: sources }),
             ),
           ),
           debugMode,

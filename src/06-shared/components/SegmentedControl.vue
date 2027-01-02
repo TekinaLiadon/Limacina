@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
   panelId?: string
   idPrefix?: string
   disabled?: boolean
-  variant?: 'default' | 'compact' | 'icons'
+  variant?: 'default' | 'compact' | 'icons' | 'plain'
   stretch?: boolean
 }>(), {
   semantics: 'pressed',
@@ -80,6 +80,7 @@ const handleSegmentKeydown = (event: KeyboardEvent): void => {
     :class="{
       'segmented--compact': props.variant === 'compact',
       'segmented--icons': props.variant === 'icons',
+      'segmented--plain': props.variant === 'plain',
       'segmented--stretch': props.stretch,
     }"
     :role="props.semantics === 'tabs' ? 'tablist' : 'group'"
@@ -152,6 +153,33 @@ const handleSegmentKeydown = (event: KeyboardEvent): void => {
 
   &--compact &__item {
     padding: var(--space-4) var(--space-16);
+  }
+
+  &--plain {
+    gap: var(--space-4);
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+
+    .segmented__item {
+      width: var(--control-height-sm);
+      min-width: var(--control-height-sm);
+      height: var(--control-height-sm);
+      min-height: var(--control-height-sm);
+      padding: 0;
+      border-radius: var(--radius-card-lg);
+      background: transparent;
+
+      &:hover:not(:disabled, .segmented__item--active) {
+        background: transparent;
+      }
+
+      &.segmented__item--active {
+        background: var(--surface-light);
+        box-shadow: none;
+      }
+    }
   }
 
   &--icons &__item {

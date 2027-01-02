@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, type DOMWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAccountsStore } from '@/05-entities'
 import type { IconType } from '@/06-shared'
 import Spine from '../Spine.vue'
 
@@ -22,7 +24,6 @@ interface NavItem {
   icon: IconType
   isAvailable: boolean
   reason: string
-  nested: boolean
   kind: 'main' | 'label' | 'nested'
   badgeCount: number
   active: boolean
@@ -54,7 +55,6 @@ const buildItem = (overrides: Partial<NavItem> & Pick<NavItem, 'key' | 'label'>)
   icon: 'home',
   isAvailable: true,
   reason: '',
-  nested: false,
   kind: 'main',
   badgeCount: 0,
   active: false,
@@ -65,11 +65,11 @@ const NAV_ITEMS: NavItem[] = [
   buildItem({ key: 'home', label: 'Главная', routeName: 'Accounts', icon: 'home' }),
   buildItem({ key: 'mods', label: 'Моды', routeName: 'Mods', icon: 'puzzle', badgeCount: 2 }),
   buildItem({ key: 'settings-label', label: 'Настройки', icon: 'settings', kind: 'label' }),
-  buildItem({ key: 'launcher', label: 'Лаунчер', routeName: 'SettingsLauncher', icon: 'settings', kind: 'nested', nested: true }),
-  buildItem({ key: 'project', label: 'Проект', routeName: 'SettingsProject', icon: 'settings', kind: 'nested', nested: true }),
-  buildItem({ key: 'game', label: 'Игра', routeName: 'SettingsGame', icon: 'settings', kind: 'nested', nested: true }),
-  buildItem({ key: 'appearance', label: 'Внешний вид', routeName: 'SettingsSkin', icon: 'settings', kind: 'nested', nested: true }),
-  buildItem({ key: 'account', label: 'Аккаунт', routeName: 'SettingsAccount', icon: 'settings', kind: 'nested', nested: true }),
+  buildItem({ key: 'launcher', label: 'Лаунчер', routeName: 'SettingsLauncher', icon: 'settings', kind: 'nested' }),
+  buildItem({ key: 'project', label: 'Проект', routeName: 'SettingsProject', icon: 'settings', kind: 'nested' }),
+  buildItem({ key: 'game', label: 'Игра', routeName: 'SettingsGame', icon: 'settings', kind: 'nested' }),
+  buildItem({ key: 'appearance', label: 'Внешний вид', routeName: 'SettingsSkin', icon: 'settings', kind: 'nested' }),
+  buildItem({ key: 'account', label: 'Аккаунт', routeName: 'SettingsAccount', icon: 'settings', kind: 'nested' }),
   buildItem({ key: 'debug', label: 'Дебаг', routeName: 'Debug', icon: 'console' }),
 ]
 
@@ -79,17 +79,23 @@ const activeItems = (activeKey: string): NavItem[] =>
 const lockedItems = (key: string, reason: string): NavItem[] =>
   NAV_ITEMS.map((item): NavItem => (item.key === key ? { ...item, isAvailable: false, reason } : item))
 
-const mountSpine = (overrides: Partial<SpineProps> = {}) =>
-  mount(Spine, {
-    props: {
-      items: NAV_ITEMS,
-      project: PROJECT,
-      projectVersion: PROJECT_VERSION,
-      accountName: ACCOUNT_NAME,
-      projectDisplay: 'tile',
-      ...overrides,
-    } as never,
+const mountSpine = (overrides: Partial<SpineProps> = {}) => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const props = {
+    items: NAV_ITEMS,
+    project: PROJECT,
+    projectVersion: PROJECT_VERSION,
+    accountName: ACCOUNT_NAME,
+    projectDisplay: 'tile' as const,
+    ...overrides,
+  }
+  useAccountsStore().selectedUsername = props.accountName
+  return mount(Spine, {
+    props: props as never,
+    global: { plugins: [pinia] },
   })
+}
 
 const rows = (wrapper: ReturnType<typeof mountSpine>): DOMWrapper<Element>[] => wrapper.findAll('.nav-row')
 
@@ -113,7 +119,7 @@ afterEach((): void => {
 })
 
 describe('Spine structure', () => {
-  it('TC-12: is a nav labelled Главная навигация, 240 wide on app-bg with an 18px sheet shadow', () => {
+  it('TC-12: is a nav labelled Главная навигация, 240 wide on app-bg with a token sheet shadow', () => {
     const wrapper = mountSpine()
     const nav = wrapper.find('nav')
 
@@ -123,7 +129,7 @@ describe('Spine structure', () => {
     const style = styleSource()
     expect(style).toContain('width: var(--sidebar-width)')
     expect(style).toMatch(/background(?:-color)?:\s*var\(--app-bg\)/)
-    expect(style).toMatch(/box-shadow:[^;]*18px/)
+    expect(style).toMatch(/box-shadow:\s*calc\(var\(--space-16\)\s*\+\s*var\(--space-2\)\)/)
 
     wrapper.unmount()
   })
@@ -210,8 +216,8 @@ describe('Spine rhythm and project block', () => {
   it('TC-13: keeps the generator top paddings and the tight row tokens', () => {
     const style = styleSource()
 
-    expect(style).toMatch(/padding-top:\s*20px/)
-    expect(style).toMatch(/--tight[\s\S]*?padding-top:\s*12px/)
+    expect(style).toContain('--spine-nav-padding-top: var(--space-20)')
+    expect(style).toMatch(/&--tight\s*\{[\s\S]*?--spine-nav-padding-top: var\(--space-12\)/)
     expect(style).toContain('var(--nav-row-height)')
     expect(style).toContain('var(--nav-row-height-nested)')
     expect(style).toContain('var(--nav-row-height-tight)')
@@ -236,24 +242,25 @@ describe('Spine rhythm and project block', () => {
 
   it('TC-13: Дебаг starts 18 (12 in the tight rhythm) after the last nested row', () => {
     const style = styleSource()
-    const gap = Number(style.match(/gap:\s*var\(--space-(\d+)\)/)?.[1] ?? 0)
-    const afterNested = Number(style.match(/&--after-nested\s*\{\s*margin-top:\s*(\d+)px/)?.[1] ?? 0)
-    const afterNestedTight = Number(style.match(/&--tight &__row--after-nested\s*\{\s*margin-top:\s*(\d+)px/)?.[1] ?? 0)
+    const nav = style.match(/&__nav\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    const gap = Number(nav.match(/gap:\s*var\(--space-(\d+)\)/)?.[1] ?? 0)
+    const afterNested = style.match(/--spine-after-nested-gap:\s*calc\(var\(--space-(\d+)\)\s*\+\s*var\(--space-(\d+)\)\)/)
+    const afterNestedTight = style.match(/&--tight\s*\{[\s\S]*?--spine-after-nested-gap:\s*var\(--space-(\d+)\)/)
 
     expect(gap).toBe(4)
-    expect(gap + afterNested).toBe(18)
-    expect(gap + afterNestedTight).toBe(12)
+    expect(gap + Number(afterNested?.[1]) + Number(afterNested?.[2])).toBe(18)
+    expect(gap + Number(afterNestedTight?.[1])).toBe(12)
+    expect(style).toMatch(/&--after-nested\s*\{\s*margin-top:\s*var\(--spine-after-nested-gap\)/)
   })
 
   it('TC-13: the group heading sits at x 26 and is set as a strong heading, left aligned', () => {
     const style = styleSource()
     const heading = style.match(/&__group-title\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(heading).toContain('padding-left: 26px')
-    expect(heading).toContain('font-size: var(--text-body-sm)')
+    expect(heading).toContain('padding-left: calc(var(--space-24) + var(--space-2))')
+    expect(heading).toContain('@include mixins.text(body-sm, muted, left)')
     expect(heading).toContain('font-weight: var(--weight-semibold)')
-    expect(heading).toContain('color: var(--login-text-muted)')
-    expect(heading).toContain('text-align: left')
+    expect(heading).toContain('height: var(--spine-group-title-height)')
   })
 
   it('TC-13: the key display turns on the tight rhythm, the tile display does not', () => {
@@ -294,17 +301,20 @@ describe('Spine rhythm and project block', () => {
   it('TC-13: the styles carry the tile, key, inset, gap and footer offsets', () => {
     const style = styleSource()
 
-    for (const value of ['216px', '136px', '56px', '12px', '30px']) {
-      expect(style).toContain(value)
-    }
+    expect(style).toContain('var(--project-card-width)')
+    expect(style).toContain('var(--project-card-height)')
+    expect(style).toContain('--spine-project-tile-height: 136px')
+    expect(style).toContain('--spine-project-gap: 30px')
+    expect(style).toContain('margin: 0 var(--space-12) var(--spine-project-gap)')
   })
 
   it('TC-13: drops the native button border and highlights the whole tile accent ring while pressed', () => {
     const style = styleSource()
     const tile = style.match(/&__project-tile\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    const general = readSource('src/01-app/assets/general.scss')
 
-    expect(tile).toContain('border: none')
-    expect(tile).toMatch(/&:active\s*\{[^}]*inset 0 0 0 var\(--space-2\) var\(--login-accent\)/s)
+    expect(general).toMatch(/button\s*\{[^}]*border:\s*none/)
+    expect(tile).toMatch(/&:active\s*\{[^}]*var\(--ring-accent\)/s)
     expect(tile).not.toContain('outline: none')
   })
 
@@ -559,14 +569,14 @@ describe('Spine account footer', () => {
 
   it('TC-16: the footer sits 16 from the bottom with the tile 30 and the key 12 above it', () => {
     const style = styleSource()
-    const footer = style.match(/&__account\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    const shared = style.match(/&__project-key,\s*&__account\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
     const project = style.match(/&__project\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
     expect(style).toMatch(/padding-bottom:\s*var\(--space-16\)/)
-    expect(footer).toContain('height: 56px')
-    expect(footer).toContain('width: 216px')
-    expect(project).toContain('margin: 0 12px 30px')
-    expect(style).toMatch(/&--key\s*\{[\s\S]*?margin-bottom:\s*12px/)
+    expect(shared).toContain('height: var(--project-card-height)')
+    expect(shared).toContain('width: var(--project-card-width)')
+    expect(project).toContain('margin: 0 var(--space-12) var(--spine-project-gap)')
+    expect(style).toMatch(/&--key\s*\{[\s\S]*?margin-bottom:\s*var\(--space-12\)/)
   })
 
   it('TC-16: the footer swaps its icon between a logged-in account and the empty state', () => {
@@ -580,7 +590,7 @@ describe('Spine account footer', () => {
     expect(loggedInIcon.attributes('data-icon')).toBe('swap')
     expect(emptyIcon.attributes('data-icon')).toBe('chevron')
     expect(empty.find('.spine__account-cap').exists()).toBe(true)
-    expect(empty.find('.spine__account-cap svg').attributes('data-icon')).toBe('person')
+    expect(empty.find('.spine__account-cap .icon-stub').attributes('data-icon')).toBe('person')
 
     loggedIn.unmount()
     empty.unmount()
@@ -599,13 +609,13 @@ describe('Spine account footer', () => {
 
   it('TC-16: draws the footer as a surface-card at 12 radius with a border-subtle and the identicon square at 8', () => {
     const style = styleSource()
-    const footer = style.match(/&__account\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    const shared = style.match(/&__project-key,\s*&__account\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(footer).toContain('background: var(--surface-card)')
-    expect(footer).toContain('border: 1px solid var(--border-subtle)')
-    expect(footer).toContain('border-radius: var(--radius-card-lg)')
-    expect(footer).toContain('box-shadow: var(--elevation-card)')
-    expect(footer).toMatch(/border-radius:\s*var\(--radius-card\)/)
+    expect(shared).toContain('background: var(--surface-card)')
+    expect(shared).toContain('border: 1px solid var(--border-subtle)')
+    expect(shared).toContain('border-radius: var(--radius-card-lg)')
+    expect(shared).toContain('box-shadow: var(--elevation-card)')
+    expect(style).toContain('@include mixins.box(var(--avatar-size-sm), var(--radius-card), false)')
   })
 
   it('TC-16: the tile and the key emit open-project on click', async () => {

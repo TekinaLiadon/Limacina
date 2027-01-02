@@ -68,16 +68,17 @@ const downloadedLabel = computed((): string => {
   <PopupShell :visible="visible" title="Загрузка Java" panel-class="alt-java-popup" @close="emit('close')">
     <template v-if="!isDownloading">
       <div class="alt-java-popup__form">
-        <div class="alt-java-popup__field">
+        <Dropdown
+          v-if="distributions.length > 0"
+          v-model="selectedDistribution"
+          label="Вендор"
+          :options="dropdownOptions"
+          width="100%"
+        />
+        <div v-else class="alt-java-popup__field">
           <span class="alt-java-popup__label">Вендор</span>
-          <Dropdown
-            v-if="distributions.length > 0"
-            v-model="selectedDistribution"
-            :options="dropdownOptions"
-            width="100%"
-          />
           <Skeleton
-            v-else-if="isDistributionsLoading"
+            v-if="isDistributionsLoading"
             variant="line"
             height="var(--control-height)"
             aria-hidden="true"
@@ -93,9 +94,9 @@ const downloadedLabel = computed((): string => {
           </span>
         </div>
         <div class="alt-java-popup__field">
-          <span class="alt-java-popup__label">Версия Java</span>
           <Input
             v-model="versionInput"
+            label="Версия Java"
             placeholder="Авто (на основе MC)"
             hint="Пусто значит авто по версии Minecraft"
           />
@@ -165,12 +166,12 @@ const downloadedLabel = computed((): string => {
   --alt-java-popup-height: 336px;
 
   @include mixins.popup-card(var(--alt-java-popup-width));
+  @include mixins.scroll-area;
 
   display: flex;
   flex-direction: column;
   gap: var(--space-20);
   max-height: var(--alt-java-popup-height);
-  overflow-y: auto;
 
   &__form {
     display: flex;
@@ -179,51 +180,33 @@ const downloadedLabel = computed((): string => {
   }
 
   &__field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-    text-align: left;
+    @include mixins.field;
   }
 
   &__label {
-    font-size: var(--text-button);
-    line-height: var(--leading-button);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-secondary);
+    @include mixins.field-label;
   }
 
   &__dist {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
+    @include mixins.text(body-sm, primary, left);
+
     font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
-    text-align: left;
   }
 
   &__version {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
-    text-align: left;
+    @include mixins.text(caption, muted, left);
   }
 
   &__extract-hint {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
-    text-align: left;
+    @include mixins.text(caption, muted, left);
   }
 
   &__empty {
-    font-size: var(--text-body-sm);
-    color: var(--login-text-muted);
+    @include mixins.text(body-sm, muted);
   }
 
   &__version-error {
-    font-size: var(--text-caption);
-    color: var(--error);
-    text-align: left;
-    overflow-wrap: anywhere;
+    @include mixins.field-hint(error);
   }
 
   @include mixins.popup-actions('&__btn');
@@ -235,16 +218,13 @@ const downloadedLabel = computed((): string => {
   }
 
   &__phase {
-    font-size: var(--text-body-sm);
-    color: var(--login-text-muted);
-    text-align: left;
+    @include mixins.text(body-sm, muted, left);
   }
 
   &__downloaded {
-    font-size: var(--text-caption);
-    color: var(--login-text-secondary);
+    @include mixins.text(caption, secondary, left);
+
     font-variant-numeric: tabular-nums;
-    text-align: left;
   }
 }
 </style>

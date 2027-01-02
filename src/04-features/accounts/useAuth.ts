@@ -1,5 +1,14 @@
 import { computed, onMounted } from 'vue'
-import { useCoreStore, useNotificationStore, useAccountsStore, MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, isPasswordConfirmed, minLengthMessage, AUTH_LOGIN_TAB } from '@/05-entities'
+import {
+  useCoreStore,
+  useNotificationStore,
+  useAccountsStore,
+  MIN_LOGIN_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  isPasswordConfirmed,
+  minLengthHint,
+  AUTH_LOGIN_TAB,
+} from '@/05-entities'
 import { authLogin, authRegister, getErrorMessage } from '@/06-shared/api'
 import { captureProjectScope, refreshSession, reportError, storeBinding } from '@/06-shared'
 import { useAccountsList } from './useAccountsList'
@@ -16,12 +25,15 @@ export function useAuth() {
   const loginFormData = storeBinding(store, 'loginFormData')
   const registerFormData = storeBinding(store, 'registerFormData')
 
+  const isOffline = computed((): boolean => coreStore.isOfflineProject)
+
   const passwordsMatch = computed((): boolean =>
     isPasswordConfirmed(store.registerFormData.password, store.registerFormData.confirmPassword)
   )
 
   const isLoginValid = computed((): boolean => {
     if (!coreStore.currentProject) return false
+    if (isOffline.value) return store.loginFormData.username.trim().length >= MIN_LOGIN_LENGTH
     if (store.loginFormData.username.trim().length < MIN_LOGIN_LENGTH) return false
     return store.loginFormData.password.length >= MIN_PASSWORD_LENGTH
   })
@@ -36,16 +48,28 @@ export function useAuth() {
     )
   })
 
-  const registerLoginHint = computed((): string | null => {
-    const { login } = store.registerFormData
-    if (!login || login.trim().length >= MIN_LOGIN_LENGTH) return null
-    return `Логин: ${minLengthMessage(MIN_LOGIN_LENGTH)}`
+  const loginUsernameHint = computed((): string => {
+    const username = store.loginFormData.username.trim()
+    if (username === '' || username.length >= MIN_LOGIN_LENGTH) return ''
+    return minLengthHint('Логин', MIN_LOGIN_LENGTH)
   })
 
-  const registerPasswordHint = computed((): string | null => {
+  const loginPasswordHint = computed((): string => {
+    const { password } = store.loginFormData
+    if (password === '' || password.length >= MIN_PASSWORD_LENGTH) return ''
+    return minLengthHint('Пароль', MIN_PASSWORD_LENGTH)
+  })
+
+  const registerLoginHint = computed((): string => {
+    const { login } = store.registerFormData
+    if (!login || login.trim().length >= MIN_LOGIN_LENGTH) return ''
+    return minLengthHint('Логин', MIN_LOGIN_LENGTH)
+  })
+
+  const registerPasswordHint = computed((): string => {
     const { password } = store.registerFormData
-    if (!password || password.length >= MIN_PASSWORD_LENGTH) return null
-    return `Пароль: ${minLengthMessage(MIN_PASSWORD_LENGTH)}`
+    if (!password || password.length >= MIN_PASSWORD_LENGTH) return ''
+    return minLengthHint('Пароль', MIN_PASSWORD_LENGTH)
   })
 
   const loadSavedCredentials = (): void => {
@@ -147,12 +171,14 @@ export function useAuth() {
     logins,
     loginFormData,
     registerFormData,
+    isOffline,
     passwordsMatch,
     isLoginValid,
     isRegisterValid,
+    loginUsernameHint,
+    loginPasswordHint,
     registerLoginHint,
     registerPasswordHint,
-    submitLogin,
     handleLogin,
     handleRegister,
   }

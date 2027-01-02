@@ -10,7 +10,6 @@ import {
 import StepProgress from '@/03-widgets/tabs/login/StepProgress.vue'
 import SettingsRow from './SettingsRow.vue'
 
-
 const props = defineProps<{
   isChecking: boolean
   isCheckingNow: boolean
@@ -111,22 +110,21 @@ const failedCount = computed((): number => props.report?.failed.length ?? 0)
   --integrity-popup-height: 470px;
 
   @include mixins.popup-card(var(--integrity-popup-width));
+  @include mixins.scroll-area;
 
   display: flex;
   flex-direction: column;
   gap: var(--space-20);
   max-height: min(var(--integrity-popup-height), var(--integrity-popup-max-height));
-  overflow-y: auto;
 
   &__steps {
+    @include mixins.scroll-area;
+
     max-height: var(--integrity-steps-max-height);
-    overflow-y: auto;
   }
 
   &__summary {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    text-align: center;
+    @include mixins.text(body-sm, primary, center);
 
     &--ok {
       color: var(--login-text-primary);
@@ -142,11 +140,7 @@ const failedCount = computed((): number => props.report?.failed.length ?? 0)
   }
 
   &__stats {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
-    text-align: center;
+    @include mixins.text(body-sm, secondary, center);
   }
 
   &__error {
@@ -154,14 +148,12 @@ const failedCount = computed((): number => props.report?.failed.length ?? 0)
   }
 
   &__failed {
-    margin: 0;
+    @include mixins.text(mono, muted);
+
     padding: 0 0 0 var(--space-16);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    color: var(--login-text-muted);
     word-break: break-all;
   }
 

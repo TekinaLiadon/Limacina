@@ -1,6 +1,6 @@
 import type JSZip from 'jszip'
 import { readZipEntryText, type ZipReadBudget } from '../cpm-convert/cpmProjectZip'
-import { reportError } from '@/06-shared'
+import { isRecord, reportError } from '@/06-shared'
 import {
   isSkinLayer,
   type CPMAnimation,
@@ -39,10 +39,6 @@ export const VANILLA_POSES = [
 const INTERPOLATORS: CPMAnimationInterpolator[] = [
   'linear_loop', 'linear_single', 'poly_loop', 'poly_single', 'trig_loop', 'trig_single', 'no',
 ]
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' ? value : null

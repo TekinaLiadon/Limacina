@@ -9,30 +9,29 @@ const props = defineProps<{
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .ring-dot {
-  display: block;
-  width: var(--ring-dot-size);
-  height: var(--ring-dot-size);
-  flex-shrink: 0;
-  border-radius: var(--radius-circle);
+  @include mixins.box(var(--ring-dot-size));
+
   background: var(--surface-input);
   box-shadow: inset 0 0 0 var(--space-2) var(--border-strong);
 
   &--lit {
     background: var(--login-accent);
-    box-shadow: 0 0 0 var(--space-2) var(--surface-card), var(--elevation-small);
+    box-shadow: var(--ring-surface), var(--elevation-small);
   }
 
   &--error {
     background: var(--error);
-    box-shadow: inset 0 0 0 var(--space-2) var(--error-border);
+    box-shadow: var(--ring-error);
   }
 
   &--checking {
     border: var(--space-2) solid var(--login-accent);
     border-top-color: transparent;
     background: var(--surface-card);
-    box-shadow: 0 0 0 var(--space-2) var(--surface-card), var(--elevation-small);
+    box-shadow: var(--ring-surface), var(--elevation-small);
     animation: ring-dot-spin var(--duration-spin) var(--ease-in-out) infinite;
   }
 }

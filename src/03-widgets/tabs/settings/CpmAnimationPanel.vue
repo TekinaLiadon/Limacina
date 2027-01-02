@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Icon } from '@/06-shared'
+import { Icon, IconButton } from '@/06-shared'
 import CpmTabbedPanel from './CpmTabbedPanel.vue'
 import type { CpmTabbedPanelData } from './cpmTabbedPanel'
-import ToolIconButton from './ToolIconButton.vue'
 
 const props = defineProps<{
   data: CpmTabbedPanelData
@@ -45,26 +44,26 @@ const clearSelection = (): void => {
   >
     <template #actions>
       <div class="cpm-animation-panel__transport">
-        <ToolIconButton
+        <IconButton
           :label="isPlaying ? 'Пауза' : 'Воспроизвести'"
           :disabled="!hasAnimation"
           @click="emit('toggle-play')"
         >
           <Icon :type="isPlaying ? 'pause' : 'play'" />
-        </ToolIconButton>
-        <ToolIconButton
+        </IconButton>
+        <IconButton
           label="Повторять анимацию"
           :disabled="!hasAnimation"
           :aria-pressed="isLooped"
           @click="emit('toggle-loop')"
         >
           <Icon type="repeat" />
-        </ToolIconButton>
+        </IconButton>
         <span class="cpm-animation-panel__divider" aria-hidden="true" />
         <div class="cpm-animation-panel__speed">
-          <ToolIconButton label="Замедлить анимацию" icon="minus" :disabled="!canSpeedDown" @click="emit('speed-down')" />
+          <IconButton label="Замедлить анимацию" icon="minus" :disabled="!canSpeedDown" @click="emit('speed-down')" />
           <span class="cpm-animation-panel__speed-value">{{ speedLabel }}</span>
-          <ToolIconButton label="Ускорить анимацию" icon="plus" :disabled="!canSpeedUp" @click="emit('speed-up')" />
+          <IconButton label="Ускорить анимацию" icon="plus" :disabled="!canSpeedUp" @click="emit('speed-up')" />
         </div>
         <button
           class="cpm-animation-panel__clear"
@@ -111,25 +110,11 @@ const clearSelection = (): void => {
 
   &__clear {
     @include mixins.ghost-button(var(--radius-badge));
+    @include mixins.text(caption, muted);
+    @include mixins.interactive($hover: false);
 
     flex-shrink: 0;
-    padding: var(--space-4) var(--space-8);
-    font-size: var(--text-caption);
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-  }
-
-  &__transport .tool-icon-button[aria-pressed="true"] {
-    background: var(--accent-active-bg);
-    color: var(--accent-text);
+    padding: var(--pad-item);
   }
 }
 </style>

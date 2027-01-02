@@ -40,7 +40,7 @@ const emit = defineEmits<{
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: var(--space-16);
+    padding: var(--pad-card);
     text-align: center;
   }
 }

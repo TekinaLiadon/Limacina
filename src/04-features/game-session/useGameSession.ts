@@ -7,16 +7,18 @@ let latestHydrationId = 0
 let sessionEventCount = 0
 const gameSessionListeners = createSingletonListeners()
 
-const hydrateSessionState = async (): Promise<void> => {
+const hydrateSessionState = async (): Promise<boolean> => {
   const launchStore = useLaunchStore()
   const hydrationId = ++latestHydrationId
   const eventsAtHydrationStart = sessionEventCount
   try {
     const usernames = await getGameState()
-    if (hydrationId !== latestHydrationId || eventsAtHydrationStart !== sessionEventCount) return
+    if (hydrationId !== latestHydrationId || eventsAtHydrationStart !== sessionEventCount) return true
     launchStore.setGameSessions(usernames)
+    return true
   } catch (e: unknown) {
     reportError('Не удалось получить состояние игровой сессии', e)
+    return false
   }
 }
 
@@ -46,14 +48,14 @@ export const syncGameSession = (): Promise<void> => {
   return syncGameSessionPromise
 }
 
-export const resyncGameSession = async (): Promise<void> => {
+export const resyncGameSession = async (): Promise<boolean> => {
   await syncGameSession()
-  await hydrateSessionState()
+  return hydrateSessionState()
 }
 
 export function useGameSession(): {
   startGameSessionSync: () => Promise<void>
-  resyncGameSession: () => Promise<void>
+  resyncGameSession: () => Promise<boolean>
 } {
   return {
     startGameSessionSync: syncGameSession,

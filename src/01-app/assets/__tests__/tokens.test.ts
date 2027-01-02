@@ -84,6 +84,27 @@ const GLOBAL_ELEVATIONS: Record<string, string> = {
   '--elevation-raised': '0 8px 22px -4px rgb(0 0 0 / 70%)',
 }
 
+const PADDING_PRESETS: Record<string, string> = {
+  '--pad-item': 'var(--space-4) var(--space-12)',
+  '--pad-control': 'var(--space-8) var(--space-12)',
+  '--pad-card': 'var(--space-16)',
+  '--pad-panel': 'var(--space-20)',
+  '--pad-popup': 'var(--space-24)',
+}
+
+const COMPONENT_SIZES: Record<string, string> = {
+  '--control-height-xs': '28px',
+  '--project-card-width': '216px',
+  '--project-card-height': '56px',
+  '--window-button-width': '46px',
+}
+
+const RING_TOKENS: Record<string, string> = {
+  '--ring-accent': 'inset 0 0 0 var(--space-2) var(--login-accent)',
+  '--ring-error': 'inset 0 0 0 var(--space-2) var(--error-border)',
+  '--ring-surface': '0 0 0 var(--space-2) var(--surface-card)',
+}
+
 const LEGACY_RADII: Record<string, { card: string; modal: string }> = {
   'night-dark.scss': { card: '16px', modal: '16px' },
   'night-light.scss': { card: '16px', modal: '16px' },
@@ -151,10 +172,53 @@ describe('тени', () => {
   })
 })
 
+describe('пресеты, размеры и кольца', () => {
+  it('объявляет пресеты padding из шкалы space', () => {
+    expectTokens(globalTokens(), PADDING_PRESETS)
+  })
+
+  it('объявляет размеры компонентов', () => {
+    expectTokens(globalTokens(), COMPONENT_SIZES)
+  })
+
+  it('объявляет кольца акцента, ошибки и поверхности', () => {
+    expectTokens(globalTokens(), RING_TOKENS)
+  })
+
+  it('не дублирует имена токенов в colors.scss', () => {
+    const names = [...readSource('src/01-app/assets/colors.scss').matchAll(/--([a-z0-9-]+):/g)].map((match) => match[1] ?? '')
+
+    expect(names.length).toBeGreaterThan(0)
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('держит --elevation-inset во всех десяти темах', () => {
+    const themes = [
+      'default-dark',
+      'default-light',
+      'night-dark',
+      'night-light',
+      'lime-dark',
+      'lime-light',
+      'spark-dark',
+      'spark-light',
+      'monologue-dark',
+      'monologue-light',
+    ]
+
+    for (const theme of themes) {
+      expect(themeTokens(`${theme}.scss`).has('--elevation-inset'), theme).toBe(true)
+    }
+  })
+})
+
 const MODE_INDEPENDENT_TOKENS: string[] = [
   ...Object.keys(SHEET_SIZES).filter((name) => name !== '--radius-card' && name !== '--radius-modal'),
   ...Object.keys(SHEET_TYPOGRAPHY),
   ...Object.keys(MOTION_TOKENS),
+  ...Object.keys(PADDING_PRESETS),
+  ...Object.keys(COMPONENT_SIZES),
+  ...Object.keys(RING_TOKENS),
 ]
 
 describe('размеры от режима не зависят', () => {

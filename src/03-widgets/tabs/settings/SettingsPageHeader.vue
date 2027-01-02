@@ -38,14 +38,11 @@ withDefaults(defineProps<{
   }
 
   &__title {
-    @include mixins.title-typography;
+    @include mixins.text(title, primary);
   }
 
   &__subtitle {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-button);
-    color: var(--login-text-muted);
+    @include mixins.text(body-sm, muted);
   }
 
   &__actions {

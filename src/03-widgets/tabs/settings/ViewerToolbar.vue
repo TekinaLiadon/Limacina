@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Tooltip } from '@/06-shared'
+import { IconButton, Tooltip } from '@/06-shared'
 import { ELEVATION_MAX, ELEVATION_MIN, MIN_ZOOM_PERCENT, useViewerControls, zoomPercent } from './viewerControls'
-import ToolIconButton from './ToolIconButton.vue'
 
 const props = withDefaults(defineProps<{
   fullscreen?: boolean
@@ -34,7 +33,7 @@ const toggleAutoRotate = (): void => {
 
 <template>
   <div class="viewer-3d__pill">
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__pill-button"
       :size="32"
       label="Отдалить"
@@ -52,7 +51,7 @@ const toggleAutoRotate = (): void => {
         {{ percent }}%
       </button>
     </Tooltip>
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__pill-button"
       :size="32"
       label="Приблизить"
@@ -63,21 +62,21 @@ const toggleAutoRotate = (): void => {
   </div>
 
   <div class="viewer-3d__panel" role="toolbar" aria-label="Управление просмотром">
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       label="Повернуть влево"
       icon="rotate-left"
       @click="controls.rotateLeft"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       label="Повернуть вправо"
       icon="rotate-right"
       @click="controls.rotateRight"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       label="Повернуть вверх"
@@ -85,7 +84,7 @@ const toggleAutoRotate = (): void => {
       :disabled="!canRotateUp"
       @click="controls.rotateUp"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       label="Повернуть вниз"
@@ -93,23 +92,22 @@ const toggleAutoRotate = (): void => {
       :disabled="!canRotateDown"
       @click="controls.rotateDown"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
-      :class="{ 'tool-icon-button--active': controls.autoRotate.value }"
       :size="36"
       label="Автоповорот"
       icon="auto-rotate"
       :aria-pressed="controls.autoRotate.value"
       @click="toggleAutoRotate"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       label="Сбросить вид"
       icon="reset-view"
       @click="controls.resetView"
     />
-    <ToolIconButton
+    <IconButton
       class="viewer-3d__panel-button"
       :size="36"
       :label="fullscreenLabel"
@@ -120,6 +118,7 @@ const toggleAutoRotate = (): void => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
 @use './viewerPanel';
 
 .viewer-3d__pill {
@@ -132,27 +131,19 @@ const toggleAutoRotate = (): void => {
 
 .viewer-3d__pill-button {
   &--percent {
+    @include mixins.text(mono, primary);
+    @include mixins.interactive($disabled: false);
+
     display: inline-flex;
     align-items: center;
     justify-content: center;
     height: var(--control-height-sm);
     min-width: var(--viewer-percent-min-width);
     padding: 0 var(--space-4);
-    border: none;
     border-radius: var(--radius-card);
-    background: transparent;
-    font-family: var(--font-body);
-    font-size: var(--text-mono);
-    line-height: var(--leading-mono);
     font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
     transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
-
-    &:hover {
-      background: var(--surface-hover);
-    }
   }
 }
 </style>

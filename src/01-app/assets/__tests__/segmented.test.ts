@@ -72,7 +72,7 @@ const horizontalPadding = (body: string): string => {
 }
 
 describe('segmented mixins', () => {
-  it('builds the segment body as a 4px padded pill on surface-light with a border-subtle ring', () => {
+  it('builds the segment body as a 4px padded pill on surface-light with an elevation-inset ring', () => {
     const base = compiledBase('@include m.segmented;')
 
     expect(property(base.body, 'display')).toBe('flex')
@@ -80,7 +80,7 @@ describe('segmented mixins', () => {
     expect(property(base.body, 'padding')).toBe('var(--space-4)')
     expect(property(base.body, 'border-radius')).toBe('var(--radius-pill)')
     expect(property(base.body, 'background')).toBe('var(--surface-light)')
-    expect(hasRing(base.body, 'var(--border-subtle)')).toBe(true)
+    expect(hasRing(base.body, 'var(--elevation-inset)')).toBe(true)
   })
 
   it('gives the item the 32px control height so the padded body totals 40', () => {
@@ -102,7 +102,7 @@ describe('segmented mixins', () => {
     expect(property(base.body, 'min-width')).toBe('72px')
   })
 
-  it('renders the active segment pressed on surface-active with a border-subtle ring', () => {
+  it('renders the active segment pressed on surface-active with an elevation-inset ring', () => {
     const active = parseRules(compile('@include m.segmented-item;')).find((rule) =>
       rule.selector === '.harness--active',
     )
@@ -110,7 +110,7 @@ describe('segmented mixins', () => {
 
     expect(property(active.body, 'background')).toBe('var(--surface-active)')
     expect(property(active.body, 'color')).toBe('var(--login-text-primary)')
-    expect(hasRing(active.body, 'var(--border-subtle)')).toBe(true)
+    expect(hasRing(active.body, 'var(--elevation-inset)')).toBe(true)
   })
 
   it('reserves 8 plus 20 for the counter and swaps its surface with the active segment', () => {
@@ -160,14 +160,14 @@ describe('segmented mixins', () => {
     expect(mouse.some((rule) => (property(rule.body, 'outline') ?? '').includes('var(--focus-ring)'))).toBe(false)
   })
 
-  it('keeps the active segment surface-active with its border-subtle ring while it holds focus', () => {
+  it('keeps the active segment surface-active with its elevation-inset ring while it holds focus', () => {
     const rules = parseRules(compile('@include m.segmented-item;'))
     const active = rules.find((rule) => rule.selector === '.harness--active')
     const focused = rules.filter((rule) => rule.selector.includes(':focus-visible'))
     if (!active) throw new Error('Правило активного сегмента не найдено')
 
     expect(property(active.body, 'background')).toBe('var(--surface-active)')
-    expect(hasRing(active.body, 'var(--border-subtle)')).toBe(true)
+    expect(hasRing(active.body, 'var(--elevation-inset)')).toBe(true)
 
     const hovered = rules.filter((rule) => rule.selector.startsWith('.harness:hover'))
     expect(hovered).toHaveLength(1)
@@ -202,7 +202,7 @@ describe('segmented mixins', () => {
     const base = compiledBase('@include m.switch-pill;')
 
     expect(property(base.body, 'background')).toBe('var(--surface-light)')
-    expect(hasRing(base.body, 'var(--border-subtle)')).toBe(true)
+    expect(hasRing(base.body, 'var(--elevation-inset)')).toBe(true)
     expect(css).toContain('var(--surface-hover)')
     expect(css).toContain('var(--surface-active)')
     expect(css).toContain('var(--accent-active-bg)')

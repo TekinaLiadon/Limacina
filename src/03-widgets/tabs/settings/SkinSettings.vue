@@ -11,6 +11,7 @@ import {
 } from '@/06-shared'
 import { useOfflineSkinSettings } from '@/04-features'
 
+import EmptyState from '@/03-widgets/common/EmptyState.vue'
 import SettingsSection from './SettingsSection.vue'
 import SkinViewer from './SkinViewer.vue'
 import UserContentList from './UserContentList.vue'
@@ -73,7 +74,7 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
           >
             <span>Загрузка скина...</span>
           </div>
-          <div v-else-if="props.active" role="group" aria-label="Просмотр скина">
+          <div v-else-if="props.active" class="skin-settings__frame" role="group" aria-label="Просмотр скина">
             <Viewer3D :empty="!hasSkin" fullscreen-label="Просмотр скина">
               <SkinViewer
                 v-if="hasSkin"
@@ -81,7 +82,7 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
                 :slim="modelMode === 'slim'"
                 @load-error="setTextureError"
               />
-              <span v-else class="skin-settings__viewer-empty">Скин не выбран</span>
+              <EmptyState v-else class="skin-settings__viewer-empty" title="Скин не выбран" />
             </Viewer3D>
           </div>
         </div>
@@ -161,10 +162,12 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
-@use '@/01-app/assets/breakpoints';
+
+$skin-two-column-min: 900px;
 
 .skin-settings {
   position: relative;
+  container-type: inline-size;
 
   &__drop-overlay {
     @include mixins.drop-overlay;
@@ -172,31 +175,39 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
 
   &__body {
     display: grid;
-    grid-template-columns: var(--settings-column-width) minmax(0, 1fr);
-    gap: var(--space-20);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-24);
     align-items: start;
+    width: 100%;
+    max-width: var(--skin-viewer-width);
+    margin-inline: auto;
   }
 
   &__viewer {
+    position: relative;
     width: 100%;
+    aspect-ratio: var(--skin-viewer-aspect-ratio);
+  }
+
+  &__frame {
+    position: absolute;
+    inset: 0;
+
+    .viewer-3d,
+    .skin-viewer__canvas {
+      height: 100%;
+    }
   }
 
   &__viewer-loading {
     @include mixins.subtle-card;
+    @include mixins.text(body-sm, muted);
 
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    height: var(--viewer-height);
-    color: var(--login-text-muted);
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-  }
-
-  &__viewer-empty {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
   }
 
   &__side {
@@ -207,11 +218,7 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
   }
 
   &__list-title {
-    font-family: var(--font-display);
-    font-size: var(--text-heading-xs);
-    line-height: var(--leading-heading-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-xs, primary);
   }
 
   &__actions {
@@ -229,14 +236,10 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
 
   &__notice {
     @include mixins.notice(accent);
-
-    margin: 0;
   }
 
   &__error {
     @include mixins.error-box;
-
-    margin: 0;
   }
 
   &__model {
@@ -253,9 +256,11 @@ const handleActivateItem = (item: UserContentItem): Promise<void> =>
     @include mixins.caption-hint(left);
   }
 
-  @include breakpoints.media-under-md {
-    &__body {
-      grid-template-columns: minmax(0, 1fr);
+  @container (min-width: #{$skin-two-column-min}) {
+    .skin-settings__body {
+      grid-template-columns: var(--skin-viewer-width) minmax(0, 1fr);
+      max-width: none;
+      margin-inline: 0;
     }
   }
 }

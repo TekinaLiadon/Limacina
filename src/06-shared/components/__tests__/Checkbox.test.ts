@@ -88,8 +88,8 @@ describe('Checkbox', () => {
     expect(checkIconSource).toContain('var(--text-on-accent)')
   })
 
-  it('rings the unchecked box with border-subtle and strengthens the ring on hover', () => {
-    expect(visualStyles).toContain('var(--border-subtle)')
+  it('rings the unchecked box with the elevation inset and strengthens the ring on hover', () => {
+    expect(visualStyles).toContain('var(--elevation-inset)')
     expect(visualStyles).toContain('var(--border-strong)')
   })
 

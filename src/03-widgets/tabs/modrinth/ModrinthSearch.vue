@@ -17,16 +17,6 @@ const emit = defineEmits<{
   search: []
 }>()
 
-const sortOptions = MODRINTH_SORTS.map((option) => ({
-  title: option.label,
-  value: option.value,
-}))
-
-const categoryOptions = MODRINTH_CATEGORIES.map((option) => ({
-  title: option.label,
-  value: option.value,
-}))
-
 const sortLabelId = useId()
 </script>
 
@@ -45,7 +35,7 @@ const sortLabelId = useId()
         @keydown.enter="emit('search')"
       />
       <Button
-        class="btn-primary modrinth-search__submit"
+        class="modrinth-search__submit"
         :is-loading="props.isSearching"
         @click="emit('search')"
       >
@@ -58,7 +48,7 @@ const sortLabelId = useId()
         <Dropdown
           :model-value="props.sort"
           class="modrinth-search__sort-select"
-          :options="sortOptions"
+          :options="MODRINTH_SORTS"
           :aria-labelledby="sortLabelId"
           width="var(--filter-control-width)"
           @update:model-value="emit('update:sort', $event)"
@@ -67,7 +57,7 @@ const sortLabelId = useId()
       <MultiSelect
         :model-value="props.categories"
         class="modrinth-search__categories"
-        :options="categoryOptions"
+        :options="MODRINTH_CATEGORIES"
         placeholder="Категории"
         width="var(--filter-control-width)"
         clearable
@@ -100,7 +90,7 @@ const sortLabelId = useId()
   &__input {
     @include mixins.search-field-input;
 
-    flex: 1 1 auto;
+    flex: 0 1 calc(var(--filter-control-width) * 2);
     min-width: 0;
   }
 
@@ -123,10 +113,9 @@ const sortLabelId = useId()
   }
 
   &__sort-prefix {
+    @include mixins.text(body-sm, muted);
+
     flex-shrink: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
     white-space: nowrap;
   }
 

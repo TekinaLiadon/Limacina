@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import type { ViewerControls } from '@/06-shared'
+import { IconButton, type ViewerControls } from '@/06-shared'
 import ViewerToolbar from '../ViewerToolbar.vue'
-import ToolIconButton from '../ToolIconButton.vue'
 import { ELEVATION_MAX, ELEVATION_MIN, provideViewerControls } from '../viewerControls'
 
 interface ToolbarOptions {
@@ -186,7 +185,8 @@ describe('ViewerToolbar tool panel', () => {
     expect(controls.autoRotate.value).toBe(true)
     const pressed = findButton(wrapper, 'Автоповорот')
     expect(pressed.attributes('aria-pressed')).toBe('true')
-    expect(pressed.classes().some((name) => name.endsWith('--active'))).toBe(true)
+    expect(pressed.classes()).toContain('icon-button')
+    expect(pressed.classes()).not.toContain('tool-icon-button--active')
   })
 
   it('disables the tilt tools at the elevation bounds', () => {
@@ -233,9 +233,9 @@ describe('ViewerToolbar tool panel', () => {
     expect(wrapper.findComponent(ViewerToolbar).emitted('toggle-fullscreen')).toHaveLength(1)
   })
 
-  it('feeds every tool through the ToolIconButton icon registry', () => {
+  it('feeds every tool through the IconButton icon registry', () => {
     const wrapper = mountPanel()
-    const icons = wrapper.findAllComponents(ToolIconButton).map((button) => button.props('icon'))
+    const icons = wrapper.findAllComponents(IconButton).map((button) => button.props('icon'))
 
     expect(icons).toEqual([
       'minus',
@@ -252,7 +252,7 @@ describe('ViewerToolbar tool panel', () => {
 
   it('uses the collapse icon while fullscreen', () => {
     const { wrapper } = mountToolbar({ fullscreen: true })
-    const icons = wrapper.findAllComponents(ToolIconButton).map((button) => button.props('icon'))
+    const icons = wrapper.findAllComponents(IconButton).map((button) => button.props('icon'))
 
     expect(icons).toContain('collapse')
     expect(icons).not.toContain('fullscreen')

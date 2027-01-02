@@ -22,18 +22,30 @@ const compiledStyle = (): string => {
 }
 
 const ruleBody = (css: string, selector: string): string => {
-  const start = css.indexOf(`${selector} {`)
-  if (start < 0) throw new Error(`Правило ${selector} не найдено в скомпилированных стилях`)
-  const open = css.indexOf('{', start)
-  let depth = 0
-  for (let index = open; index < css.length; index += 1) {
-    if (css[index] === '{') depth += 1
-    if (css[index] === '}') {
-      depth -= 1
-      if (depth === 0) return css.slice(open + 1, index)
+  const bodies: string[] = []
+  let from = 0
+  while (from < css.length) {
+    const start = css.indexOf(`${selector} {`, from)
+    if (start < 0) break
+    const open = css.indexOf('{', start)
+    let depth = 0
+    let end = -1
+    for (let index = open; index < css.length; index += 1) {
+      if (css[index] === '{') depth += 1
+      if (css[index] === '}') {
+        depth -= 1
+        if (depth === 0) {
+          end = index
+          break
+        }
+      }
     }
+    if (end < 0) throw new Error(`Правило ${selector} не закрыто`)
+    bodies.push(css.slice(open + 1, end))
+    from = end + 1
   }
-  throw new Error(`Правило ${selector} не закрыто`)
+  if (bodies.length === 0) throw new Error(`Правило ${selector} не найдено в скомпилированных стилях`)
+  return bodies.join('\n')
 }
 
 const declarations = (body: string): string => body.split('{')[0] ?? ''

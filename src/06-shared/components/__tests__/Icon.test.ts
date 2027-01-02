@@ -89,7 +89,7 @@ describe('inline control icon geometry', () => {
 })
 
 
-const STROKE_ICON_TYPES = ['copy', 'trash', 'upload', 'download', 'refresh', 'lock', 'search', 'moon', 'sun'] as const
+const STROKE_ICON_TYPES = ['copy', 'trash', 'upload', 'download', 'refresh', 'lock', 'search', 'moon', 'sun', 'swap', 'user', 'folder'] as const
 const FILLED_ICON_TYPES = ['play', 'pause', 'stop'] as const
 
 describe('semantic control icons', () => {
@@ -131,6 +131,7 @@ const STROKE_PRIMITIVES = [
   'Copy',
   'Cross',
   'Download',
+  'Folder',
   'Fullscreen',
   'Lock',
   'Minus',
@@ -147,8 +148,10 @@ const STROKE_PRIMITIVES = [
   'RotateUp',
   'Search',
   'Sun',
+  'Swap',
   'Trash',
   'Upload',
+  'User',
 ]
 
 describe('stroke svg primitives', () => {

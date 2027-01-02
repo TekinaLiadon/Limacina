@@ -30,7 +30,8 @@ describe('ThemeModeToggle', () => {
     const controlProps = control.vm.$props as unknown as Record<string, unknown>
     expect(controlProps.variant).toBe('compact')
     expect(controlProps.ariaLabel).toBe('Режим темы')
-    expect(control.classes().sort()).toEqual(['segmented', 'segmented--compact', 'theme-mode-toggle', 'theme-mode-toggle--labels'])
+    expect(control.classes().sort()).toEqual(['segmented', 'segmented--compact', 'theme-mode-toggle'])
+    expect(control.classes()).not.toContain('theme-mode-toggle--labels')
 
     wrapper.unmount()
   })
@@ -97,11 +98,15 @@ describe('ThemeModeToggle', () => {
     wrapper.unmount()
   })
 
-  it('renders icon segments for the icons variant', () => {
+  it('renders icon segments on the plain variant for the icons variant', () => {
     const wrapper = mountToggle('icons')
 
-    expect(wrapper.find('.segmented').classes()).toContain('segmented--icons')
+    const control = wrapper.findComponent(SegmentedControl)
+    const controlProps = control.vm.$props as unknown as Record<string, unknown>
+    expect(controlProps.variant).toBe('plain')
+    expect(wrapper.find('.segmented').classes()).toContain('segmented--plain')
     expect(wrapper.findAll('svg.icon')).toHaveLength(2)
+    expect(wrapper.findAll('svg.theme-mode-toggle__icon')).toHaveLength(2)
     expect(wrapper.find('button[aria-label="Тёмная тема"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="Светлая тема"]').exists()).toBe(true)
     expect(wrapper.findAll('[role="tooltip"]').map((bubble) => bubble.text())).toEqual(['Тёмная тема', 'Светлая тема'])

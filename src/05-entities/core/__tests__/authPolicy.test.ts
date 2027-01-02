@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, isPasswordConfirmed, minLengthMessage } from '../authPolicy'
+import { MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, isPasswordConfirmed, minLengthHint, minLengthMessage } from '../authPolicy'
 
 describe('minLengthMessage', () => {
   it('builds the requirement from the actual minimums', () => {
@@ -17,6 +17,13 @@ describe('minLengthMessage', () => {
     expect(minLengthMessage(12)).toBe('минимум 12 символов')
     expect(minLengthMessage(14)).toBe('минимум 14 символов')
     expect(minLengthMessage(21)).toBe('минимум 21 символ')
+  })
+})
+
+describe('minLengthHint', () => {
+  it('prefixes the field label to the shared minimum-length message', () => {
+    expect(minLengthHint('Логин', MIN_LOGIN_LENGTH)).toBe('Логин: минимум 4 символа')
+    expect(minLengthHint('Пароль', MIN_PASSWORD_LENGTH)).toBe('Пароль: минимум 6 символов')
   })
 })
 

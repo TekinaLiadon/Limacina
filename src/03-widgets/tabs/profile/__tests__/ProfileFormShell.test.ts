@@ -490,6 +490,32 @@ describe('ProfileFormShell', () => {
     wrapper.unmount()
   })
 
+  it('TC-18: shows version load errors through the dropdown hint and marks the field invalid', () => {
+    const wrapper = mount(OfflineProfileForm, {
+      props: offlineProps({
+        mcVersionsError: 'Не удалось загрузить версии Minecraft',
+        loaderVersionsError: 'Не удалось загрузить версии загрузчика',
+      }),
+    })
+
+    const dropdowns = wrapper.findAll('.offline-profile .dropdown')
+    const hints = wrapper.findAll('.offline-profile .dropdown__hint--error')
+    const invalid = dropdowns.filter((dropdown) => dropdown.find('.dropdown__hint--error').exists())
+
+    expect(hints.map((hint) => hint.text())).toEqual([
+      'Не удалось загрузить версии Minecraft',
+      'Не удалось загрузить версии загрузчика',
+    ])
+    invalid.forEach((dropdown, index) => {
+      const control = dropdown.get('[role="combobox"]')
+      const hint = hints[index]
+      expect(control.attributes('aria-invalid')).toBe('true')
+      expect(control.attributes('aria-describedby')).toBe(hint?.attributes('id'))
+    })
+
+    wrapper.unmount()
+  })
+
   it('TC-5: disables Add for an empty server address and enables it after typing', async () => {
     const wrapper = mount(AddProfileTab, { props: { embedded: false } })
     const add = (): DOMWrapper<HTMLButtonElement> => buttonByText(wrapper, 'Добавить')

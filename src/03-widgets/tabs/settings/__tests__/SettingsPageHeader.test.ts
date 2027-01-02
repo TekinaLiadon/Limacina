@@ -166,11 +166,7 @@ describe('SettingsSection card', () => {
   it('sets the card heading in the heading typography instead of the eyebrow', () => {
     const title = block(sectionSource, '&__title')
 
-    expect(title).toMatch(/font-size:\s*var\(--text-heading-xs\)/)
-    expect(title).toMatch(/line-height:\s*var\(--leading-heading-xs\)/)
-    expect(title).toMatch(/font-weight:\s*var\(--weight-semibold\)/)
-    expect(title).toMatch(/font-family:\s*var\(--font-display\)/)
-    expect(title).toMatch(/color:\s*var\(--login-text-primary\)/)
+    expect(title).toContain('@include mixins.text(heading-xs, primary)')
     expect(title).not.toContain('mixins.eyebrow')
   })
 })

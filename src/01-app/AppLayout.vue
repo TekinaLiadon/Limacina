@@ -3,14 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAccountsStore, useCoreStore, useModrinthUpdatesStore, useServerStore } from '@/05-entities'
 import { useEscape } from '@/06-shared'
-import { resolveNavigation, useAccountsPage, useProjectSwitch, provideShellMenus, useSettingsNav, type NavigationInput, type NavigationItem, type NavigationState } from '@/04-features'
+import { resolveNavigation, useAccounts, useProjectSwitch, provideShellMenus, useSettingsNav, type ActiveNavigationItem, type NavigationInput, type NavigationItem, type NavigationState } from '@/04-features'
 import { AccountMenu, BottomBar, NoProjectsState, ProjectMenu, ServerUnavailableBanner, Spine, Titlebar } from '@/03-widgets'
-
-const props = defineProps<{
-  showDebug?: boolean
-}>()
-
-type ActiveNavigationItem = NavigationItem & { active: boolean }
 
 const APPEARANCE_ROUTES: string[] = ['SettingsSkin', 'SettingsModel']
 const SETTINGS_TAB_KEY = 'settings'
@@ -29,7 +23,7 @@ const serverStore = useServerStore()
 const modrinthUpdatesStore = useModrinthUpdatesStore()
 const { items: settingsNavItems } = useSettingsNav()
 const { selectProject } = useProjectSwitch()
-const { logins, handleSelect, handleDeleteAccount, showLoginForm, loadAccounts } = useAccountsPage({ withReadiness: false, autoInit: false })
+const { logins, handleSelect, handleDeleteAccount, showLoginForm, loadAccounts } = useAccounts({ autoInit: false })
 
 const width = ref<number>(window.innerWidth)
 const height = ref<number>(window.innerHeight)
@@ -47,11 +41,10 @@ const projectMenuRef = ref<{ focus?: () => void } | null>(null)
 let underLgQuery: MediaQueryList | null = null
 let menuAnchor: HTMLElement | null = null
 
-const debugMode = computed((): boolean => props.showDebug === true || (coreStore.launcherConfig?.debugMode ?? false))
+const debugMode = computed((): boolean => coreStore.launcherConfig?.debugMode ?? false)
 
 const navigationInput = computed((): NavigationInput => ({
   viewport: { width: width.value, height: height.value },
-  routeName: route.name as string,
   debugMode: debugMode.value,
   settings: settingsNavItems.value,
   modsUpdatesCount: modrinthUpdatesStore.updateCount,
@@ -323,7 +316,6 @@ onBeforeUnmount((): void => {
         class="app-layout__menu"
         :accounts="logins"
         :selected="accountsStore.currentUsername"
-        :direction="accountDirection"
         :style="menuStyle(accountAnchor, accountDirection, 'right')"
         @open-account="selectAccount"
         @delete-account="deleteAccountEntry"
@@ -335,7 +327,6 @@ onBeforeUnmount((): void => {
         class="app-layout__menu"
         :projects="coreStore.projects"
         :current="coreStore.currentProject"
-        :direction="projectDirection"
         :server-online="serverStore.isServerReachable === true"
         :offline-profile="coreStore.isOfflineProject"
         :style="menuStyle(projectAnchor, projectDirection, 'left')"

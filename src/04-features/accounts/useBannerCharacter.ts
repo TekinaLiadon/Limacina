@@ -3,7 +3,6 @@ import {
   useAccountsStore,
   useCoreStore,
   useFiguraStore,
-  type CPMData,
 } from '@/05-entities'
 import { reportError, useAsyncRaceGuard, type UserContentItem } from '@/06-shared'
 import {
@@ -15,16 +14,12 @@ import {
 } from '@/06-shared/api'
 import { parseFiguraModel } from '@/04-features/figura/figuraParser'
 import type { FiguraViewerSource } from '@/04-features/figura/useFiguraViewer'
+import { createPreviewBlobHolder } from '@/04-features/user-content/previewUrls'
 
 interface BannerCharacterSkinSource {
   kind: 'skin'
   url: string
   slim: boolean
-}
-
-interface BannerCharacterCpmSource {
-  kind: 'cpm'
-  data: CPMData
 }
 
 interface BannerCharacterFiguraSource {
@@ -34,12 +29,10 @@ interface BannerCharacterFiguraSource {
 
 export type BannerCharacterSource =
   | BannerCharacterSkinSource
-  | BannerCharacterCpmSource
   | BannerCharacterFiguraSource
 
 export interface BannerCharacterApi {
   source: Ref<BannerCharacterSource | null>
-  isLoading: Ref<boolean>
 }
 
 const FIGURA_LOAD_ERROR = 'Не удалось прочитать аватар Figura'
@@ -49,36 +42,36 @@ const OFFLINE_SKIN_LOAD_ERROR = 'Не удалось прочитать скин
 export function useBannerCharacter(
   username: Ref<string>,
   offline: Ref<boolean>,
-  selectedCpmModel: Ref<CPMData | null> = ref<CPMData | null>(null),
 ): BannerCharacterApi {
   const coreStore = useCoreStore()
   const accountsStore = useAccountsStore()
   const figuraStore = useFiguraStore()
 
   const source = ref<BannerCharacterSource | null>(null)
-  const isLoading = ref<boolean>(false)
   const guard = useAsyncRaceGuard()
-  let skinUrl: string | null = null
+  let pendingSlim = false
 
-  const releaseSkinUrl = (): void => {
-    if (skinUrl === null) return
-    URL.revokeObjectURL(skinUrl)
-    skinUrl = null
-  }
+  const previews = createPreviewBlobHolder({
+    getCurrentUrl: (): string => (source.value?.kind === 'skin' ? source.value.url : ''),
+    applyCurrentUrl: (url: string): void => {
+      source.value = { kind: 'skin', url, slim: pendingSlim }
+    },
+    clearCurrentUrl: (): void => {
+      source.value = null
+    },
+  })
 
   const clearSource = (): void => {
-    releaseSkinUrl()
-    source.value = null
+    previews.releaseCurrent()
   }
 
   const showSkin = (bytes: Uint8Array, slim: boolean): void => {
-    releaseSkinUrl()
     if (bytes.length === 0) {
-      source.value = null
+      clearSource()
       return
     }
-    skinUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
-    source.value = { kind: 'skin', url: skinUrl, slim }
+    pendingSlim = slim
+    previews.adopt(URL.createObjectURL(new Blob([bytes], { type: 'image/png' })))
   }
 
   const activeSkin = (skins: UserContentItem[]): UserContentItem | null =>
@@ -131,28 +124,18 @@ export function useBannerCharacter(
 
   const load = async (): Promise<void> => {
     const generation = guard.next()
-    const cpm = selectedCpmModel.value
-    if (cpm !== null) {
-      releaseSkinUrl()
-      source.value = { kind: 'cpm', data: cpm }
-      isLoading.value = false
-      return
-    }
-
     const project = coreStore.currentProject
     const figuraName = figuraStore.selectedName
     if (project && figuraName !== null) {
       const figura = await readFigura(generation, project, figuraName)
       if (!guard.isCurrent(generation)) return
       if (figura !== null) {
-        releaseSkinUrl()
+        previews.releaseCurrent()
         source.value = figura
-        isLoading.value = false
         return
       }
     }
 
-    isLoading.value = true
     try {
       if (offline.value) {
         if (project) await loadOfflineSkin(generation, project)
@@ -164,8 +147,6 @@ export function useBannerCharacter(
       if (!guard.isCurrent(generation)) return
       clearSource()
       reportError(offline.value ? OFFLINE_SKIN_LOAD_ERROR : ACCOUNT_SKIN_LOAD_ERROR, e)
-    } finally {
-      if (guard.isCurrent(generation)) isLoading.value = false
     }
   }
 
@@ -173,7 +154,6 @@ export function useBannerCharacter(
     () => [
       username.value,
       offline.value,
-      selectedCpmModel.value,
       figuraStore.selectedName,
       coreStore.currentProject,
       accountsStore.session,
@@ -186,8 +166,8 @@ export function useBannerCharacter(
 
   onBeforeUnmount(() => {
     guard.cancel()
-    releaseSkinUrl()
+    previews.releaseCurrent()
   })
 
-  return { source, isLoading }
+  return { source }
 }

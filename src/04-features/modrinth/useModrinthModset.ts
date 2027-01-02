@@ -56,8 +56,6 @@ export function useModrinthModset(
   const previewGuard = useAsyncRaceGuard()
   const confirmGuard = useAsyncRaceGuard()
 
-  const isBusy = computed((): boolean => isConfirming.value)
-
   const extraMods = computed((): ModrinthInstalledMod[] => {
     const preview = importPreview.value
     if (preview === null) return []
@@ -219,7 +217,6 @@ export function useModrinthModset(
     importReport,
     isExporting,
     isConfirming,
-    isBusy,
     removeMissing,
     extraMods,
     actionError,

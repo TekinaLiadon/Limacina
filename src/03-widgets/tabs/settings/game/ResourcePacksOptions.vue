@@ -82,10 +82,7 @@ const togglePack = (packId: string): void => {
     }
   }
 
-  &__empty {
-    @include mixins.caption-hint(left);
-  }
-
+  &__empty,
   &__hint {
     @include mixins.caption-hint(left);
   }

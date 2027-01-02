@@ -24,7 +24,6 @@ type InstalledProps = {
   updates: Record<string, string>
   installingId: string | null
   isLoading: boolean
-  isOpeningFolder: boolean
   isCheckingUpdates: boolean
   isExporting: boolean
   actionError: string
@@ -38,7 +37,6 @@ const mountInstalled = (overrides: Partial<InstalledProps> = {}) =>
       updates: {},
       installingId: null,
       isLoading: false,
-      isOpeningFolder: false,
       isCheckingUpdates: false,
       isExporting: false,
       actionError: '',
@@ -68,7 +66,6 @@ const alertsWith = (wrapper: InstalledWrapper, text: string) =>
 describe('ModrinthInstalled', () => {
   it('TC-7: locks the update check and set save while nothing is installed', () => {
     const empty = mountInstalled()
-    expect(button(empty, 'Открыть папку модов')?.attributes('disabled')).toBeUndefined()
     expect(button(empty, 'Проверить обновления')?.attributes('disabled')).toBeDefined()
     expect(button(empty, 'Сохранить набор')?.attributes('disabled')).toBeDefined()
     expect(button(empty, 'Импортировать набор')?.attributes('disabled')).toBeUndefined()
@@ -102,7 +99,6 @@ describe('ModrinthInstalled', () => {
 
     expect(wrapper.findAll('.modrinth-row')).toHaveLength(5)
     expect(normalizedText(wrapper)).not.toContain('Пока ничего не установлено')
-    expect(button(wrapper, 'Открыть папку модов')).toBeDefined()
     expect(button(wrapper, 'Проверить обновления')).toBeDefined()
     expect(button(wrapper, 'Сохранить набор')).toBeDefined()
     expect(button(wrapper, 'Импортировать набор')).toBeDefined()
@@ -169,7 +165,7 @@ describe('ModrinthInstalled', () => {
     expect(lithiumRow?.findAll('button').find((node) => node.text().trim() === 'Обновить')?.attributes('disabled')).toBeDefined()
     expect(lithiumRow?.findAll('button').find((node) => node.text().trim() === 'Удалить')?.attributes('disabled')).toBeDefined()
 
-    for (const label of ['Открыть папку модов', 'Проверить обновления', 'Сохранить набор', 'Импортировать набор']) {
+    for (const label of ['Проверить обновления', 'Сохранить набор', 'Импортировать набор']) {
       expect(button(wrapper, label)?.attributes('disabled'), label).toBeDefined()
     }
 
@@ -205,11 +201,11 @@ describe('ModrinthInstalled', () => {
     wrapper.unmount()
   })
 
-  it('locks the running button and keeps the folder button available', () => {
+  it('locks the running button and keeps the import action available', () => {
     const wrapper = mountInstalled({ isCheckingUpdates: true })
 
     expect(button(wrapper, 'Проверить обновления')?.attributes('aria-busy')).toBe('true')
-    expect(button(wrapper, 'Открыть папку модов')?.attributes('disabled')).toBeUndefined()
+    expect(button(wrapper, 'Импортировать набор')?.attributes('disabled')).toBeUndefined()
 
     wrapper.unmount()
   })
@@ -302,9 +298,7 @@ describe('ModrinthInstalled', () => {
     expect(wrapper.emitted('update')?.[0]).toEqual(['sodium'])
     expect(wrapper.emitted('uninstall')?.[0]).toEqual(['sodium'])
 
-    await button(wrapper, 'Открыть папку модов')?.trigger('click')
     await button(wrapper, 'Проверить обновления')?.trigger('click')
-    expect(wrapper.emitted('open-folder')).toHaveLength(1)
     expect(wrapper.emitted('check-updates')).toHaveLength(1)
 
     wrapper.unmount()

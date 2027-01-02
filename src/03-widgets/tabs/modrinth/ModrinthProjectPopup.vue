@@ -75,10 +75,7 @@ const versionTypeLabels: Record<ModrinthVersionType, string> = {
 
 const titleText = computed((): string => props.hit?.title ?? props.details?.project.title ?? '?')
 
-const authorText = computed((): string => {
-  const author = props.hit?.author
-  return author === null || author === undefined ? '' : author
-})
+const authorText = computed((): string => props.hit?.author ?? '')
 
 const statText = computed((): string => {
   const { hit } = props
@@ -140,13 +137,11 @@ function hasChangelog(version: ModrinthVersion): boolean {
 }
 
 function toggleChangelog(versionId: string): void {
-  const next = new Set(expandedChangelogs.value)
-  if (next.has(versionId)) {
-    next.delete(versionId)
-  } else {
-    next.add(versionId)
+  if (expandedChangelogs.value.has(versionId)) {
+    expandedChangelogs.value.delete(versionId)
+    return
   }
-  expandedChangelogs.value = next
+  expandedChangelogs.value.add(versionId)
 }
 
 watch((): boolean => props.visible, (visible: boolean): void => {
@@ -336,9 +331,7 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__author {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
   }
 
   &__badges {
@@ -359,24 +352,21 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__meta {
-    @include mixins.caption-hint(left);
+    @include mixins.text(caption, muted, left);
   }
 
-  &__close {
-    flex-shrink: 0;
-  }
-
+  &__close,
   &__action {
     flex-shrink: 0;
   }
 
   &__content {
+    @include mixins.scroll-area;
+
     display: flex;
     flex-direction: column;
     gap: var(--element-gap);
     flex: 1 1 0;
-    min-height: 0;
-    overflow-y: auto;
     padding-right: var(--space-4);
   }
 
@@ -393,11 +383,11 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__info-row {
+    @include mixins.text(caption, secondary);
+
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-4) var(--space-12);
-    margin: 0;
-    font-size: var(--text-caption);
     line-height: var(--leading-body);
   }
 
@@ -406,34 +396,23 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__description {
-    margin: 0;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    color: var(--login-text-secondary);
+    @include mixins.text(body, secondary);
   }
 
   &__body {
     @include mixins.subtle-card;
+    @include mixins.text(caption, secondary);
 
     flex-shrink: 0;
-    font-size: var(--text-caption);
     line-height: var(--leading-body);
-    color: var(--login-text-secondary);
   }
 
   &__versions-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-heading-xs);
-    line-height: var(--leading-heading-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-xs, primary);
   }
 
   &__versions-warning {
-    @include mixins.caption-hint(left);
-
-    color: var(--error);
+    @include mixins.text(caption, error, left);
   }
 
   &__versions {
@@ -443,9 +422,11 @@ async function handleLink(url: string): Promise<void> {
     gap: var(--space-4);
   }
 
-  &__versions-more {
-    min-height: var(--control-height-sm);
-    padding: var(--space-4) var(--space-12);
+  &__versions-more,
+  &__version-install,
+  &__changelog-toggle {
+    flex-shrink: 0;
+    padding: var(--pad-item);
   }
 
   &__version {
@@ -456,9 +437,8 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__version-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    @include mixins.section-head;
+
     gap: var(--space-8);
     width: 100%;
   }
@@ -472,15 +452,7 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__version-game {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
-  }
-
-  &__version-install {
-    flex-shrink: 0;
-    min-height: var(--control-height-sm);
-    padding: var(--space-4) var(--space-12);
+    @include mixins.text(caption, muted);
   }
 
   &__action-error {
@@ -490,33 +462,25 @@ async function handleLink(url: string): Promise<void> {
   }
 
   &__version-number {
-    font-family: var(--font-mono);
-    font-size: var(--text-mono);
-    line-height: var(--leading-mono);
+    @include mixins.text(mono, primary);
+
     font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
     overflow-wrap: anywhere;
   }
 
   &__version-meta {
-    @include mixins.caption-hint(left);
-  }
-
-  &__changelog-toggle {
-    min-height: var(--control-height-sm);
-    padding: var(--space-4) var(--space-12);
+    @include mixins.text(caption, muted, left);
   }
 
   &__changelog {
-    @include mixins.subtle-card(var(--space-8) var(--space-12));
+    @include mixins.subtle-card(var(--pad-control));
+    @include mixins.text(caption, secondary);
 
     width: 100%;
     max-height: calc(var(--space-48) * 5);
     overflow-y: auto;
-    text-align: left;
-    font-size: var(--text-caption);
     line-height: var(--leading-body);
-    color: var(--login-text-secondary);
+    text-align: left;
   }
 
   &__footer {

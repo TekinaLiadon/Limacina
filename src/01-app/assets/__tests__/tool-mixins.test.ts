@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ToolIconButton from '@/03-widgets/tabs/settings/ToolIconButton.vue'
+import IconButton from '@/06-shared/components/IconButton.vue'
 
 const mixinsSource = readFileSync(join(process.cwd(), 'src/01-app/assets/mixins.scss'), 'utf-8')
-const toolIconButtonSource = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/settings/ToolIconButton.vue'), 'utf-8')
+const iconButtonSource = readFileSync(join(process.cwd(), 'src/06-shared/components/IconButton.vue'), 'utf-8')
 
 const blockIn = (source: string, selector: string): string => {
   const start = source.indexOf(`${selector} {`)
@@ -31,6 +31,7 @@ describe('tool-button mixin', () => {
 
     expect(body).toContain('width: var(--control-height-sm)')
     expect(body).toContain('height: var(--control-height-sm)')
+    expect(body).toContain('padding: 0')
     expect(body).toContain('var(--radius-card)')
   })
 
@@ -84,7 +85,7 @@ describe('tool-panel mixin', () => {
     const body = mixinBody('tool-panel')
 
     expect(body).toContain('padding: var(--space-4)')
-    expect(body).toContain('var(--border-subtle)')
+    expect(body).toContain('var(--elevation-inset)')
   })
 })
 
@@ -98,23 +99,23 @@ describe('tool-divider mixin', () => {
   })
 })
 
-describe('ToolIconButton consumer', () => {
+describe('IconButton consumer', () => {
   it('still includes tool-button', () => {
-    expect(toolIconButtonSource).toContain('@include mixins.tool-button')
+    expect(iconButtonSource).toContain('@include mixins.tool-button')
   })
 
   it('keeps the accessible name and the click emit', () => {
-    expect(toolIconButtonSource).toContain(':aria-label="props.label"')
-    expect(toolIconButtonSource).toContain('defineEmits<{')
-    expect(toolIconButtonSource).toContain('click: []')
-    expect(toolIconButtonSource).toContain("emit('click')")
+    expect(iconButtonSource).toContain(':aria-label="props.label"')
+    expect(iconButtonSource).toContain('defineEmits<{')
+    expect(iconButtonSource).toContain('click: []')
+    expect(iconButtonSource).toContain("emit('click')")
   })
 
   it('exposes the label as the accessible name and emits click', async () => {
-    const wrapper = mount(ToolIconButton, { props: { label: 'Добавить' } })
+    const wrapper = mount(IconButton, { props: { label: 'Добавить' } })
 
-    expect(wrapper.get('button.tool-icon-button').attributes('aria-label')).toBe('Добавить')
-    await wrapper.get('button.tool-icon-button').trigger('click')
+    expect(wrapper.get('button.icon-button').attributes('aria-label')).toBe('Добавить')
+    await wrapper.get('button.icon-button').trigger('click')
     expect(wrapper.emitted('click')).toHaveLength(1)
   })
 })

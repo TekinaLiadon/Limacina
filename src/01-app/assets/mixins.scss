@@ -77,11 +77,159 @@
   }
 }
 
+@mixin text($role, $tone: secondary, $align: null) {
+  @if $role == caption {
+    font-family: var(--font-body);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-weight: var(--weight-regular);
+    letter-spacing: var(--tracking-caption);
+  } @else if $role == body-sm {
+    font-family: var(--font-body);
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-body-sm);
+    font-weight: var(--weight-regular);
+    letter-spacing: var(--tracking-body);
+  } @else if $role == body {
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    font-weight: var(--weight-regular);
+    letter-spacing: var(--tracking-body);
+  } @else if $role == button {
+    font-family: var(--font-body);
+    font-size: var(--text-button);
+    line-height: var(--leading-button);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-body);
+  } @else if $role == mono {
+    font-family: var(--font-mono);
+    font-size: var(--text-mono);
+    line-height: var(--leading-mono);
+    font-weight: var(--weight-regular);
+    letter-spacing: normal;
+  } @else if $role == heading-xs {
+    font-family: var(--font-display);
+    font-size: var(--text-heading-xs);
+    line-height: var(--leading-heading-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-heading-xs);
+  } @else if $role == heading-sm {
+    font-family: var(--font-display);
+    font-size: var(--text-heading-sm);
+    line-height: var(--leading-heading);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-heading);
+  } @else if $role == title {
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--leading-title);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-title);
+  }
+
+  @if $tone == muted {
+    color: var(--login-text-muted);
+  } @else if $tone == secondary {
+    color: var(--login-text-secondary);
+  } @else if $tone == primary {
+    color: var(--login-text-primary);
+  } @else if $tone == error {
+    color: var(--error);
+  } @else if $tone == accent {
+    color: var(--accent-text);
+  } @else if $tone == on-accent {
+    color: var(--text-on-accent);
+  }
+
+  @if $align {
+    text-align: $align;
+  }
+}
+
+@mixin interactive($hover: true, $focus: false, $disabled: true) {
+  @if $hover {
+    &:hover:not(:disabled) {
+      background: var(--surface-hover);
+    }
+  }
+
+  @if $focus {
+    &:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
+    }
+  }
+
+  @if $disabled {
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+}
+
+@mixin selected() {
+  &--active,
+  &[aria-pressed='true'],
+  &[aria-selected='true'] {
+    @content;
+  }
+}
+
+@mixin truncate() {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@mixin scroll-area() {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+@mixin box($size, $radius: var(--radius-circle), $center: true) {
+  width: $size;
+  height: $size;
+  flex-shrink: 0;
+  border-radius: $radius;
+
+  @if $center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@mixin section-head() {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+@mixin field() {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  text-align: left;
+}
+
+@mixin field-label() {
+  @include text(button, secondary, left);
+}
+
+@mixin field-hint($tone) {
+  @include text(caption, $tone, left);
+
+  overflow-wrap: anywhere;
+}
+
 @mixin caption-hint($align: center) {
-  margin: 0;
-  font-size: var(--text-caption);
-  color: var(--login-text-muted);
-  text-align: $align;
+  @include text(caption, muted, $align);
 }
 
 @mixin segmented {
@@ -91,7 +239,7 @@
   padding: var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--surface-light);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
 }
 
 @mixin segmented-item {
@@ -117,7 +265,7 @@
 
   &--active {
     background: var(--surface-active);
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    box-shadow: var(--elevation-inset);
     color: var(--login-text-primary);
   }
 
@@ -187,58 +335,13 @@
   @if $tone == neutral {
     background: $background;
     color: $color;
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    box-shadow: var(--elevation-inset);
   } @else if $tone == accent {
     background: var(--accent-active-bg);
     color: var(--accent-text);
   } @else if $tone == fill {
     background: var(--login-accent);
     color: var(--text-on-accent);
-  }
-}
-
-@mixin status-dot($tone: muted) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-body-sm);
-  line-height: var(--leading-body-sm);
-  color: var(--login-text-secondary);
-
-  &::before {
-    content: '';
-    width: var(--indicator-dot-size);
-    height: var(--indicator-dot-size);
-    border-radius: var(--radius-circle);
-    background: currentcolor;
-    flex-shrink: 0;
-  }
-
-  &__suffix {
-    font-size: var(--text-caption);
-    margin-left: var(--space-8);
-  }
-
-  @if $tone == success {
-    &::before {
-      background: var(--success);
-    }
-  } @else if $tone == error {
-    color: var(--error);
-
-    &::before {
-      background: var(--error);
-    }
-  } @else if $tone == accent {
-    &::before {
-      background: var(--accent-text);
-    }
-  } @else if $tone == muted {
-    color: var(--login-text-muted);
-
-    &::before {
-      background: var(--login-text-muted);
-    }
   }
 }
 
@@ -250,7 +353,7 @@
   border: none;
   border-radius: var(--radius-pill);
   background: var(--surface-light);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
   color: var(--login-text-secondary);
   font-family: inherit;
   font-size: var(--text-button);
@@ -317,12 +420,8 @@
   height: var(--control-height);
   padding: var(--space-4);
   background: var(--surface-subtle);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
   border-radius: var(--radius-card);
-}
-
-@mixin interactive-transition {
-  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out);
 }
 
 @mixin ghost-button($radius: var(--radius-button), $background: transparent, $color: var(--login-text-muted), $hover-bg: var(--surface-hover), $hover-color: var(--login-text-primary), $hover-exclude-disabled: true) {
@@ -353,6 +452,7 @@
   justify-content: center;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
+  padding: 0;
 
   @include ghost-button($radius: var(--radius-card), $color: var(--login-text-secondary));
 
@@ -565,7 +665,7 @@
   }
 }
 
-@mixin popup-card-column($max-width: none, $width: var(--modrinth-popup-width), $height: var(--modrinth-popup-height)) {
+@mixin popup-card-column($max-width, $width, $height) {
   @include popup-card($max-width, $width);
 
   display: flex;
@@ -579,7 +679,7 @@
   padding: $padding;
   border-radius: var(--radius-card);
   background: var(--surface-subtle);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
 }
 
 @mixin subtle-card-column($padding: var(--space-8) var(--space-12)) {
@@ -594,7 +694,7 @@
   position: relative;
   height: var(--slider-track-height);
   background: var(--surface-active);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
   border-radius: var(--radius-pill);
 
   &:focus-visible {
@@ -623,7 +723,7 @@
   border-radius: var(--radius-circle);
   background: var(--login-accent);
   border: none;
-  box-shadow: var(--elevation-glow), inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-glow), var(--elevation-inset);
   cursor: pointer;
   pointer-events: auto;
   transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
@@ -699,7 +799,7 @@
 @mixin card-surface {
   background: var(--surface-card);
   border-radius: var(--radius-card);
-  box-shadow: inset 0 0 0 1px var(--border-subtle), var(--elevation-card);
+  box-shadow: var(--elevation-inset), var(--elevation-card);
 }
 
 @mixin menu-panel {
@@ -729,27 +829,6 @@
   &:focus-visible {
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
-  }
-}
-
-@mixin menu-row {
-  @include menu-item-base;
-
-  gap: var(--space-8);
-  height: calc(var(--control-height) - var(--space-4));
-  padding: 0 var(--space-8);
-  font-size: var(--text-button);
-
-  &--selected {
-    color: var(--login-text-primary);
-
-    &::after {
-      content: '';
-      margin-left: auto;
-      color: var(--accent-text);
-
-      @include status-glyph(check, var(--space-16));
-    }
   }
 }
 
@@ -819,14 +898,6 @@
   &:focus-visible {
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
-  }
-
-  &--up {
-    transform-origin: bottom center;
-  }
-
-  &--down {
-    transform-origin: top center;
   }
 }
 
@@ -929,7 +1000,7 @@
   width: var(--checkbox-size);
   height: var(--checkbox-size);
   border: none;
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--elevation-inset);
   background: var(--surface-input);
   border-radius: var(--radius-badge);
   display: flex;

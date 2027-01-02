@@ -208,8 +208,6 @@ const confirmPasswordHint = computed((): string =>
 
   &__sessions {
     @include mixins.notice(accent);
-
-    margin: 0;
   }
 
   &__reason {

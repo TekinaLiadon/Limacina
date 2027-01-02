@@ -36,14 +36,14 @@ const handleSave = (): void => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .settings-save-bar {
+  @include mixins.settings-row-body;
+
   position: sticky;
   bottom: var(--space-16);
   z-index: var(--z-sticky);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
   margin: auto 0 0;
   width: 100%;
   height: var(--settings-save-bar-height);
@@ -52,13 +52,6 @@ const handleSave = (): void => {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card-lg);
   box-shadow: var(--elevation-raised);
-
-  &__text {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
-  }
 
   &__btn {
     min-width: var(--settings-save-btn-min-width);

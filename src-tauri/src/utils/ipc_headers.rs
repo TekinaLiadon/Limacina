@@ -51,71 +51,30 @@ pub fn optional_text_header(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{decode_percent_header, optional_text_header, required_text_header};
-    use crate::utils::errors::LauncherError;
-    use anyhow::Context as _;
-
-    fn headers(pairs: &[(&'static str, &'static str)]) -> tauri::http::HeaderMap {
-        let mut map = tauri::http::HeaderMap::new();
-        for (name, value) in pairs {
-            map.insert(
-                *name,
-                tauri::http::HeaderValue::from_str(value).expect("значение заголовка"),
-            );
+pub fn raw_body(body: &tauri::ipc::InvokeBody, what: &str) -> Result<Vec<u8>> {
+    match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        tauri::ipc::InvokeBody::Json(_) => {
+            Err(anyhow!(LauncherError::InvalidInput(what.to_string())))
         }
-        map
-    }
-
-    #[test]
-    fn decodes_percent_encoded_utf8() {
-        assert_eq!(
-            decode_percent_header("Hecate%20%C3%84", "Test").expect("декодирование"),
-            "Hecate Ä"
-        );
-    }
-
-    #[test]
-    fn rejects_truncated_percent_escape() {
-        let error = decode_percent_header("bad%2", "Test").expect_err("обрывок escape");
-
-        assert!(
-            error.to_string().contains("Test"),
-            "ошибка называет заголовок"
-        );
-    }
-
-    #[test]
-    fn required_header_errors_when_missing() {
-        let error =
-            required_text_header(&headers(&[]), "Project-Name").expect_err("заголовок обязателен");
-
-        assert!(
-            matches!(
-                error.downcast_ref::<LauncherError>(),
-                Some(LauncherError::InvalidInput(_))
-            ),
-            "ожидается InvalidInput: {error}"
-        );
-    }
-
-    #[test]
-    fn optional_header_returns_none_when_missing() {
-        assert!(optional_text_header(&headers(&[]), "Model-Url")
-            .expect("отсутствующий необязательный заголовок")
-            .is_none());
-    }
-
-    #[test]
-    fn optional_header_decodes_value() {
-        let value = optional_text_header(
-            &headers(&[("Model-Url", "https%3A%2F%2Fexample.com")]),
-            "Model-Url",
-        )
-        .context("чтение заголовка")
-        .expect("заголовок присутствует");
-
-        assert_eq!(value.as_deref(), Some("https://example.com"));
     }
 }
+
+pub fn optional_header<T>(
+    headers: &tauri::http::HeaderMap,
+    name: &str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Result<Option<T>> {
+    let Some(raw) = header_raw(headers, name) else {
+        return Ok(None);
+    };
+    let parsed = parse(raw).ok_or_else(|| {
+        anyhow!(LauncherError::InvalidInput(format!(
+            "Некорректное значение заголовка {name}"
+        )))
+    })?;
+    Ok(Some(parsed))
+}
+
+#[cfg(test)]
+mod tests;

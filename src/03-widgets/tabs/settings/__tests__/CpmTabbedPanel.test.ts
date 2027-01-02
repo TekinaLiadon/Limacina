@@ -50,8 +50,13 @@ const mountPanel = (
   },
 })
 
+const filterButtons = (wrapper: VueWrapper): ReturnType<VueWrapper['findAll']> =>
+  wrapper.findAll('.cpm-tabbed-panel__filters .segmented__item')
+
 const filterButton = (wrapper: VueWrapper, label: string): ReturnType<VueWrapper['find']> | undefined =>
-  wrapper.findAll('.cpm-tabbed-panel__filter').find((node) => node.text().startsWith(label))
+  filterButtons(wrapper).find((node) => node.text().trim().startsWith(label))
+
+const normalizedText = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const item = (wrapper: VueWrapper, label: string): ReturnType<VueWrapper['find']> | undefined =>
   wrapper.findAll('.cpm-tabbed-panel__item').find((node) => node.text() === label)
@@ -62,13 +67,13 @@ describe('CpmTabbedPanel', () => {
 
     expect(wrapper.find('.cpm-tabbed-panel__title').text()).toContain('Анимации')
     expect(wrapper.find('.cpm-tabbed-panel__count').text()).toBe('Выбрано: 1 из 5')
-    const filters = wrapper.findAll('.cpm-tabbed-panel__filter')
-    expect(filters.map((node) => node.find('.cpm-tabbed-panel__filter-label').text())).toEqual([
-      'Голова',
-      'Тело',
-      'Без группы',
+    const filters = filterButtons(wrapper)
+    expect(filters.map((node) => normalizedText(node.text()))).toEqual([
+      'Голова 1/3',
+      'Тело 0/1',
+      'Без группы 0/1',
     ])
-    expect(filters.map((node) => node.find('.cpm-tabbed-panel__filter-count').text())).toEqual([
+    expect(filters.map((node) => node.find('.segmented__count').text())).toEqual([
       '1/3',
       '0/1',
       '0/1',
@@ -126,6 +131,7 @@ describe('CpmTabbedPanel', () => {
     expect(locked.find('.checkbox__input').attributes('disabled')).toBeDefined()
 
     const chip = wrapper.find('.cpm-tabbed-panel__selected')
+    expect(chip.find('.pill__close').attributes('disabled')).toBeDefined()
     await chip.trigger('click')
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
@@ -135,12 +141,12 @@ describe('CpmTabbedPanel', () => {
     const wrapper = mountPanel(['body-cape', 'head-helmet'])
 
     const chips = wrapper.findAll('.cpm-tabbed-panel__selected')
-    expect(chips.map((node) => node.find('.cpm-tabbed-panel__selected-name').text())).toEqual([
+    expect(chips.map((node) => node.find('.pill__label').text())).toEqual([
       'Плащ',
       'Шлем',
     ])
 
-    await chips[0]?.trigger('click')
+    await chips[0]?.find('.pill__close').trigger('click')
 
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([
       ['head-helmet'],
@@ -151,7 +157,7 @@ describe('CpmTabbedPanel', () => {
     const wrapper = mountPanel(['head-helmet'])
 
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Анимации')
-    expect(wrapper.find('.cpm-tabbed-panel__selected').attributes('aria-label')).toBe('Убрать Шлем')
+    expect(wrapper.find('.cpm-tabbed-panel__selected .pill__close').attributes('aria-label')).toBe('Закрыть Шлем')
   })
 
   it('hides the selection tray when requested', () => {
@@ -172,7 +178,7 @@ describe('CpmTabbedPanel', () => {
   it('shows the empty data state without tabs', () => {
     const wrapper = mountPanel([], { data: { tabs: [] }, emptyDataLabel: 'В модели нет данных' })
 
-    expect(wrapper.findAll('.cpm-tabbed-panel__filter')).toHaveLength(0)
+    expect(filterButtons(wrapper)).toHaveLength(0)
     expect(wrapper.findAll('.cpm-tabbed-panel__item')).toHaveLength(0)
     expect(wrapper.find('.cpm-tabbed-panel__empty').text()).toBe('В модели нет данных')
     expect(wrapper.find('.cpm-tabbed-panel__tray').exists()).toBe(false)

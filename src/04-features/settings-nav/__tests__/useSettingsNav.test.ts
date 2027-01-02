@@ -37,8 +37,10 @@ describe('useSettingsNav', () => {
     const items = setupNav().items.value
 
     const blocked = items.filter((item) => !item.isAvailable)
-    expect(blocked.map((item) => item.key)).toEqual(['account', 'skin', 'model'])
+    expect(blocked.map((item) => item.key)).toEqual(['account'])
     expect(blocked.every((item) => item.reason === 'Проект ещё не инициализирован')).toBe(true)
+    expect(items.find((item) => item.key === 'skin')?.isAvailable).toBe(true)
+    expect(items.find((item) => item.key === 'model')?.isAvailable).toBe(true)
     const project = items.find((item) => item.key === 'project')
     expect(project?.isAvailable).toBe(true)
     expect(project?.reason).toBe('')
@@ -71,8 +73,10 @@ describe('useSettingsNav', () => {
     const items = setupNav().items.value
 
     const blocked = items.filter((item) => !item.isAvailable)
-    expect(blocked.map((item) => item.key)).toEqual(['account', 'skin', 'model'])
+    expect(blocked.map((item) => item.key)).toEqual(['account'])
     expect(blocked.every((item) => item.reason === 'Не удалось загрузить настройки проекта')).toBe(true)
+    expect(items.find((item) => item.key === 'skin')?.isAvailable).toBe(true)
+    expect(items.find((item) => item.key === 'model')?.isAvailable).toBe(true)
     const project = items.find((item) => item.key === 'project')
     expect(project?.isAvailable).toBe(true)
     expect(project?.reason).toBe('')
@@ -89,7 +93,9 @@ describe('useSettingsNav', () => {
     const items = setupNav().items.value
     const blocked = items.filter((item) => !item.isAvailable)
 
-    expect(blocked.map((item) => item.key)).toEqual(['account', 'skin', 'model'])
+    expect(blocked.map((item) => item.key)).toEqual(['account'])
     expect(blocked.every((item) => item.reason === 'Требуется авторизация')).toBe(true)
+    expect(items.find((item) => item.key === 'skin')?.isAvailable).toBe(true)
+    expect(items.find((item) => item.key === 'model')?.isAvailable).toBe(true)
   })
 })

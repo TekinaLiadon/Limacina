@@ -48,13 +48,9 @@ const emit = defineEmits<{
 
 .no-projects-state__title {
   @include mixins.heading-typography;
-
-  margin: 0;
 }
 
 .no-projects-state__hint {
   @include mixins.caption-hint;
-
-  text-align: center;
 }
 </style>

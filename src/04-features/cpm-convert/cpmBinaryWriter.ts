@@ -86,36 +86,9 @@ export class CpmBinaryWriter {
   }
 
   writeUTF(value: string): void {
-    let byteCount = 0
-    for (let i = 0; i < value.length; i++) {
-      const code = value.charCodeAt(i)
-      if (code >= 0x0001 && code <= 0x007F) {
-        byteCount += 1
-      } else if (code === 0 || (code >= 0x0080 && code <= 0x07FF)) {
-        byteCount += 2
-      } else {
-        byteCount += 3
-      }
-    }
-    if (byteCount > 0xFFFF) throw new Error('Строка не помещается в формат UTF')
-    this.writeShort(byteCount)
-    this.reserve(byteCount)
-    for (let i = 0; i < value.length; i++) {
-      const code = value.charCodeAt(i)
-      if (code >= 0x0001 && code <= 0x007F) {
-        this.buffer[this.length] = code
-        this.length += 1
-      } else if (code === 0 || (code >= 0x0080 && code <= 0x07FF)) {
-        this.buffer[this.length] = 0xC0 | ((code >> 6) & 0x1F)
-        this.buffer[this.length + 1] = 0x80 | (code & 0x3F)
-        this.length += 2
-      } else {
-        this.buffer[this.length] = 0xE0 | ((code >> 12) & 0x0F)
-        this.buffer[this.length + 1] = 0x80 | ((code >> 6) & 0x3F)
-        this.buffer[this.length + 2] = 0x80 | (code & 0x3F)
-        this.length += 3
-      }
-    }
+    const bytes = new TextEncoder().encode(value)
+    this.writeVarInt(bytes.length)
+    this.writeBytes(bytes)
   }
 
   writeObjectBlock(ordinal: number, writeFn: (writer: CpmBinaryWriter) => void): void {

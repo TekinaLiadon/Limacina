@@ -122,9 +122,7 @@ const dotState = (index: number): DotState => {
   }
 
   &__count {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
   }
 }
 </style>

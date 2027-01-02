@@ -170,7 +170,6 @@ const isImportDisabled = computed((): boolean => isLoading.value || loadError.va
   &__not-installed {
     @include mixins.notice(accent);
 
-    margin: 0;
     padding-block: var(--space-12);
   }
 }

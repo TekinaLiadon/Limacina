@@ -1,23 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-
 import {
   generateIdenticon,
+  Icon,
+  IconButton,
   projectCoverUrl,
   playersLabel,
   type ReadinessRingNode,
   type ServerStatus,
 } from '@/06-shared'
-
-interface ModsNodeView {
-  state: ReadinessRingNode['state']
-  reason?: string
-}
+import Pill from '@/03-widgets/common/Pill.vue'
 
 const props = withDefaults(defineProps<{
   projectName: string
   serverStatus: ServerStatus | null
-  modsNode?: ModsNodeView | null
+  modsNode?: ReadinessRingNode | null
   accountName?: string
   isRefreshing?: boolean
   serverOffline?: boolean
@@ -80,74 +77,58 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
 <template>
   <section class="home-toolbar" aria-label="Профиль, аккаунт и сервер">
     <div class="home-toolbar__group">
-      <button
-        type="button"
+      <Pill
         class="home-toolbar__switch home-toolbar__switch--project"
+        :label="props.projectName"
         :aria-label="`Сменить профиль: ${props.projectName}`"
-        @click="openMenu($event, 'open-project')"
+        @select="openMenu($event, 'open-project')"
       >
-        <img class="home-toolbar__cover" :src="projectCoverUrl" alt="" aria-hidden="true">
-        <span class="home-toolbar__name">{{ props.projectName }}</span>
-        <svg class="home-toolbar__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M5.5 8.5L18.5 8.5" />
-          <path d="M15.5 5L19 8.5L15.5 12" />
-          <path d="M18.5 15.5L5.5 15.5" />
-          <path d="M8.5 12L5 15.5L8.5 19" />
-        </svg>
-      </button>
-      <button
-        type="button"
+        <template #leading>
+          <img class="home-toolbar__cover" :src="projectCoverUrl" alt="" aria-hidden="true">
+        </template>
+        <template #trailing>
+          <Icon type="swap" class="home-toolbar__icon" />
+        </template>
+      </Pill>
+      <IconButton
         class="home-toolbar__add"
-        aria-label="Добавить профиль"
+        label="Добавить профиль"
+        icon="plus"
         @click="emit('add-profile')"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-          <path d="M12 6v12M6 12h12" />
-        </svg>
-      </button>
+      />
     </div>
 
     <div class="home-toolbar__group">
-      <button
-        type="button"
+      <Pill
         class="home-toolbar__switch home-toolbar__switch--account"
+        :label="hasAccount ? props.accountName : 'Не выбран'"
         :aria-label="hasAccount ? `Сменить аккаунт: ${props.accountName}` : 'Сменить аккаунт'"
-        @click="openMenu($event, 'open-account')"
+        @select="openMenu($event, 'open-account')"
       >
-        <img v-if="hasAccount" class="home-toolbar__avatar" :src="accountIdenticon" alt="" aria-hidden="true">
-        <span v-else class="home-toolbar__account-cap" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-            <path d="M5.5 20C5.5 15.8 8.2 13.8 12 13.8C15.8 13.8 18.5 15.8 18.5 20" />
-            <circle cx="12" cy="8" r="3.6" />
-          </svg>
-        </span>
-        <span class="home-toolbar__name">{{ hasAccount ? props.accountName : 'Не выбран' }}</span>
-        <svg class="home-toolbar__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M5.5 8.5L18.5 8.5" />
-          <path d="M15.5 5L19 8.5L15.5 12" />
-          <path d="M18.5 15.5L5.5 15.5" />
-          <path d="M8.5 12L5 15.5L8.5 19" />
-        </svg>
-      </button>
+        <template #leading>
+          <img v-if="hasAccount" class="home-toolbar__avatar" :src="accountIdenticon" alt="" aria-hidden="true">
+          <span v-else class="home-toolbar__account-cap" aria-hidden="true">
+            <Icon type="user" />
+          </span>
+        </template>
+        <template #trailing>
+          <Icon type="swap" class="home-toolbar__icon" />
+        </template>
+      </Pill>
     </div>
 
     <div class="home-toolbar__status" :class="serverTitleClass" role="status">
       <span class="home-toolbar__status-dot" aria-hidden="true" />
       <span class="home-toolbar__status-title">{{ serverTitle }}</span>
       <span v-if="serverText" class="home-toolbar__players">{{ serverText }}</span>
-      <button
-        type="button"
+      <IconButton
         class="home-toolbar__refresh"
-        aria-label="Обновить статус сервера"
+        label="Обновить статус сервера"
+        icon="refresh"
         :aria-busy="props.isRefreshing ? 'true' : undefined"
         :disabled="props.isRefreshing"
         @click="emit('refresh')"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20 12a8 8 0 1 1-2.34-5.66" />
-          <path d="M20 4v5h-5" />
-        </svg>
-      </button>
+      />
       <button
         v-if="hasModsAction"
         type="button"
@@ -155,9 +136,7 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
         :aria-label="modsActionLabel"
         @click="emit('readiness-action', 'mods')"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
+        <Icon type="puzzle" class="home-toolbar__mods-icon" />
         <span class="home-toolbar__mods-action-label">Проверить файлы</span>
       </button>
     </div>
@@ -166,8 +145,11 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
 
 <style lang="scss">
 @use '@/01-app/assets/breakpoints';
+@use '@/01-app/assets/mixins';
 
 .home-toolbar {
+  --home-toolbar-switch-max-width: 220px;
+
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -183,39 +165,10 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
     min-width: 0;
   }
 
-  &__switch,
-  &__add,
-  &__refresh,
-  &__mods-action {
-    font-family: inherit;
-    cursor: pointer;
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-  }
-
   &__switch {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
     flex: 1 1 auto;
     min-width: 0;
-    max-width: 220px;
-    height: var(--control-height-sm);
-    padding: 0 var(--space-8) 0 var(--space-4);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: var(--surface-card);
-    color: var(--login-text-primary);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    text-align: left;
-
-    &:hover {
-      background: var(--surface-hover);
-    }
+    max-width: var(--home-toolbar-switch-max-width);
   }
 
   &__cover,
@@ -232,13 +185,8 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
   }
 
   &__account-cap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--icon-size-lg);
-    height: var(--icon-size-lg);
-    flex-shrink: 0;
-    border-radius: var(--radius-badge);
+    @include mixins.box(var(--icon-size-lg), var(--radius-badge));
+
     background: var(--surface-light);
     color: var(--login-text-secondary);
 
@@ -248,15 +196,6 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
     }
   }
 
-  &__name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   &__icon {
     width: var(--icon-size-sm);
     height: var(--icon-size-sm);
@@ -264,30 +203,9 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
     color: var(--login-text-muted);
   }
 
-  &__add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--control-height-sm);
-    height: var(--control-height-sm);
-    flex-shrink: 0;
-    padding: 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-circle);
-    background: var(--surface-card);
-    color: var(--accent-text);
-
-    &:hover {
-      background: var(--surface-hover);
-    }
-
-    svg {
-      width: var(--icon-size-sm);
-      height: var(--icon-size-sm);
-    }
-  }
-
   &__status {
+    @include mixins.text(caption, secondary);
+
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -295,9 +213,6 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
     flex: 1 1 auto;
     min-width: 0;
     margin-left: auto;
-    color: var(--login-text-secondary);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
 
     &--error {
       color: var(--error);
@@ -305,10 +220,8 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
   }
 
   &__status-dot {
-    width: var(--indicator-dot-size);
-    height: var(--indicator-dot-size);
-    flex-shrink: 0;
-    border-radius: var(--radius-circle);
+    @include mixins.box(var(--indicator-dot-size));
+
     background: var(--success);
   }
 
@@ -322,42 +235,15 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
   }
 
   &__players {
-    min-width: 0;
-    overflow: hidden;
+    @include mixins.truncate;
+
     color: var(--login-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__refresh {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--control-height-sm);
-    height: var(--control-height-sm);
-    flex-shrink: 0;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-circle);
-    background: transparent;
-    color: var(--login-text-secondary);
-
-    &:hover {
-      background: var(--surface-hover);
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: progress;
-    }
-
-    svg {
-      width: var(--icon-size-sm);
-      height: var(--icon-size-sm);
-    }
   }
 
   &__mods-action {
+    @include mixins.text(caption, primary);
+    @include mixins.interactive($disabled: false);
+
     display: inline-flex;
     align-items: center;
     gap: var(--space-4);
@@ -367,15 +253,13 @@ const openMenu = (event: MouseEvent, name: 'open-project' | 'open-account'): voi
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-input);
     background: var(--surface-input);
-    color: var(--login-text-primary);
-    font-size: var(--text-caption);
     white-space: nowrap;
+  }
 
-    svg {
-      width: var(--icon-size-sm);
-      height: var(--icon-size-sm);
-      flex-shrink: 0;
-    }
+  &__mods-icon {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+    flex-shrink: 0;
   }
 
   @include breakpoints.media-under-sm {

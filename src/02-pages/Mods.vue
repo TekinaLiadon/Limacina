@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ModrinthCatalogList, ModrinthInstalled, ModrinthModsetPopup, ModrinthPagination, ModrinthProjectPopup, ModrinthSearch, ModrinthViews } from '@/03-widgets'
+import { EmptyState, ModrinthCatalogList, ModrinthInstalled, ModrinthModsetPopup, ModrinthPagination, ModrinthProjectPopup, ModrinthSearch, ModrinthViews } from '@/03-widgets'
 import { useModrinth, useModrinthModset } from '@/04-features'
 import { useCoreStore, useNotificationStore } from '@/05-entities'
-import type {
-  ModrinthInstalledMod,
-  ModrinthSearchHit,
+import {
+  Button,
+  Icon,
+  type ModrinthInstalledMod,
+  type ModrinthSearchHit,
 } from '@/06-shared'
 import type { ModsView } from '@/03-widgets/types'
 
@@ -151,26 +153,33 @@ onMounted((): void => {
 <template>
   <div class="mods-page">
     <header class="mods-page__header">
-      <h2 class="mods-page__title">Моды</h2>
+      <div class="mods-page__title-row">
+        <h2 class="mods-page__title">Моды</h2>
+        <Button
+          class="btn-secondary btn-sm mods-page__folder"
+          :is-loading="isOpeningFolder"
+          @click="openFolder"
+        >
+          <Icon type="folder" class="btn__icon" />
+          Открыть папку модов
+        </Button>
+      </div>
       <p class="mods-page__hint">{{ hintText }}</p>
     </header>
 
-    <div v-if="isServerView" class="mods-page__server">
-      <span class="mods-page__server-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="4" y="4.5" width="16" height="6" rx="2" />
-          <rect x="4" y="13.5" width="16" height="6" rx="2" />
-          <path d="M8 7.5H8.01" />
-          <path d="M8 16.5H8.01" />
-          <path d="M12 7.5H16" />
-          <path d="M12 16.5H16" />
-        </svg>
-      </span>
-      <h3 class="mods-page__server-title">Моды серверного профиля</h3>
-      <p class="mods-page__server-text">
-        Список модов приходит с сервера при запуске. Каталог Modrinth для серверного профиля пока недоступен
-      </p>
-    </div>
+    <p v-if="isServerView && actionError !== ''" class="mods-page__error" role="alert">
+      {{ actionError }}
+    </p>
+
+    <EmptyState
+      v-if="isServerView"
+      title="Моды серверного профиля"
+      text="Список модов приходит с сервера при запуске. Каталог Modrinth для серверного профиля пока недоступен"
+    >
+      <template #icon>
+        <Icon type="puzzle" />
+      </template>
+    </EmptyState>
 
     <template v-else>
       <ModrinthViews
@@ -233,12 +242,10 @@ onMounted((): void => {
           :updates="updates"
           :installing-id="installingId"
           :is-loading="isLoadingInstalled"
-          :is-opening-folder="isOpeningFolder"
           :is-checking-updates="isCheckingUpdates"
           :is-exporting="isExporting"
           :action-error="actionError"
           :installed-error="installedError"
-          @open-folder="openFolder"
           @check-updates="checkForUpdates"
           @export-modset="openExport"
           @import-modset="openImport"
@@ -288,6 +295,7 @@ onMounted((): void => {
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/breakpoints';
 @use '@/01-app/assets/mixins';
 
 .mods-page {
@@ -303,41 +311,37 @@ onMounted((): void => {
     gap: var(--space-4);
   }
 
+  &__title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+
+    @include breakpoints.media-under-sm {
+      flex-wrap: wrap;
+    }
+  }
+
   &__title {
     @include mixins.title-typography;
   }
 
-  &__hint {
-    @include mixins.caption-hint(left);
+  &__folder {
+    flex-shrink: 0;
+  }
 
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
+  &__hint {
+    @include mixins.text(body-sm, muted, left);
+  }
+
+  &__error {
+    @include mixins.notice(error);
   }
 
   &__section {
     display: flex;
     flex-direction: column;
     gap: var(--element-gap);
-  }
-
-  &__server {
-    @include mixins.empty-state;
-  }
-
-  &__server-icon {
-    @include mixins.empty-state-icon;
-  }
-
-  &__server-title {
-    @include mixins.title-typography;
-  }
-
-  &__server-text {
-    max-width: var(--settings-row-width);
-    margin: 0;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    color: var(--login-text-muted);
   }
 }
 </style>

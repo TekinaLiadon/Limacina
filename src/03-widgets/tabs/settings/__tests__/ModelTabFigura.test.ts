@@ -198,6 +198,7 @@ describe('ModelTabFigura', () => {
     const wrapper = mountPanel()
 
     expect(avatarButtons(wrapper)).toHaveLength(2)
+    expect(avatarButton(wrapper, 'alpha')?.classes()).toContain('nav-row')
     expect(avatarButton(wrapper, 'alpha')?.text()).toContain('alpha')
     expect(avatarButton(wrapper, 'alpha')?.text()).toContain('tekina, lima')
     expect(wrapper.text()).not.toContain(EMPTY_STATES.figuraNoAvatars)

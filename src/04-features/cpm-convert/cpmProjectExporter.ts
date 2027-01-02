@@ -318,12 +318,12 @@ function writePlayerPartsMask(def: CpmBinaryWriter, config: CPMConfig): void {
   })
 }
 
-function writeSkin(def: CpmBinaryWriter, skinPng: Uint8Array | null): void {
+function writeSkin(def: CpmBinaryWriter, config: CPMConfig, skinPng: Uint8Array | null): void {
   if (!skinPng) return
+  readPngSize(skinPng)
   def.writeObjectBlock(PT.SKIN, (w) => {
-    const { w: pw, h: ph } = readPngSize(skinPng)
-    w.writeShort(pw)
-    w.writeShort(ph)
+    w.writeShort(config.skinSize.x)
+    w.writeShort(config.skinSize.y)
     w.writeVarInt(skinPng.length)
     w.writeBytes(skinPng)
   })
@@ -420,12 +420,14 @@ function writeRoot(ctx: DefinitionEffects, el: CPMElement, id: number): void {
       w.writeVarInt(id)
       w.writeEnum(PLAYER_PART_ORDINALS[el.id] ?? 0)
     })
-  } else if (el.customPart === true || ROOT_MODEL_TYPE[el.id] !== undefined) {
+  } else if (ROOT_MODEL_TYPE[el.id] !== undefined) {
     if (el.show === false) ctx.hideElement(id)
     ctx.def.writeObjectBlock(PT.MODEL_ROOT, (w) => {
       w.writeVarInt(id)
       w.writeEnum(ROOT_MODEL_TYPE[el.id] ?? 0)
     })
+  } else if (el.customPart === true && el.show === false) {
+    ctx.hideElement(id)
   }
   if (el.disableVanillaAnim === true) {
     ctx.renderEffect(RE.DISABLE_VANILLA, (w) => {
@@ -473,7 +475,7 @@ function buildDefinitionBytes(config: CPMConfig, skinPng: Uint8Array | null, sou
 
   writeCubes(def, cubes)
   writePlayerPartsMask(def, config)
-  writeSkin(def, skinPng)
+  writeSkin(def, config, skinPng)
   writePlayerPartPositions(def, config, elementIds)
   walkChildEffects(ctx, config.elements ?? [])
   writeRoots(ctx, config)

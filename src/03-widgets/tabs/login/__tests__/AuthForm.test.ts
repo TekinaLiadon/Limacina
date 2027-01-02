@@ -381,8 +381,7 @@ const authFormProps = (overrides: Partial<InstanceType<typeof AuthForm>['$props'
   isBack: false,
   hidePassword: false,
   errorMessage: '',
-  usernamePlaceholder: '',
-  passwordPlaceholder: '',
+  usernameLabel: 'Никнейм',
   usernameList: [],
   usernameHint: '',
   passwordHint: '',
@@ -682,7 +681,7 @@ describe('AuthForm', () => {
     setProjectScope(core, 'proj')
     core.setProjectConfig(makeProjectConfig({ projectName: 'proj', online: true }))
     const accounts = useAccountsStore()
-    const { result: page, unmount } = withSetup(() => useAccountsPage({ withReadiness: false, withCharacter: false }))
+    const { result: page, unmount } = withSetup(() => useAccountsPage())
     await flushPromises()
     expect(page.showBack.value).toBe(false)
     accounts.setLogins('proj', ['alice'])

@@ -42,6 +42,7 @@ const labelId = useId()
 
 <style lang="scss">
 @use '@/01-app/assets/breakpoints';
+@use '@/01-app/assets/mixins';
 
 .settings-row {
   display: grid;
@@ -59,17 +60,13 @@ const labelId = useId()
   }
 
   &__label {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-primary);
+    @include mixins.text(body-sm, primary);
+
     overflow-wrap: anywhere;
   }
 
   &__hint {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
-    overflow-wrap: anywhere;
+    @include mixins.field-hint(muted);
   }
 
   &__control {
@@ -100,11 +97,9 @@ const labelId = useId()
   }
 
   &__value {
+    @include mixins.text(body-sm, secondary, right);
+
     justify-self: end;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
-    text-align: right;
     overflow-wrap: anywhere;
   }
 

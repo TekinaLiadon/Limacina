@@ -36,8 +36,13 @@ export function useTheme(): {
     document.documentElement.setAttribute('data-theme', theme)
   }
 
-  applyTheme(resolveActiveTheme(settingsStore.theme))
-  applyWindowBackground(resolveActiveTheme(settingsStore.theme))
+  const applyResolved = (): void => {
+    const theme = resolveActiveTheme(settingsStore.theme)
+    applyTheme(theme)
+    applyWindowBackground(theme)
+  }
+
+  applyResolved()
 
   let switchTimerId: ReturnType<typeof setTimeout> | null = null
 
@@ -58,8 +63,7 @@ export function useTheme(): {
       const hydratedTheme = settingsStore.lastHydratedTheme
       settingsStore.clearHydratedTheme()
       if (newTheme === hydratedTheme) {
-        applyTheme(resolveActiveTheme(newTheme))
-        applyWindowBackground(resolveActiveTheme(newTheme))
+        applyResolved()
         return
       }
     }
@@ -81,8 +85,7 @@ export function useTheme(): {
 
     if (!modeChanged || !settingsStore.animationsEnabled) {
       isSwitching.value = false
-      applyTheme(resolveActiveTheme(newTheme))
-      applyWindowBackground(resolveActiveTheme(newTheme))
+      applyResolved()
       return
     }
 

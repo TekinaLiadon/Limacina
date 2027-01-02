@@ -12,43 +12,45 @@ const tokenValue = (name: string): string => {
   return (match[1] ?? '').trim()
 }
 
-const mixinStart = (name: string): number => {
-  const index = mixinsSource.search(new RegExp(`@mixin\\s+${name}\\b`))
-  if (index < 0) throw new Error(`Миксин ${name} не найден в mixins.scss`)
+const mixinStart = (name: string, source = mixinsSource): number => {
+  const index = source.search(new RegExp(`@mixin\\s+${name}\\b`))
+  if (index < 0) throw new Error(`Миксин ${name} не найден`)
   return index
 }
 
-const mixinSignature = (name: string): string => {
-  const start = mixinStart(name)
-  const open = mixinsSource.indexOf('(', start)
+const mixinSignature = (name: string, source = mixinsSource): string => {
+  const start = mixinStart(name, source)
+  const open = source.indexOf('(', start)
   if (open < 0) return ''
   let depth = 0
-  for (let index = open; index < mixinsSource.length; index += 1) {
-    if (mixinsSource[index] === '(') depth += 1
-    if (mixinsSource[index] === ')') {
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '(') depth += 1
+    if (source[index] === ')') {
       depth -= 1
-      if (depth === 0) return mixinsSource.slice(open + 1, index)
+      if (depth === 0) return source.slice(open + 1, index)
     }
   }
   throw new Error(`Сигнатура ${name} не закрыта`)
 }
 
-const mixinBody = (name: string): string => {
-  const start = mixinStart(name)
-  const open = mixinsSource.indexOf('{', start)
+const mixinBody = (name: string, source = mixinsSource): string => {
+  const start = mixinStart(name, source)
+  const open = source.indexOf('{', start)
   let depth = 0
-  for (let index = open; index < mixinsSource.length; index += 1) {
-    if (mixinsSource[index] === '{') depth += 1
-    if (mixinsSource[index] === '}') {
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1
+    if (source[index] === '}') {
       depth -= 1
-      if (depth === 0) return mixinsSource.slice(open + 1, index)
+      if (depth === 0) return source.slice(open + 1, index)
     }
   }
   throw new Error(`Тело ${name} не закрыто`)
 }
 
+const controlsKitSource = readFileSync(join(process.cwd(), 'src/02-pages/ControlsKit.vue'), 'utf-8')
+
 const sliderMixins = ['slider-header', 'slider-track', 'slider-fill', 'slider-thumb-core', 'slider-input']
-  .map(mixinBody)
+  .map((name) => mixinBody(name))
   .join('\n')
 
 const compile = (scss: string): string => compileString(scss, { loadPaths: [process.cwd()] }).css
@@ -133,8 +135,8 @@ describe('TC-23 badge-count', () => {
   })
 
   it('draws the subtle ring only on the neutral tone', () => {
-    expect(body).toMatch(/neutral[\s\S]{0,240}var\(--border-subtle\)/)
-    expect(body.match(/var\(--border-subtle\)/g) ?? []).toHaveLength(1)
+    expect(body).toMatch(/neutral[\s\S]{0,240}var\(--elevation-inset\)/)
+    expect(body.match(/var\(--elevation-inset\)/g) ?? []).toHaveLength(1)
   })
 
   it.each([
@@ -150,8 +152,8 @@ describe('TC-23 badge-count', () => {
 })
 
 describe('TC-24 status-dot', () => {
-  const body = (): string => mixinBody('status-dot')
-  const signature = (): string => mixinSignature('status-dot')
+  const body = (): string => mixinBody('status-dot', controlsKitSource)
+  const signature = (): string => mixinSignature('status-dot', controlsKitSource)
 
   it('draws the 8 dot with a 6 gap to the 14 label', () => {
     expect(tokenValue('indicator-dot-size')).toBe('8px')
@@ -209,7 +211,7 @@ describe('TC-25 slider mixins', () => {
   it('draws a 6 track on surface-active with the subtle ring', () => {
     expect(sliderMixins).toMatch(/height:\s*var\(--(progress|slider-track)-height\)/)
     expect(sliderMixins).toMatch(/background:\s*var\(--surface-active\)/)
-    expect(sliderMixins).toMatch(/var\(--border-subtle\)/)
+    expect(sliderMixins).toMatch(/var\(--elevation-inset\)/)
   })
 
   it('fills with the solid accent, without a gradient', () => {
@@ -298,8 +300,6 @@ describe('existing mixin calls keep compiling', () => {
       .badge-tones { @include mixins.badge($tone: success, $dot: true); }
       .badge-count { @include mixins.badge-count; }
       .badge-count-tones { @include mixins.badge-count($tone: fill); }
-      .status-dot { @include mixins.status-dot; }
-      .status-dot-error { @include mixins.status-dot(error); }
       .slider-header { @include mixins.slider-header; }
       .slider-track { @include mixins.slider-track; }
       .slider-fill { @include mixins.slider-fill; }

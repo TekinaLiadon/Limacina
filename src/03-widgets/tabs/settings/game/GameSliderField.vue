@@ -69,10 +69,8 @@ const onInput = (e: Event): void => {
   @include mixins.slider-header;
 
   &__label {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
-    text-align: left;
+    @include mixins.text(body-sm, secondary, left);
+
     white-space: nowrap;
   }
 

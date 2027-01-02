@@ -155,8 +155,6 @@ const emit = defineEmits<{
 
   &__notice {
     @include mixins.notice(accent);
-
-    margin: 0;
   }
 
   &__actions {
@@ -167,11 +165,7 @@ const emit = defineEmits<{
   }
 
   &__model-name {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
+    @include mixins.text(button, primary);
   }
 
   &__format {
@@ -180,8 +174,6 @@ const emit = defineEmits<{
 
   &__error {
     @include mixins.error-box;
-
-    margin: 0;
   }
 
   @include breakpoints.media-under-md {

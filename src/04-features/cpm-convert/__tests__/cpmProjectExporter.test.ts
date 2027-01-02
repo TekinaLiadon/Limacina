@@ -208,16 +208,25 @@ function containsSequence(bytes: Uint8Array, sequence: number[]): boolean {
 }
 
 describe('cpmConfigToBytes skin block', () => {
-  it('writes the skin block with dimensions from a valid png header', () => {
+  it('writes the skin block with the grid size from config.skinSize, not the png pixel size', () => {
     const bytes = cpmConfigToBytes(makeConfig([]), makePng(0x0123, 0x0456))
 
-    expect(containsSequence(bytes, [0x01, 0x23, 0x04, 0x56])).toBe(true)
+    expect(containsSequence(bytes, [0x00, 0x40, 0x00, 0x40])).toBe(true)
+    expect(containsSequence(bytes, [0x01, 0x23, 0x04, 0x56])).toBe(false)
+  })
+
+  it('keeps the UV grid size for HD skins whose png is smaller than skinSize', () => {
+    const config: CPMConfig = { skinSize: { x: 2048, y: 2048 }, elements: [] }
+    const bytes = cpmConfigToBytes(config, makePng(512, 512))
+
+    expect(containsSequence(bytes, [0x08, 0x00, 0x08, 0x00])).toBe(true)
+    expect(containsSequence(bytes, [0x02, 0x00, 0x02, 0x00])).toBe(false)
   })
 
   it('omits the skin block when there is no skin', () => {
     const bytes = cpmConfigToBytes(makeConfig([]), null)
 
-    expect(containsSequence(bytes, [0x01, 0x23, 0x04, 0x56])).toBe(false)
+    expect(containsSequence(bytes, [0x00, 0x40, 0x00, 0x40])).toBe(false)
   })
 
   it('throws a clear error for a file without a png signature', () => {
@@ -334,7 +343,7 @@ describe('definition structure from the mod sources', () => {
     expect(containsSequence(bytes, [7, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0])).toBe(true)
   })
 
-  it('emits a pivot cube under the custom part slot for customPart roots', () => {
+  it('emits a pivot cube under the custom part slot without MODEL_ROOT for customPart roots', () => {
     const bytes = cpmConfigToLinkBytes(
       rootsConfig([{ ...makeRoot('custom_part'), customPart: true, children: [makeChild()] }]),
     )
@@ -342,8 +351,16 @@ describe('definition structure from the mod sources', () => {
     expect(containsSequence(bytes, [6, 0, 0, 0, 0, 80, 80, 80])).toBe(true)
     expect(containsSequence(bytes, [0, 0, 0, 0, 0, 0, 10, 1, 0, 0])).toBe(true)
     expect(containsSequence(bytes, [1, 1, 0])).toBe(true)
-    expect(containsSequence(bytes, [12, 2, 10, 0])).toBe(true)
+    expect(containsSequence(bytes, [12, 2, 10, 0])).toBe(false)
     expect(containsSequence(bytes, [14, 2, 10, 0])).toBe(false)
+  })
+
+  it('keeps arbitrary custom roots as plain custom part cubes without MODEL_ROOT', () => {
+    const bytes = cpmConfigToLinkBytes(
+      rootsConfig([{ ...makeRoot('одежда (переключаемая)'), customPart: true, children: [makeChild()] }]),
+    )
+
+    expect(containsSequence(bytes, [12, 2, 10])).toBe(false)
   })
 
   it('emits DUP_ROOT with a pivot cube for duplicated roots', () => {

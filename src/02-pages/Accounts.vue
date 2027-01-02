@@ -29,7 +29,6 @@ const {
   copyError,
   sceneUsername,
   isCancelPending,
-  isServerOffline,
   sessionViewDismissed,
   dismissSessionView,
   handleLaunch,
@@ -37,8 +36,7 @@ const {
   showBack,
   readiness,
   characterSource,
-  isCharacterLoading,
-} = useAccountsPage({ withCharacter: true, withReadiness: true })
+} = useAccountsPage()
 
 const SHEET_WIDE_MIN_WIDTH = 800
 
@@ -115,7 +113,7 @@ const openProjectMenu = (rect: DOMRect): void => {
       :steps="launchSteps"
       :session-usernames="launchStore.gameUsernames"
       :session-view-dismissed="sessionViewDismissed"
-      :server-offline="isServerOffline"
+      :server-offline="serverStore.isCurrentServerOffline"
       :login-error="loginError"
       :select-error="errorMessage"
       :logins-error="loginsError"
@@ -128,7 +126,6 @@ const openProjectMenu = (rect: DOMRect): void => {
       :nodes="readiness.nodes"
       :is-single-profile="isSingleProfile"
       :character-source="characterSource"
-      :is-character-loading="isCharacterLoading"
       :is-refreshing="isRefreshing"
       @launch="handleLaunch"
       @retry-logins="loadAccounts"

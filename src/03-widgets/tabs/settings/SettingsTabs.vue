@@ -81,7 +81,7 @@ const openTab = (key: string): void => {
     }
 
     .segmented__item {
-      padding: var(--space-4) var(--space-8);
+      padding: var(--pad-item);
       font-size: var(--text-caption);
     }
   }

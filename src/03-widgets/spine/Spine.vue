@@ -1,23 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NavRow, generateIdenticon, projectCoverUrl, type IconType } from '@/06-shared'
-
-
-type SpineNavItem = {
-  key: string
-  label: string
-  routeName: string
-  icon: IconType
-  isAvailable: boolean
-  reason: string
-  nested: boolean
-  kind: 'main' | 'label' | 'nested'
-  badgeCount: number
-  active: boolean
-}
+import { useAccountsStore } from '@/05-entities'
+import { Icon, NavRow, eventRect, projectCoverUrl } from '@/06-shared'
+import type { ActiveNavigationItem } from '@/04-features'
 
 const props = defineProps<{
-  items: SpineNavItem[]
+  items: ActiveNavigationItem[]
   project: string
   projectVersion: string
   accountName: string
@@ -30,8 +18,10 @@ const emit = defineEmits<{
   'open-project': []
 }>()
 
+const accountsStore = useAccountsStore()
+
 const hasAccount = computed((): boolean => props.accountName.trim() !== '')
-const identicon = computed((): string => (hasAccount.value ? generateIdenticon(props.accountName) : ''))
+const identicon = computed((): string => accountsStore.currentIdenticon)
 
 const projectLabel = computed((): string =>
   [props.project, props.projectVersion].filter((part) => part !== '').join(' '))
@@ -44,7 +34,7 @@ const nestedIndexes = computed((): number[] =>
     .map((item, index) => (item.kind === 'nested' ? index : -1))
     .filter((index) => index >= 0))
 
-const rowClasses = (item: SpineNavItem, index: number): Record<string, boolean> => ({
+const rowClasses = (item: ActiveNavigationItem, index: number): Record<string, boolean> => ({
   'spine__row--main': item.kind === 'main',
   'spine__row--nested': item.kind === 'nested',
   'spine__row--nested-first': index === nestedIndexes.value[0],
@@ -54,8 +44,8 @@ const rowClasses = (item: SpineNavItem, index: number): Record<string, boolean> 
 })
 
 const handleAccountClick = (event: MouseEvent): void => {
-  const target = event.currentTarget
-  if (target instanceof HTMLElement) emit('open-account', target.getBoundingClientRect())
+  const rect = eventRect(event)
+  if (rect !== null) emit('open-account', rect)
 }
 </script>
 
@@ -66,7 +56,7 @@ const handleAccountClick = (event: MouseEvent): void => {
     aria-label="Главная навигация"
   >
     <div class="spine__nav">
-      <template v-for="(item, index) in items" :key="item.key">
+      <template v-for="(item, index) in props.items" :key="item.key">
         <div v-if="item.kind === 'label'" class="spine__group-title">{{ item.label }}</div>
         <div v-else class="spine__row" :class="rowClasses(item, index)">
           <span v-if="item.active" class="spine__active" aria-hidden="true">
@@ -88,12 +78,12 @@ const handleAccountClick = (event: MouseEvent): void => {
     </div>
 
     <div
-      v-if="project"
+      v-if="props.project"
       class="spine__project"
-      :class="{ 'spine__project--key': projectDisplay === 'key' }"
+      :class="{ 'spine__project--key': props.projectDisplay === 'key' }"
     >
       <button
-        v-if="projectDisplay === 'tile'"
+        v-if="props.projectDisplay === 'tile'"
         type="button"
         class="spine__project-tile"
         :aria-label="projectLabel"
@@ -101,8 +91,8 @@ const handleAccountClick = (event: MouseEvent): void => {
       >
         <img class="spine__project-cover" :src="projectCoverUrl" alt="" aria-hidden="true">
         <span class="spine__project-scrim" aria-hidden="true" />
-        <span class="spine__project-name">{{ project }}</span>
-        <span class="spine__project-version">{{ projectVersion }}</span>
+        <span class="spine__project-name">{{ props.project }}</span>
+        <span class="spine__project-version">{{ props.projectVersion }}</span>
       </button>
       <button
         v-else
@@ -113,12 +103,10 @@ const handleAccountClick = (event: MouseEvent): void => {
       >
         <img class="spine__project-key-cover" :src="projectCoverUrl" alt="" aria-hidden="true">
         <span class="spine__project-key-body">
-          <span class="spine__project-name">{{ project }}</span>
-          <span class="spine__project-version">{{ projectVersion }}</span>
+          <span class="spine__project-name">{{ props.project }}</span>
+          <span class="spine__project-version">{{ props.projectVersion }}</span>
         </span>
-        <svg class="spine__project-key-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M7.5 10L12 14.5L16.5 10" />
-        </svg>
+        <Icon class="spine__project-key-icon" type="chevron-down" />
       </button>
     </div>
 
@@ -128,26 +116,26 @@ const handleAccountClick = (event: MouseEvent): void => {
       :aria-label="accountLabel"
       @click="handleAccountClick"
     >
-      <img v-if="hasAccount" class="identicon" :src="identicon" alt="" />
+      <img v-if="hasAccount" class="identicon" :src="identicon" alt="">
       <span v-else class="spine__account-cap" aria-hidden="true">
-        <svg :data-icon="'person'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-          <path d="M5.5 20C5.5 15.8 8.2 13.8 12 13.8C15.8 13.8 18.5 15.8 18.5 20" />
-          <circle cx="12" cy="8" r="3.6" />
-        </svg>
+        <Icon type="user" data-icon="person" />
       </span>
       <span class="spine__account-text">
         <span class="spine__account-name">{{ hasAccount ? props.accountName : 'Не выбрано' }}</span>
         <span v-if="!hasAccount" class="spine__account-caption">Нет активного аккаунта</span>
       </span>
-      <svg v-if="hasAccount" class="spine__account-icon" :data-icon="'swap'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M5.5 8.5L18.5 8.5" />
-        <path d="M15.5 5L19 8.5L15.5 12" />
-        <path d="M18.5 15.5L5.5 15.5" />
-        <path d="M8.5 12L5 15.5L8.5 19" />
-      </svg>
-      <svg v-else class="spine__account-icon" :data-icon="'chevron'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M7.5 10L12 14.5L16.5 10" />
-      </svg>
+      <Icon
+        v-if="hasAccount"
+        class="spine__account-icon"
+        type="swap"
+        data-icon="swap"
+      />
+      <Icon
+        v-else
+        class="spine__account-icon"
+        type="chevron-down"
+        data-icon="chevron"
+      />
     </button>
   </nav>
 </template>
@@ -156,6 +144,13 @@ const handleAccountClick = (event: MouseEvent): void => {
 @use '@/01-app/assets/mixins';
 
 .spine {
+  --spine-project-tile-height: 136px;
+  --spine-project-gap: 30px;
+  --spine-nav-padding-top: var(--space-20);
+  --spine-group-title-height: var(--icon-size);
+  --spine-group-title-margin-top: var(--space-12);
+  --spine-after-nested-gap: calc(var(--space-12) + var(--space-2));
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -164,7 +159,7 @@ const handleAccountClick = (event: MouseEvent): void => {
   height: 100%;
   padding-bottom: var(--space-16);
   background: var(--app-bg);
-  box-shadow: 18px 0 18px -12px var(--border-strong);
+  box-shadow: calc(var(--space-16) + var(--space-2)) 0 calc(var(--space-16) + var(--space-2)) calc(var(--space-12) * -1) var(--border-strong);
   overflow: hidden;
 
   &::after {
@@ -181,20 +176,20 @@ const handleAccountClick = (event: MouseEvent): void => {
   &--tight {
     --nav-row-height: var(--nav-row-height-tight);
     --nav-row-height-nested: var(--nav-row-height-nested-tight);
+    --spine-nav-padding-top: var(--space-12);
+    --spine-group-title-height: var(--space-20);
+    --spine-group-title-margin-top: var(--space-4);
+    --spine-after-nested-gap: var(--space-8);
   }
 
   &__nav {
+    @include mixins.scroll-area;
+
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: var(--space-4);
-    min-height: 0;
-    padding-top: 20px;
-    overflow-y: auto;
-  }
-
-  &--tight &__nav {
-    padding-top: 12px;
+    padding-top: var(--spine-nav-padding-top);
   }
 
   &__row {
@@ -228,7 +223,7 @@ const handleAccountClick = (event: MouseEvent): void => {
     }
 
     &--after-nested {
-      margin-top: 14px;
+      margin-top: var(--spine-after-nested-gap);
     }
 
     &--active::before {
@@ -247,10 +242,6 @@ const handleAccountClick = (event: MouseEvent): void => {
     }
   }
 
-  &--tight &__row--after-nested {
-    margin-top: 8px;
-  }
-
   &__active-fillet {
     position: absolute;
     z-index: -1;
@@ -266,29 +257,21 @@ const handleAccountClick = (event: MouseEvent): void => {
   }
 
   &__group-title {
-    height: 18px;
-    margin-top: 12px;
-    padding-left: 26px;
-    color: var(--login-text-muted);
-    font-size: var(--text-body-sm);
-    font-weight: var(--weight-semibold);
-    line-height: var(--leading-button);
-    letter-spacing: var(--tracking-body);
-    text-align: left;
-  }
+    @include mixins.text(body-sm, muted, left);
 
-  &--tight &__group-title {
-    height: 20px;
-    margin-top: 4px;
+    height: var(--spine-group-title-height);
+    margin-top: var(--spine-group-title-margin-top);
+    padding-left: calc(var(--space-24) + var(--space-2));
+    font-weight: var(--weight-semibold);
   }
 
   &__project {
     flex-shrink: 0;
-    width: 216px;
-    margin: 0 12px 30px;
+    width: var(--project-card-width);
+    margin: 0 var(--space-12) var(--spine-project-gap);
 
     &--key {
-      margin-bottom: 12px;
+      margin-bottom: var(--space-12);
     }
   }
 
@@ -298,27 +281,20 @@ const handleAccountClick = (event: MouseEvent): void => {
     flex-direction: column;
     justify-content: flex-end;
     gap: var(--space-4);
-    width: 216px;
-    height: 136px;
+    width: var(--project-card-width);
+    height: var(--spine-project-tile-height);
     padding: var(--space-12);
     overflow: hidden;
-    border: none;
     border-radius: var(--radius-card-lg);
     background: var(--surface-card);
     box-shadow: var(--elevation-card);
     color: var(--project-cover-text);
-    font-family: inherit;
     text-align: left;
     cursor: pointer;
     transition: box-shadow var(--duration-fast) var(--ease-out);
 
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-
     &:active {
-      box-shadow: var(--elevation-card), inset 0 0 0 var(--space-2) var(--login-accent);
+      box-shadow: var(--elevation-card), var(--ring-accent);
     }
   }
 
@@ -340,34 +316,41 @@ const handleAccountClick = (event: MouseEvent): void => {
     pointer-events: none;
   }
 
-  &__project-key {
+  &__project-key,
+  &__account {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    width: 216px;
-    height: 56px;
+    flex-shrink: 0;
+    width: var(--project-card-width);
+    height: var(--project-card-height);
     padding: 0 var(--space-12) 0 var(--space-8);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-card-lg);
     background: var(--surface-card);
     box-shadow: var(--elevation-card);
     color: var(--login-text-primary);
-    font-family: inherit;
     text-align: left;
     cursor: pointer;
+  }
 
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
+  &__account {
+    @include mixins.interactive($disabled: false);
+
+    margin: 0 var(--space-12);
+
+    .identicon {
+      @include mixins.box(var(--avatar-size-sm), var(--radius-card), false);
+
+      display: block;
     }
   }
 
   &__project-key-cover {
+    @include mixins.box(var(--project-key-cover-size), var(--radius-badge), false);
+
     display: block;
-    width: var(--project-key-cover-size);
-    height: var(--project-key-cover-size);
-    flex-shrink: 0;
-    border-radius: var(--radius-badge);
     object-fit: cover;
   }
 
@@ -380,92 +363,45 @@ const handleAccountClick = (event: MouseEvent): void => {
   }
 
   &__project-key-icon {
-    width: 14px;
-    height: 14px;
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
     flex-shrink: 0;
     color: var(--login-text-muted);
   }
 
   &__project-name {
+    @include mixins.text(title, primary);
+    @include mixins.truncate;
+
     position: relative;
     z-index: 2;
-    overflow: hidden;
-    font-family: var(--font-display);
-    font-size: var(--text-title);
-    font-weight: var(--weight-semibold);
-    line-height: var(--leading-title);
-    letter-spacing: var(--tracking-title);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  }
+
+  &__project-tile &__project-name {
+    color: var(--project-cover-text);
   }
 
   &__project-key &__project-name {
-    font-family: var(--font-body);
-    font-size: var(--text-body-sm);
+    @include mixins.text(body-sm, primary);
+
     font-weight: var(--weight-semibold);
-    line-height: var(--leading-body-sm);
-    letter-spacing: var(--tracking-body);
   }
 
   &__project-version {
+    @include mixins.text(caption, muted);
+    @include mixins.truncate;
+
     position: relative;
     z-index: 2;
-    overflow: hidden;
+  }
+
+  &__project-tile &__project-version {
     color: var(--project-cover-text-muted);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  &__project-key &__project-version {
-    color: var(--login-text-muted);
-  }
-
-  &__account {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    flex-shrink: 0;
-    width: 216px;
-    height: 56px;
-    margin: 0 12px;
-    padding: 0 var(--space-12) 0 calc(var(--space-8) + var(--space-2));
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-card-lg);
-    background: var(--surface-card);
-    box-shadow: var(--elevation-card);
-    color: var(--login-text-primary);
-    font-family: inherit;
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--surface-light);
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-
-    .identicon {
-      flex-shrink: 0;
-      width: var(--avatar-size-sm);
-      height: var(--avatar-size-sm);
-      border-radius: var(--radius-card);
-    }
   }
 
   &__account-cap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: var(--avatar-size-sm);
-    height: var(--avatar-size-sm);
-    border-radius: var(--radius-card);
+    @include mixins.box(var(--avatar-size-sm), var(--radius-card));
+
     background: var(--surface-light);
     color: var(--login-text-secondary);
 
@@ -482,21 +418,15 @@ const handleAccountClick = (event: MouseEvent): void => {
   }
 
   &__account-name {
-    overflow: hidden;
-    font-size: var(--text-body-sm);
+    @include mixins.text(body-sm, primary);
+    @include mixins.truncate;
+
     font-weight: var(--weight-semibold);
-    line-height: var(--leading-body-sm);
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   &__account-caption {
-    overflow: hidden;
-    color: var(--login-text-muted);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    @include mixins.text(caption, muted);
+    @include mixins.truncate;
   }
 
   &__account-icon {

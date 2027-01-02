@@ -12,14 +12,14 @@ use crate::{
         mod_loader::{
             config::{merge_classpath, require_main_class},
             fabric::{manifest::transform_fabric_manifest, structs::FabricManifest},
-            installer::{find_loader_version, install_version_files},
-            manifest::loader_version_or_err,
+            installer::install_version_files,
+            manifest::{find_loader_version, latest_version_matching, loader_version_or_err},
         },
         structs::{GameConfig, ModLoader, VersionMod},
         vanilla::config::filter_classpath,
     },
     state::dto::ProjectConfig,
-    utils::{compare_versions, env_info::ensure_safe_relative_path},
+    utils::env_info::ensure_safe_relative_path,
 };
 
 const MOD_LOADER_NAME: &str = "fabric";
@@ -54,24 +54,16 @@ impl ModLoader for Fabric {
     ) -> Result<VersionMod> {
         let version = loader_version_or_err(state)?;
 
-        versions
-            .iter()
-            .find(|m| m.id == version)
-            .cloned()
-            .ok_or_else(|| LauncherError::LoaderSetup("Версия не найдена".to_string()).into())
+        Ok(find_loader_version(versions, version)?.clone())
     }
     async fn latest_version(
         &self,
         _state: &ProjectConfig,
         versions: &[VersionMod],
     ) -> Result<String> {
-        versions
-            .iter()
-            .map(|v| v.id.clone())
-            .max_by(|a, b| compare_versions(a, b))
-            .ok_or_else(|| {
-                LauncherError::LoaderSetup("Нет доступных версий Fabric".to_string()).into()
-            })
+        latest_version_matching(versions, None).ok_or_else(|| {
+            LauncherError::LoaderSetup("Нет доступных версий Fabric".to_string()).into()
+        })
     }
     async fn setup(&self, state: &ProjectConfig, manifest: &[VersionMod]) -> Result<()> {
         let target_version = loader_version_or_err(state)?;
@@ -107,195 +99,4 @@ impl ModLoader for Fabric {
 }
 
 #[cfg(test)]
-mod config_tests {
-    use super::Fabric;
-    use crate::minecraft::process::validate_jvm_args;
-    use crate::minecraft::structs::{GameConfig, LibraryMod, ModLoader, VersionMod};
-    use crate::state::dto::ProjectConfig;
-    use crate::test_support::{sha1_hex, LauncherDirGuard, MockEnv};
-    use std::fs;
-    use std::path::PathBuf;
-
-    async fn fabric_config_case(
-        project: &str,
-        vanilla_config: GameConfig,
-        version: &VersionMod,
-    ) -> GameConfig {
-        let state = ProjectConfig {
-            project_name: project.to_string(),
-            mc_version: "1.20.1".to_string(),
-            ..ProjectConfig::default()
-        };
-        Fabric
-            .config(&state, vanilla_config, version)
-            .await
-            .expect("конфиг Fabric")
-    }
-
-    #[tokio::test]
-    async fn fabric_setup_installs_loader_and_libraries() {
-        let MockEnv { dir, mut server } = MockEnv::acquire("fabric_setup").await;
-
-        let loader_jar = b"fabric loader jar bytes".to_vec();
-        let intermediary_jar = b"intermediary jar bytes".to_vec();
-
-        server
-            .mock(
-                "GET",
-                "/loader/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar",
-            )
-            .with_status(200)
-            .with_body(loader_jar.clone())
-            .create_async()
-            .await;
-        server
-            .mock(
-                "GET",
-                "/maven/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1.jar",
-            )
-            .with_status(200)
-            .with_body(intermediary_jar.clone())
-            .create_async()
-            .await;
-
-        let state = ProjectConfig {
-            project_name: "FabSetup".to_string(),
-            mc_version: "1.20.1".to_string(),
-            loader_version: Some("0.16.9".to_string()),
-            ..ProjectConfig::default()
-        };
-        let manifest = vec![VersionMod {
-            url: format!(
-                "{}/loader/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar",
-                server.url()
-            ),
-            id: "0.16.9".to_string(),
-            main_class: "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
-            library: vec![LibraryMod {
-                name: "net.fabricmc:intermediary:1.20.1".to_string(),
-                path: String::new(),
-                url: format!(
-                    "{}/maven/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1.jar",
-                    server.url()
-                ),
-                hash: sha1_hex(&intermediary_jar),
-                size: intermediary_jar.len() as i64,
-            }],
-        }];
-
-        Fabric
-            .setup(&state, &manifest)
-            .await
-            .expect("установка Fabric");
-
-        let project = dir.project_dir("FabSetup");
-        assert_eq!(
-            fs::read(project.join("0.16.9.jar")).unwrap(),
-            b"fabric loader jar bytes"
-        );
-        assert_eq!(
-            fs::read(
-                project.join("libraries/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1.jar")
-            )
-            .unwrap(),
-            b"intermediary jar bytes"
-        );
-    }
-
-    #[tokio::test]
-    async fn fabric_config_keeps_user_jvm_args_on_validated_spawn_path() {
-        let dir = LauncherDirGuard::acquire("fabric_args_guard").await;
-        let game_root = dir.project_dir("FabGuard");
-        let vanilla_config = GameConfig::new(
-            PathBuf::from("java"),
-            vec!["-Xmx4G".to_string(), "-javaagent:evil.jar".to_string()],
-            vec![],
-            vec![],
-            "net.minecraft.client.main.Main".to_string(),
-            game_root,
-        );
-        let version = VersionMod {
-            url: String::new(),
-            id: "1.20.1-fabric0.16.9".to_string(),
-            main_class: "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
-            library: Vec::new(),
-        };
-        let config = fabric_config_case("FabGuard", vanilla_config, &version).await;
-
-        assert!(
-            config.jvm_args.contains(&"-javaagent:evil.jar".to_string()),
-            "пользовательский аргумент должен пройти через конфиг лоадера: {:?}",
-            config.jvm_args
-        );
-        let error = validate_jvm_args(&config.jvm_args)
-            .expect_err("пользовательский debug-аргумент должен быть отклонён");
-        assert!(
-            error.to_string().contains("-javaagent:evil.jar"),
-            "ошибка должна называть аргумент: {error}"
-        );
-    }
-
-    #[tokio::test]
-    async fn fabric_config_filters_shadowed_vanilla_library() {
-        let dir = LauncherDirGuard::acquire("fabric_config_filter").await;
-        let game_root = dir.project_dir("FabFilter");
-        let old_lib = game_root.join("libraries/org/ow2/asm/asm/9.1/asm-9.1.jar");
-        fs::create_dir_all(old_lib.parent().unwrap()).unwrap();
-        fs::write(&old_lib, b"old").unwrap();
-        let new_lib = game_root.join("libraries/org/ow2/asm/asm/9.7/asm-9.7.jar");
-        fs::create_dir_all(new_lib.parent().unwrap()).unwrap();
-        fs::write(&new_lib, b"new").unwrap();
-
-        let vanilla_config = GameConfig::new(
-            PathBuf::from("java"),
-            vec![],
-            vec![],
-            vec![old_lib.to_string_lossy().into_owned()],
-            "net.minecraft.client.main.Main".to_string(),
-            game_root.clone(),
-        );
-        let version = VersionMod {
-            url: String::new(),
-            id: "1.20.1-fabric0.16.9".to_string(),
-            main_class: "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
-            library: vec![LibraryMod {
-                name: "org.ow2.asm:asm:9.7".to_string(),
-                path: "org/ow2/asm/asm/9.7/asm-9.7.jar".to_string(),
-                url: String::new(),
-                hash: String::new(),
-                size: 1,
-            }],
-        };
-        let config = fabric_config_case("FabFilter", vanilla_config, &version).await;
-
-        assert!(
-            config
-                .classpath
-                .contains(&new_lib.to_string_lossy().into_owned()),
-            "новая библиотека лоадера должна остаться: {:?}",
-            config.classpath
-        );
-        assert!(
-            !config
-                .classpath
-                .contains(&old_lib.to_string_lossy().into_owned()),
-            "ванильная запись того же артефакта затеняет новую при first-wins и должна отфильтровываться: {:?}",
-            config.classpath
-        );
-    }
-
-    #[tokio::test]
-    async fn fabric_versions_reject_unsafe_mc_version() {
-        for version in ["../../evil", "/abs", "..\\evil"] {
-            let state = ProjectConfig {
-                project_name: "FabUnsafe".to_string(),
-                mc_version: version.to_string(),
-                ..ProjectConfig::default()
-            };
-            assert!(
-                Fabric.versions(&state).await.is_err(),
-                "версия игры {version:?} должна отклоняться до запроса и кэша"
-            );
-        }
-    }
-}
+mod tests;

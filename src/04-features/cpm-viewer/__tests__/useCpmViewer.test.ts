@@ -402,6 +402,26 @@ describe('useCpmViewer', () => {
     harness.unmount()
   })
 
+  it('loads the model with only the required parameters and disabled animations by default', async () => {
+    const container = ref<HTMLDivElement | null>(document.createElement('div'))
+    const cpmData = ref<CPMData | null>({ config: makeConfig(), textureUrl: 'model.png' })
+    const { unmount } = withSetup(() => useCpmViewer({
+      container,
+      cpmData,
+      activeLayerIds: ref<number[]>([]),
+      controls: createControls(),
+    }))
+
+    await nextTick()
+    expect(textureLoads.length).toBeGreaterThan(0)
+
+    await resolveLastLoad(new THREE.Texture())
+    expect(modelGroups()).toHaveLength(1)
+    expect(playerState.instances).toHaveLength(1)
+    expect(requestAnimationFrame).not.toHaveBeenCalled()
+    unmount()
+  })
+
   it('loads the model when cpm data arrives before the scene is created', async () => {
     const container = ref<HTMLDivElement | null>(document.createElement('div'))
     const cpmData = ref<CPMData | null>({ config: makeConfig(), textureUrl: 'model.png' })

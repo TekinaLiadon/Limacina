@@ -70,7 +70,7 @@ describe('GameDropdownField', () => {
   it('renders the label with the selected option and emits the picked value', async () => {
     const wrapper = mountField()
 
-    expect(wrapper.find('.game-dropdown-field__text').text()).toBe('Видимость чата')
+    expect(wrapper.find('.dropdown__label').text()).toBe('Видимость чата')
     expect(wrapper.find('.select-base__title').text()).toBe('Только команды')
 
     await wrapper.find('.select-base__value').trigger('click')
@@ -83,13 +83,13 @@ describe('GameDropdownField', () => {
 
   it('gives the control the settings min-width through the class the dropdown actually renders', () => {
     const wrapper = mountField()
-    const control = wrapper.find('.game-dropdown-field__control')
+    const control = wrapper.find('.game-dropdown-field')
 
     expect(control.exists()).toBe(true)
     expect(control.classes()).toContain('select-base')
 
     const css = compiledStyle()
-    expect(declarationsOf(css, '.game-dropdown-field__control').get('min-width')).toBe('var(--settings-control-min-width)')
+    expect(declarationsOf(css, '.game-dropdown-field').get('min-width')).toBe('var(--settings-control-min-width)')
     const selectors = parseRules(css).flatMap((rule) => rule.selector.split(',').map((part) => part.trim()))
     expect(selectors.some((selector) => selector.includes('.select-base') || selector.includes('.dropdown__value'))).toBe(false)
 
@@ -116,7 +116,7 @@ describe('GameDropdownField', () => {
   it('names the dropdown trigger through the visible row text', () => {
     const wrapper = mountField()
 
-    const textId = wrapper.find('.game-dropdown-field__text').attributes('id')
+    const textId = wrapper.find('.dropdown__label').attributes('id')
     expect(textId).toBeTruthy()
     expect(wrapper.find('.select-base__value').attributes('aria-labelledby')).toBe(textId)
     expect(wrapper.find('.select-base__value').attributes('aria-label')).toBeUndefined()

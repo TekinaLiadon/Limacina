@@ -35,28 +35,88 @@ fn reject_path(path: &Path, reason: &str) -> anyhow::Error {
     LauncherError::InvalidInput(format!("{reason}: {:?}", path)).into()
 }
 
-pub fn approve_selected_file(path: &Path) -> Result<PathBuf> {
-    let canonical = std::fs::canonicalize(path)
-        .map_err(|e| reject_path(path, &format!("Выбранный файл недоступен ({e})")))?;
-    let metadata = std::fs::metadata(&canonical)
-        .map_err(|e| reject_path(path, &format!("Выбранный файл недоступен ({e})")))?;
-    if !metadata.is_file() {
-        return Err(reject_path(path, "Выбранный путь не является файлом"));
+#[derive(Clone, Copy)]
+enum SelectedKind {
+    File,
+    Directory,
+}
+
+impl SelectedKind {
+    fn approved(self) -> &'static str {
+        match self {
+            Self::File => "Выбранный файл",
+            Self::Directory => "Выбранная папка",
+        }
     }
-    lock_store().files.insert(canonical.clone());
+
+    fn subject(self) -> &'static str {
+        match self {
+            Self::File => "Файл",
+            Self::Directory => "Папка",
+        }
+    }
+
+    fn dative(self) -> &'static str {
+        match self {
+            Self::File => "файлу",
+            Self::Directory => "папке",
+        }
+    }
+
+    fn instrumental(self) -> &'static str {
+        match self {
+            Self::File => "файлом",
+            Self::Directory => "папкой",
+        }
+    }
+
+    fn unavailable(self) -> &'static str {
+        match self {
+            Self::File => "недоступен",
+            Self::Directory => "недоступна",
+        }
+    }
+
+    fn matches_metadata(self, metadata: &std::fs::Metadata) -> bool {
+        match self {
+            Self::File => metadata.is_file(),
+            Self::Directory => metadata.is_dir(),
+        }
+    }
+
+    fn store_mut(self, store: &mut PathAccessStore) -> &mut HashSet<PathBuf> {
+        match self {
+            Self::File => &mut store.files,
+            Self::Directory => &mut store.directories,
+        }
+    }
+}
+
+fn approve_selected(path: &Path, kind: SelectedKind) -> Result<PathBuf> {
+    let unavailable = |e: std::io::Error| {
+        reject_path(
+            path,
+            &format!("{} {} ({e})", kind.approved(), kind.unavailable()),
+        )
+    };
+    let canonical = std::fs::canonicalize(path).map_err(unavailable)?;
+    let metadata = std::fs::metadata(&canonical).map_err(unavailable)?;
+    if !kind.matches_metadata(&metadata) {
+        return Err(reject_path(
+            path,
+            &format!("Выбранный путь не является {}", kind.instrumental()),
+        ));
+    }
+    kind.store_mut(&mut lock_store()).insert(canonical.clone());
     Ok(canonical)
 }
 
+pub fn approve_selected_file(path: &Path) -> Result<PathBuf> {
+    approve_selected(path, SelectedKind::File)
+}
+
 pub fn approve_selected_directory(path: &Path) -> Result<PathBuf> {
-    let canonical = std::fs::canonicalize(path)
-        .map_err(|e| reject_path(path, &format!("Выбранная папка недоступна ({e})")))?;
-    let metadata = std::fs::metadata(&canonical)
-        .map_err(|e| reject_path(path, &format!("Выбранная папка недоступна ({e})")))?;
-    if !metadata.is_dir() {
-        return Err(reject_path(path, "Выбранный путь не является папкой"));
-    }
-    lock_store().directories.insert(canonical.clone());
-    Ok(canonical)
+    approve_selected(path, SelectedKind::Directory)
 }
 
 pub fn approve_dropped_paths(paths: &[PathBuf]) {
@@ -67,66 +127,55 @@ pub fn approve_dropped_paths(paths: &[PathBuf]) {
     }
 }
 
-fn allowed_file_canonical(canonical: &Path) -> bool {
-    let (files_match, directories_match) = {
+fn allowed_canonical(canonical: &Path, kind: SelectedKind) -> bool {
+    let allowed = {
         let guard = lock_store();
-        (
-            guard.files.contains(canonical),
-            guard
-                .directories
-                .iter()
-                .any(|root| is_within(canonical, root)),
-        )
+        let directories_match = guard
+            .directories
+            .iter()
+            .any(|root| is_within(canonical, root));
+        let files_match = matches!(kind, SelectedKind::File) && guard.files.contains(canonical);
+        files_match || directories_match
     };
-    if files_match || directories_match {
+    if allowed {
         return true;
     }
     managed_root().is_some_and(|root| is_within(canonical, &root))
 }
 
-fn allowed_directory_canonical(canonical: &Path) -> bool {
-    let directories_match = lock_store()
-        .directories
-        .iter()
-        .any(|root| is_within(canonical, root));
-    if directories_match {
-        return true;
+fn resolve_selected(path: &str, kind: SelectedKind) -> Result<PathBuf> {
+    let raw = Path::new(path);
+    if !raw.is_absolute() {
+        return Err(reject_path(
+            raw,
+            &format!("Путь к {} должен быть абсолютным", kind.dative()),
+        ));
     }
-    managed_root().is_some_and(|root| is_within(canonical, &root))
+    let canonical = std::fs::canonicalize(raw).map_err(|e| {
+        reject_path(
+            raw,
+            &format!(
+                "{} вне разрешённых каталогов или {} ({e})",
+                kind.subject(),
+                kind.unavailable()
+            ),
+        )
+    })?;
+    if !allowed_canonical(&canonical, kind) {
+        return Err(reject_path(
+            raw,
+            &format!("{} вне разрешённых каталогов", kind.subject()),
+        ));
+    }
+    Ok(canonical)
 }
 
 pub fn resolve_selected_file(path: &str) -> Result<PathBuf> {
-    let raw = Path::new(path);
-    if !raw.is_absolute() {
-        return Err(reject_path(raw, "Путь к файлу должен быть абсолютным"));
-    }
-    let canonical = std::fs::canonicalize(raw).map_err(|e| {
-        reject_path(
-            raw,
-            &format!("Файл вне разрешённых каталогов или недоступен ({e})"),
-        )
-    })?;
-    if !allowed_file_canonical(&canonical) {
-        return Err(reject_path(raw, "Файл вне разрешённых каталогов"));
-    }
-    Ok(canonical)
+    resolve_selected(path, SelectedKind::File)
 }
 
 pub fn resolve_selected_directory(path: &str) -> Result<PathBuf> {
-    let raw = Path::new(path);
-    if !raw.is_absolute() {
-        return Err(reject_path(raw, "Путь к папке должен быть абсолютным"));
-    }
-    let canonical = std::fs::canonicalize(raw).map_err(|e| {
-        reject_path(
-            raw,
-            &format!("Папка вне разрешённых каталогов или недоступна ({e})"),
-        )
-    })?;
-    if !allowed_directory_canonical(&canonical) {
-        return Err(reject_path(raw, "Папка вне разрешённых каталогов"));
-    }
-    Ok(canonical)
+    resolve_selected(path, SelectedKind::Directory)
 }
 
 pub fn resolve_selected_executable(directory: &Path, executable: &Path) -> Result<PathBuf> {
@@ -148,170 +197,4 @@ pub fn resolve_selected_executable(directory: &Path, executable: &Path) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        approve_selected_directory, approve_selected_file, resolve_selected_directory,
-        resolve_selected_executable, resolve_selected_file,
-    };
-    use crate::test_support::{LauncherDirGuard, TempDir};
-    use crate::utils::errors::LauncherError;
-
-    fn assert_invalid_input<T>(result: anyhow::Result<T>, label: &str) {
-        let error = result.err().expect(label);
-        assert!(
-            matches!(
-                error.downcast_ref::<LauncherError>(),
-                Some(LauncherError::InvalidInput(_))
-            ),
-            "ожидался InvalidInput: {error:#}"
-        );
-    }
-
-    #[test]
-    fn unapproved_file_is_rejected() {
-        let dir = TempDir::new("path_access_unapproved_file");
-        let path = dir.0.join("skin.png");
-        std::fs::write(&path, b"png").expect("запись файла");
-
-        assert_invalid_input(
-            resolve_selected_file(&path.to_string_lossy()),
-            "неодобренный файл должен отклоняться",
-        );
-    }
-
-    #[test]
-    fn approved_file_is_resolved() {
-        let dir = TempDir::new("path_access_approved_file");
-        let path = dir.0.join("skin.png");
-        std::fs::write(&path, b"png").expect("запись файла");
-        approve_selected_file(&path).expect("одобрение файла");
-
-        let resolved = resolve_selected_file(&path.to_string_lossy()).expect("одобренный файл");
-
-        assert_eq!(
-            resolved,
-            std::fs::canonicalize(&path).expect("канонический путь")
-        );
-    }
-
-    #[test]
-    fn relative_path_is_rejected() {
-        assert_invalid_input(
-            resolve_selected_file("skin.png"),
-            "относительный путь должен отклоняться",
-        );
-    }
-
-    #[test]
-    fn approved_directory_allows_file_inside_and_rejects_sibling() {
-        let dir = TempDir::new("path_access_dir_root");
-        let allowed = dir.0.join("allowed");
-        let outside = dir.0.join("outside");
-        std::fs::create_dir_all(&allowed).expect("папка allowed");
-        std::fs::create_dir_all(&outside).expect("папка outside");
-        let inside_file = allowed.join("skin.png");
-        let outside_file = outside.join("skin.png");
-        std::fs::write(&inside_file, b"inside").expect("файл внутри");
-        std::fs::write(&outside_file, b"outside").expect("файл снаружи");
-        approve_selected_directory(&allowed).expect("одобрение папки");
-
-        resolve_selected_file(&inside_file.to_string_lossy())
-            .expect("файл внутри одобренной папки разрешён");
-        assert_invalid_input(
-            resolve_selected_file(&outside_file.to_string_lossy()),
-            "файл вне одобренной папки должен отклоняться",
-        );
-    }
-
-    #[tokio::test]
-    async fn managed_launcher_dir_allows_files_and_rejects_outside() {
-        let _guard = LauncherDirGuard::acquire("path_access_managed").await;
-        let root = _guard.root();
-        std::fs::create_dir_all(root.join("skins")).expect("папка скинов");
-        let inside = root.join("skins").join("a.png");
-        std::fs::write(&inside, b"png").expect("файл в лаунчере");
-        let outside_dir = TempDir::new("path_access_managed_outside");
-        let outside = outside_dir.0.join("b.png");
-        std::fs::write(&outside, b"png").expect("файл вне лаунчера");
-
-        resolve_selected_file(&inside.to_string_lossy())
-            .expect("файл в каталоге лаунчера разрешён");
-        assert_invalid_input(
-            resolve_selected_file(&outside.to_string_lossy()),
-            "файл вне каталога лаунчера должен отклоняться",
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlink_inside_allowed_directory_pointing_outside_is_rejected() {
-        use std::os::unix::fs::symlink;
-
-        let dir = TempDir::new("path_access_symlink");
-        let allowed = dir.0.join("allowed");
-        let outside = dir.0.join("outside");
-        std::fs::create_dir_all(&allowed).expect("папка allowed");
-        std::fs::create_dir_all(&outside).expect("папка outside");
-        let secret = outside.join("secret.png");
-        std::fs::write(&secret, b"secret").expect("внешний файл");
-        let link = allowed.join("link.png");
-        symlink(&secret, &link).expect("симлинк");
-        approve_selected_directory(&allowed).expect("одобрение папки");
-
-        assert_invalid_input(
-            resolve_selected_file(&link.to_string_lossy()),
-            "симлинк наружу должен отклоняться после канонизации",
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_directory_escaping_approved_root_is_rejected() {
-        use std::os::unix::fs::symlink;
-
-        let dir = TempDir::new("path_access_symlink_dir");
-        let allowed = dir.0.join("allowed");
-        let outside = dir.0.join("outside");
-        std::fs::create_dir_all(&allowed).expect("папка allowed");
-        std::fs::create_dir_all(&outside).expect("папка outside");
-        let link = allowed.join("java-link");
-        symlink(&outside, &link).expect("симлинк папки");
-        approve_selected_directory(&allowed).expect("одобрение папки");
-
-        assert_invalid_input(
-            resolve_selected_directory(&link.to_string_lossy()),
-            "симлинк папки наружу должен отклоняться",
-        );
-    }
-
-    #[test]
-    fn unapproved_directory_is_rejected() {
-        let dir = TempDir::new("path_access_unapproved_dir");
-
-        assert_invalid_input(
-            resolve_selected_directory(&dir.0.to_string_lossy()),
-            "неодобренная папка должна отклоняться",
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn executable_symlink_escaping_selected_directory_is_rejected() {
-        use std::os::unix::fs::symlink;
-
-        let dir = TempDir::new("path_access_exec_symlink");
-        let selected = dir.0.join("jdk");
-        let outside = dir.0.join("outside");
-        std::fs::create_dir_all(selected.join("bin")).expect("bin");
-        std::fs::create_dir_all(&outside).expect("outside");
-        let real_java = outside.join("java");
-        std::fs::write(&real_java, b"#!/bin/sh\n").expect("внешний java");
-        let link = selected.join("bin").join("java");
-        symlink(&real_java, &link).expect("симлинк java");
-
-        assert_invalid_input(
-            resolve_selected_executable(&selected, &link),
-            "исполняемый файл-симлинк наружу должен отклоняться",
-        );
-    }
-}
+mod tests;

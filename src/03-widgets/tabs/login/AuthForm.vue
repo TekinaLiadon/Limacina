@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { Button, Input } from '@/06-shared'
 
 const props = withDefaults(defineProps<{
@@ -11,8 +10,7 @@ const props = withDefaults(defineProps<{
   isBack?: boolean
   hidePassword?: boolean
   errorMessage?: string
-  usernamePlaceholder?: string
-  passwordPlaceholder?: string
+  usernameLabel?: string
   usernameList?: string[]
   usernameHint?: string
   passwordHint?: string
@@ -20,8 +18,7 @@ const props = withDefaults(defineProps<{
   isBack: false,
   hidePassword: false,
   errorMessage: '',
-  usernamePlaceholder: '',
-  passwordPlaceholder: '',
+  usernameLabel: 'Никнейм',
   usernameList: () => [],
   usernameHint: '',
   passwordHint: '',
@@ -33,9 +30,6 @@ const emit = defineEmits<{
   'submit': []
   'back': []
 }>()
-
-const usernameLabel = computed((): string => props.usernamePlaceholder || 'Никнейм')
-const passwordLabel = computed((): string => props.passwordPlaceholder || 'Пароль')
 
 const handleSubmit = (): void => {
   if (props.isLoading || props.isDisabled) return
@@ -52,27 +46,28 @@ const handleSubmit = (): void => {
 
     <slot name="tabs" />
 
-    <div class="auth-form__field">
-      <Input
-          :model-value="username"
-          @update:model-value="emit('update:username', $event)"
-          :label="usernameLabel"
-          :list="usernameList ?? []"
-          :disabled="isLoading"
-      />
-      <span v-if="usernameHint" class="auth-form__hint">{{ usernameHint }}</span>
-    </div>
+    <Input
+      class="auth-form__field"
+      :model-value="username"
+      :label="props.usernameLabel ?? 'Никнейм'"
+      :list="usernameList ?? []"
+      :disabled="isLoading"
+      :hint="usernameHint ?? ''"
+      :invalid="(usernameHint ?? '') !== ''"
+      @update:model-value="emit('update:username', $event)"
+    />
 
-    <div v-if="!hidePassword" class="auth-form__field">
-      <Input
-          :model-value="password"
-          @update:model-value="emit('update:password', $event)"
-          :label="passwordLabel"
-          type="password"
-          :disabled="isLoading"
-      />
-      <span v-if="passwordHint" class="auth-form__hint">{{ passwordHint }}</span>
-    </div>
+    <Input
+      v-if="!hidePassword"
+      class="auth-form__field"
+      :model-value="password"
+      label="Пароль"
+      type="password"
+      :disabled="isLoading"
+      :hint="passwordHint ?? ''"
+      :invalid="(passwordHint ?? '') !== ''"
+      @update:model-value="emit('update:password', $event)"
+    />
 
     <slot/>
 
@@ -82,17 +77,17 @@ const handleSubmit = (): void => {
 
     <div class="auth-form__actions">
       <Button
-          class="btn-primary btn-lg btn-block"
-          type="submit"
-          :is-loading="isLoading"
-          :is-disabled="isDisabled"
+        class="btn-primary btn-lg btn-block"
+        type="submit"
+        :is-loading="isLoading"
+        :is-disabled="isDisabled"
       >
         {{ submitLabel }}
       </Button>
       <Button
-          v-if="isBack"
-          class="btn-quiet btn-block auth-form__back-btn"
-          @click="emit('back')"
+        v-if="isBack"
+        class="btn-quiet btn-block auth-form__back-btn"
+        @click="emit('back')"
       >
         Назад к аккаунтам
       </Button>
@@ -121,28 +116,15 @@ const handleSubmit = (): void => {
   }
 
   &__subtitle {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-button);
-    color: var(--login-text-muted);
+    @include mixins.text(body-sm, muted);
   }
 
   &__field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
     margin-top: var(--space-20);
-  }
 
-  &__field + &__field {
-    margin-top: var(--space-12);
-  }
-
-  &__hint {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    text-align: left;
-    color: var(--error);
+    & + & {
+      margin-top: var(--space-12);
+    }
   }
 
   &__error {

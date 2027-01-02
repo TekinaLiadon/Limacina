@@ -48,6 +48,8 @@ describe('StartupError', () => {
     expect(title).toBeDefined()
     expect(message).toBeDefined()
     expect(retry).toBeDefined()
+    expect(retry!.classes()).not.toContain('btn-primary')
+    expect(retry!.classes()).not.toContain('startup-error__retry')
     expect(precedes(eyebrow!.element, title!.element)).toBe(true)
     expect(precedes(title!.element, message!.element)).toBe(true)
     expect(precedes(message!.element, retry!.element)).toBe(true)

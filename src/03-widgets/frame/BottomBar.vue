@@ -1,27 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Icon, Tooltip, useEscape, type IconType } from '@/06-shared'
-
-interface BottomBarTab {
-  key: string
-  label: string
-  icon: IconType
-  active: boolean
-  badgeCount: number
-}
-
-interface BottomBarSettingsItem {
-  key: string
-  label: string
-  routeName: string
-  isAvailable: boolean
-  reason: string
-  active?: boolean
-}
+import { Icon, NavRow, Tooltip, useEscape } from '@/06-shared'
+import type { ActiveNavigationItem } from '@/04-features'
 
 const props = defineProps<{
-  items: BottomBarTab[]
-  settingsItems: BottomBarSettingsItem[]
+  items: ActiveNavigationItem[]
+  settingsItems: ActiveNavigationItem[]
   labels: boolean
   menuOpen: boolean
 }>()
@@ -36,16 +20,16 @@ const SETTINGS_TAB_KEY = 'settings'
 
 const rootRef = ref<HTMLElement | null>(null)
 
-const handleTab = (tab: BottomBarTab): void => {
-  if (tab.key === SETTINGS_TAB_KEY) {
+const handleTab = (item: ActiveNavigationItem): void => {
+  if (item.key === SETTINGS_TAB_KEY) {
     emit('toggle-menu', !props.menuOpen)
     return
   }
   if (props.menuOpen) closeMenu()
-  emit('select', tab.key)
+  emit('select', item.key)
 }
 
-const selectSection = (section: BottomBarSettingsItem): void => {
+const selectSection = (section: ActiveNavigationItem): void => {
   if (!section.isAvailable) return
   emit('select-settings', section.routeName)
 }
@@ -97,41 +81,39 @@ onBeforeUnmount((): void => {
   <nav
     ref="rootRef"
     class="bottom-bar"
-    :class="{ 'bottom-bar--compact': !labels }"
+    :class="{ 'bottom-bar--compact': !props.labels }"
     aria-label="Главная навигация"
   >
     <div class="bottom-bar__tabs">
       <div
-        v-for="item in items"
+        v-for="item in props.items"
         :key="item.key"
         class="bottom-bar__slot"
         :class="{ 'bottom-bar__slot--settings': item.key === SETTINGS_TAB_KEY }"
       >
-        <button
-          type="button"
+        <span v-if="item.active" class="bottom-bar__active" aria-hidden="true" />
+        <NavRow
           class="bottom-bar__tab"
           :class="{ 'bottom-bar__tab--active': item.active }"
+          :label="props.labels ? item.label : ''"
+          :icon="item.icon"
+          :active="item.active"
+          :badge-count="item.badgeCount"
           :aria-label="item.label"
-          :aria-current="item.active ? 'page' : undefined"
           :aria-haspopup="item.key === SETTINGS_TAB_KEY ? 'menu' : undefined"
-          :aria-expanded="item.key === SETTINGS_TAB_KEY ? menuOpen : undefined"
-          @click="handleTab(item)"
-        >
-          <span class="bottom-bar__cap">
-            <Icon class="bottom-bar__icon" :type="item.icon" />
-          </span>
-          <span v-if="labels" class="bottom-bar__label">{{ item.label }}</span>
-          <span v-if="item.badgeCount > 0" class="bottom-bar__badge">{{ item.badgeCount }}</span>
-        </button>
+          :aria-expanded="item.key === SETTINGS_TAB_KEY ? props.menuOpen : undefined"
+          column
+          @select="handleTab(item)"
+        />
 
         <div
-          v-if="item.key === SETTINGS_TAB_KEY && menuOpen"
+          v-if="item.key === SETTINGS_TAB_KEY && props.menuOpen"
           class="bottom-bar__menu"
           role="menu"
           aria-label="Меню настроек"
         >
           <button
-            v-for="section in settingsItems"
+            v-for="section in props.settingsItems"
             :key="section.key"
             type="button"
             class="bottom-bar__menu-row"
@@ -164,10 +146,18 @@ onBeforeUnmount((): void => {
                 <svg v-else-if="sectionIcon(section.key) === 'skin'" class="bottom-bar__menu-glyph" data-icon="shirt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <path class="bottom-bar__menu-shape" d="M8 4.5L4 7.5L6 10.8L8.2 9.6L8.2 19.5L15.8 19.5L15.8 9.6L18 10.8L20 7.5L16 4.5C15 6 13.6 6.7 12 6.7C10.4 6.7 9 6 8 4.5Z" />
                 </svg>
-                <svg v-else-if="sectionIcon(section.key) === 'account'" class="bottom-bar__menu-glyph" data-icon="person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M5.5 20C5.5 15.8 8.2 13.8 12 13.8C15.8 13.8 18.5 15.8 18.5 20" />
-                  <circle cx="12" cy="8" r="3.6" />
-                </svg>
+                <Icon
+                  v-else-if="sectionIcon(section.key) === 'account'"
+                  type="user"
+                  class="bottom-bar__menu-glyph"
+                  data-icon="person"
+                />
+                <Icon
+                  v-else
+                  type="settings"
+                  class="bottom-bar__menu-glyph"
+                  :data-icon="sectionIcon(section.key)"
+                />
               </span>
               <span class="bottom-bar__menu-label">{{ section.label }}</span>
             </Tooltip>
@@ -184,9 +174,8 @@ onBeforeUnmount((): void => {
 .bottom-bar {
   --bottom-bar-height: 64px;
   --bottom-bar-tab-width: 132px;
-  --bottom-bar-cap-top: 10px;
-  --bottom-bar-cap-radius: 9px;
   --bottom-bar-menu-width: 228px;
+  --bottom-bar-menu-offset: -10px;
   --bottom-bar-menu-label-offset: 56px;
 
   position: relative;
@@ -220,95 +209,45 @@ onBeforeUnmount((): void => {
     height: 100%;
   }
 
-  &__tab {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    height: 100%;
-    padding: var(--bottom-bar-cap-top) 0 0;
-    border: none;
-    background: transparent;
-    color: var(--login-text-secondary);
-    font-family: inherit;
-    cursor: pointer;
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-
-    &--active {
-      @include mixins.nav-bar-tab(var(--login-bg-form));
-
-      z-index: 1;
-      color: var(--login-text-primary);
-
-      &::before,
-      &::after {
-        position: absolute;
-        top: 0;
-      }
-
-      &::before {
-        @include mixins.nav-fillet-bottom(left);
-      }
-
-      &::after {
-        @include mixins.nav-fillet-bottom(right);
-      }
-
-      .bottom-bar__cap {
-        background: var(--login-accent);
-        color: var(--text-on-accent);
-      }
-    }
-  }
-
-  &--compact &__tab {
-    justify-content: center;
-    padding-top: 0;
-  }
-
-  &__cap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--nav-cap-size);
-    height: var(--nav-cap-size);
-    flex-shrink: 0;
-    border-radius: var(--bottom-bar-cap-radius);
-    background: var(--surface-light);
-    transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
-  }
-
-  &__icon {
-    width: var(--icon-size);
-    height: var(--icon-size);
-  }
-
-  &__label {
-    margin-top: var(--space-4);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: inherit;
-  }
-
-  &__badge {
-    @include mixins.badge-count($tone: fill);
+  &__active {
+    @include mixins.nav-bar-tab(var(--login-bg-form));
 
     position: absolute;
-    top: calc(var(--bottom-bar-cap-top) + var(--space-2));
-    left: calc(50% + var(--space-8));
-    font-weight: var(--weight-medium);
-    box-shadow: 0 0 0 2px var(--app-bg);
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+
+    &::before,
+    &::after {
+      position: absolute;
+      top: 0;
+    }
+
+    &::before {
+      @include mixins.nav-fillet-bottom(left);
+    }
+
+    &::after {
+      @include mixins.nav-fillet-bottom(right);
+    }
+  }
+
+  &__tab.nav-row {
+    height: 100%;
+
+    .nav-row__label:empty {
+      display: none;
+    }
+  }
+
+  &__tab--active.nav-row {
+    z-index: 1;
   }
 
   &__menu {
     position: absolute;
     bottom: calc(100% + var(--space-8));
-    left: -10px;
+    left: var(--bottom-bar-menu-offset);
     z-index: var(--z-dropdown);
     display: flex;
     flex-direction: column;
@@ -316,16 +255,16 @@ onBeforeUnmount((): void => {
     padding: var(--space-4);
     border-radius: var(--radius-card);
     background: var(--surface-card);
-    box-shadow: inset 0 0 0 1px var(--border-subtle), var(--elevation-raised);
+    box-shadow: var(--elevation-inset), var(--elevation-raised);
   }
 
   &__menu-row {
     @include mixins.menu-item-base;
+    @include mixins.text(button, secondary);
 
     height: var(--nav-row-height);
     padding: 0 var(--space-12);
     border-radius: var(--radius-badge);
-    font-size: var(--text-button);
 
     &--selected {
       background: var(--accent-active-bg);
@@ -354,13 +293,8 @@ onBeforeUnmount((): void => {
   }
 
   &__menu-cap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--nav-cap-size);
-    height: var(--nav-cap-size);
-    flex-shrink: 0;
-    border-radius: var(--radius-card);
+    @include mixins.box(var(--nav-cap-size), var(--radius-card));
+
     background: var(--surface-light);
     color: var(--login-text-secondary);
 
@@ -376,10 +310,9 @@ onBeforeUnmount((): void => {
   }
 
   &__menu-label {
+    @include mixins.truncate;
+
     margin-left: calc(var(--bottom-bar-menu-label-offset) - var(--nav-cap-size) - var(--space-12));
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 }
 </style>

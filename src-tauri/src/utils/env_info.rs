@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use std::env;
 use std::env::consts;
 use std::path::{Component, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn get_launcher_name() -> String {
     normalize_launcher_name(
@@ -72,11 +73,47 @@ pub fn is_safe_relative_path(key: &str) -> bool {
     })
 }
 
+pub fn path_from_mixed_separators(raw: &str) -> PathBuf {
+    PathBuf::from(raw.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
 pub fn ensure_safe_relative_path(value: &str, what: &str) -> Result<()> {
     if is_safe_relative_path(value) {
         return Ok(());
     }
     Err(LauncherError::InvalidInput(format!("Некорректное значение {what}: {value}")).into())
+}
+
+const FOLDER_NAME_MAX_CHARS: usize = 64;
+const RESERVED_FOLDER_NAME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+pub fn is_valid_folder_name(name: &str) -> bool {
+    let single_segment = !name.is_empty() && name != "." && name != "..";
+    let invalid_chars = name.contains(RESERVED_FOLDER_NAME_CHARS);
+    let too_long = name.chars().count() > FOLDER_NAME_MAX_CHARS;
+    single_segment && !invalid_chars && !too_long && is_safe_relative_path(name)
+}
+
+pub fn ensure_https_url(
+    url: &str,
+    parse_error: impl FnOnce(&str, String) -> anyhow::Error,
+    scheme_error: impl FnOnce(&str) -> anyhow::Error,
+) -> Result<()> {
+    let parsed = reqwest::Url::parse(url).map_err(|e| parse_error(url, e.to_string()))?;
+    if parsed.scheme() != "https" {
+        return Err(scheme_error(url));
+    }
+    Ok(())
+}
+
+pub fn ensure_safe_project_name(project_name: &str) -> Result<()> {
+    if !is_safe_relative_path(project_name) {
+        return Err(LauncherError::InvalidInput(format!(
+            "Некорректное имя проекта: {project_name}"
+        ))
+        .into());
+    }
+    Ok(())
 }
 
 pub fn canonicalize_parent_path(raw: &str) -> Result<PathBuf> {
@@ -87,7 +124,7 @@ pub fn canonicalize_parent_path(raw: &str) -> Result<PathBuf> {
         )
         .into());
     }
-    let path = PathBuf::from(trimmed.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let path = path_from_mixed_separators(trimmed);
     if !path.is_absolute() {
         return Err(LauncherError::InvalidInput(format!(
             "Путь к папке лаунчера должен быть абсолютным: {trimmed}"
@@ -155,6 +192,15 @@ pub(crate) fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     path
 }
 
+pub fn project_dir(project: &str, wrap: fn(String) -> LauncherError) -> Result<PathBuf> {
+    launcher_path(Some(project)).map_err(|e| {
+        wrap(format!(
+            "Не удалось определить путь к файлам проекта: {e:#}"
+        ))
+        .into()
+    })
+}
+
 pub fn launcher_path(project: Option<&str>) -> Result<PathBuf> {
     let base_path = crate::state::launcher_config::LauncherConfig::resolved_launcher_path();
 
@@ -164,6 +210,19 @@ pub fn launcher_path(project: Option<&str>) -> Result<PathBuf> {
     };
 
     Ok(result)
+}
+
+pub fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+}
+
+pub fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 pub fn get_home_dir() -> Result<PathBuf> {
@@ -205,226 +264,4 @@ pub fn available_cpu_cores() -> Result<u16> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        available_cpu_cores, canonicalize_parent_path, ensure_safe_relative_path,
-        get_launcher_name, is_safe_relative_path, normalize_launcher_name, normalize_server_url,
-    };
-
-    static LAUNCHER_NAME_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    struct LauncherNameEnvGuard {
-        original: Option<String>,
-    }
-
-    impl LauncherNameEnvGuard {
-        fn acquire(raw: Option<&str>) -> Self {
-            let original = std::env::var("LAUNCHER_NAME").ok();
-            match raw {
-                Some(value) => std::env::set_var("LAUNCHER_NAME", value),
-                None => std::env::remove_var("LAUNCHER_NAME"),
-            }
-            Self { original }
-        }
-    }
-
-    impl Drop for LauncherNameEnvGuard {
-        fn drop(&mut self) {
-            match &self.original {
-                Some(value) => std::env::set_var("LAUNCHER_NAME", value),
-                None => std::env::remove_var("LAUNCHER_NAME"),
-            }
-        }
-    }
-
-    #[test]
-    fn launcher_name_is_normalized_to_capitalized_form() {
-        assert_eq!(normalize_launcher_name("limacina"), "Limacina");
-        assert_eq!(normalize_launcher_name("LIMACINA"), "Limacina");
-        assert_eq!(normalize_launcher_name("LiMaCiNa"), "Limacina");
-        assert_eq!(normalize_launcher_name("лимацина"), "Лимацина");
-        assert_eq!(
-            normalize_launcher_name(" Limacina "),
-            " limacina ",
-            "первый символ любой, хвост приводится к нижнему регистру"
-        );
-        assert_eq!(normalize_launcher_name(""), "");
-    }
-
-    #[test]
-    fn get_launcher_name_treats_blank_env_as_missing() {
-        let _lock = LAUNCHER_NAME_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-
-        {
-            let _guard = LauncherNameEnvGuard::acquire(Some(""));
-            assert_eq!(get_launcher_name(), "Limacina");
-        }
-
-        {
-            let _guard = LauncherNameEnvGuard::acquire(Some("   "));
-            assert_eq!(get_launcher_name(), "Limacina");
-        }
-    }
-
-    #[test]
-    fn get_launcher_name_falls_back_to_env_or_default() {
-        let _lock = LAUNCHER_NAME_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let expected = std::env::var("LAUNCHER_NAME")
-            .ok()
-            .filter(|raw| !raw.trim().is_empty())
-            .map(|raw| normalize_launcher_name(&raw))
-            .unwrap_or_else(|| "Limacina".to_string());
-        assert_eq!(get_launcher_name(), expected);
-    }
-
-    #[test]
-    fn available_cpu_cores_is_positive() {
-        let cores = available_cpu_cores().expect("число ядер хоста");
-        assert!(cores >= 1, "число ядер должно быть положительным: {cores}");
-    }
-
-    #[test]
-    fn ensure_safe_relative_path_rejects_traversal_and_accepts_plain() {
-        let error = ensure_safe_relative_path("../evil", "версии игры")
-            .expect_err("обход пути должен быть отклонён");
-        assert!(
-            error
-                .to_string()
-                .contains("Некорректное значение версии игры"),
-            "ошибка должна называть проверяемое значение: {error}"
-        );
-        assert!(ensure_safe_relative_path("..\\evil", "версия игры").is_err());
-        assert!(ensure_safe_relative_path("1.20.1", "версии игры").is_ok());
-    }
-
-    #[test]
-    fn normalize_adds_scheme_and_strips_trailing_slash() {
-        assert_eq!(
-            normalize_server_url("mc.example.com"),
-            "https://mc.example.com"
-        );
-        assert_eq!(
-            normalize_server_url("mc.example.com:3000/"),
-            "https://mc.example.com:3000"
-        );
-        assert_eq!(
-            normalize_server_url("  192.168.0.10:8080  "),
-            "https://192.168.0.10:8080"
-        );
-    }
-
-    #[test]
-    fn normalize_keeps_explicit_scheme() {
-        assert_eq!(
-            normalize_server_url("https://mc.example.com/"),
-            "https://mc.example.com"
-        );
-        assert_eq!(
-            normalize_server_url("http://mc.example.com"),
-            "http://mc.example.com"
-        );
-    }
-
-    #[test]
-    fn safe_relative_path_accepts_nested_files() {
-        assert!(is_safe_relative_path("mods/industrial.jar"));
-        assert!(is_safe_relative_path("config/settings.json"));
-        assert!(is_safe_relative_path("authlib-injector.jar"));
-    }
-
-    #[test]
-    fn safe_relative_path_rejects_traversal() {
-        assert!(!is_safe_relative_path("../escape.json"));
-        assert!(!is_safe_relative_path("mods/../../escape.jar"));
-        assert!(!is_safe_relative_path("/absolute/path.jar"));
-        assert!(!is_safe_relative_path("C:/windows/evil.dll"));
-        assert!(!is_safe_relative_path(r"mods\..\..\evil.jar"));
-    }
-
-    #[test]
-    fn parent_path_rejects_empty_input() {
-        let error = canonicalize_parent_path("   ").expect_err("пустой путь должен отклоняться");
-        assert!(
-            error.to_string().contains("Не указана папка"),
-            "ошибка должна объяснять причину: {error}"
-        );
-    }
-
-    #[test]
-    fn parent_path_rejects_relative_input() {
-        let error = canonicalize_parent_path("Games/Limacina")
-            .expect_err("относительный путь должен отклоняться");
-        assert!(
-            error.to_string().contains("должен быть абсолютным"),
-            "ошибка должна объяснять причину: {error}"
-        );
-    }
-
-    #[test]
-    fn parent_path_rejects_parent_dir_components() {
-        for raw in [
-            "/tmp/limacina_test/../etc",
-            "/tmp/limacina_test/sub/../../../root",
-            "/../etc",
-        ] {
-            let error = canonicalize_parent_path(raw).expect_err("обход «..» должен отклоняться");
-            assert!(
-                error.to_string().contains("\"..\""),
-                "ошибка должна называть проблему для {raw}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn parent_path_keeps_missing_tail_without_creating_it() {
-        let base = std::env::temp_dir();
-        let target = base.join("limacina_parent_missing_tail");
-
-        let canonical = canonicalize_parent_path(&target.to_string_lossy())
-            .expect("несуществующий хвост допустим");
-
-        assert_eq!(canonical, target);
-        assert!(!target.exists(), "папка не должна создаваться при проверке");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn parent_path_resolves_symlink_prefix() {
-        let dir = crate::test_support::TempDir::new("parent_symlink");
-        let link = std::env::temp_dir().join(format!(
-            "limacina_parent_link_{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("system time")
-                .as_nanos()
-        ));
-        std::os::unix::fs::symlink(&dir.0, &link).expect("символическая ссылка");
-
-        let canonical = canonicalize_parent_path(&link.to_string_lossy())
-            .expect("ссылка должна разворачиваться в реальный путь");
-
-        let _ = std::fs::remove_file(&link);
-        assert_eq!(canonical, dir.0, "симлинк резолвится в целевой каталог");
-    }
-
-    #[test]
-    fn parent_path_normalizes_forward_slashes() {
-        if cfg!(windows) {
-            assert_eq!(
-                canonicalize_parent_path("C:/Games").expect("смешанные разделители"),
-                std::path::PathBuf::from("C:\\Games")
-            );
-        } else {
-            let base = std::env::temp_dir();
-            assert_eq!(
-                canonicalize_parent_path(base.join("x/y").to_string_lossy().as_ref())
-                    .expect("смешанные разделители"),
-                base.join("x/y")
-            );
-        }
-    }
-}
+mod tests;

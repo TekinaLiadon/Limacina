@@ -1,7 +1,7 @@
 export { useCoreStore } from './core/coreStore'
 export { SKIN_LAYERS, isSkinLayer, skinLayerMask } from './core/cpmLayers'
 export { filterByFormat } from './core/cpmModelFormat'
-export { MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, minLengthMessage, isPasswordConfirmed, AUTH_LOGIN_TAB, AUTH_REGISTER_TAB } from './core/authPolicy'
+export { MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, minLengthMessage, minLengthHint, isPasswordConfirmed, AUTH_LOGIN_TAB, AUTH_REGISTER_TAB } from './core/authPolicy'
 export { LOADER_LABELS } from './core/loaders'
 export type {
   AuthSubTab,

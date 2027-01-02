@@ -1,19 +1,32 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T">
+import { computed } from 'vue'
 import {
   Button,
   Icon,
+  IconButton,
   Skeleton,
   formatLongDate,
   getPathBaseName,
   type UserContentItem,
 } from '@/06-shared'
 
+import EmptyState from '@/03-widgets/common/EmptyState.vue'
 import LoadErrorRow from '@/03-widgets/common/LoadErrorRow.vue'
-import ToolIconButton from './ToolIconButton.vue'
 
-withDefaults(defineProps<{
+interface UserContentRow<T> {
+  item: T
+  key: string | number
+  active: boolean
+  id: number | null
+  url: string
+  name: string
+  createdAt: string | null
+  hasContent: boolean
+}
+
+const props = withDefaults(defineProps<{
   title: string
-  items: UserContentItem[]
+  items: readonly T[]
   isLoading?: boolean
   error?: string
   showTitle?: boolean
@@ -22,6 +35,9 @@ withDefaults(defineProps<{
   activeLabel?: string
   deleteLabel?: string
   isMutating?: boolean
+  groupLabel?: string
+  itemKey?: (item: T) => string | number
+  isActive?: (item: T) => boolean
 }>(), {
   isLoading: false,
   error: '',
@@ -34,13 +50,45 @@ withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  activate: [item: UserContentItem]
+  activate: [item: T]
   copy: [url: string]
   delete: [id: number]
   retry: []
 }>()
 
-const itemName = (item: UserContentItem): string => getPathBaseName(item.url)
+const contentOf = (item: T): UserContentItem | null => {
+  if (typeof item !== 'object' || item === null) return null
+  if (!('url' in item) || typeof item.url !== 'string') return null
+  if (!('id' in item) || (item.id !== null && typeof item.id !== 'number')) return null
+  const activeValue = 'active' in item ? item.active : undefined
+  const createdAtValue = 'createdAt' in item ? item.createdAt : undefined
+  return {
+    id: item.id,
+    url: item.url,
+    active: activeValue === true,
+    createdAt: typeof createdAtValue === 'string' ? createdAtValue : null,
+  }
+}
+
+const rows = computed((): UserContentRow<T>[] =>
+  props.items.map((item, index) => {
+    const content = contentOf(item)
+    return {
+      item,
+      key: props.itemKey ? props.itemKey(item) : content?.id ?? content?.url ?? index,
+      active: props.isActive ? props.isActive(item) : content?.active === true,
+      id: content?.id ?? null,
+      url: content?.url ?? '',
+      name: content ? getPathBaseName(content.url) : '',
+      createdAt: content?.createdAt ?? null,
+      hasContent: content !== null,
+    }
+  }),
+)
+
+const deleteItem = (id: number | null): void => {
+  if (id !== null) emit('delete', id)
+}
 </script>
 
 <template>
@@ -58,48 +106,61 @@ const itemName = (item: UserContentItem): string => getPathBaseName(item.url)
       :is-loading="isLoading ?? false"
       @retry="emit('retry')"
     />
-    <ul v-else-if="items.length > 0" class="user-content-list__items">
+    <ul
+      v-else-if="rows.length > 0"
+      class="user-content-list__items"
+      :role="props.groupLabel !== undefined ? 'group' : undefined"
+      :aria-label="props.groupLabel"
+    >
       <li
-        v-for="item in items"
-        :key="item.id ?? item.url"
+        v-for="row in rows"
+        :key="row.key"
         class="user-content-list__item"
-        :class="{ 'user-content-list__item--active': item.active === true }"
+        :class="{
+          'user-content-list__item--active': row.active,
+          'user-content-list__item--custom': $slots.item !== undefined,
+        }"
       >
-        <span class="user-content-list__info">
-          <span class="user-content-list__name">{{ itemName(item) }}</span>
-          <span v-if="item.createdAt" class="user-content-list__date">{{ formatLongDate(item.createdAt) }}</span>
-        </span>
-        <span v-if="item.active === true" class="user-content-list__badge">{{ activeLabel }}</span>
-        <template v-else-if="item.id != null">
-          <Button
-            class="btn-secondary btn-sm user-content-list__activate"
-            :is-loading="isMutating ?? false"
-            :is-disabled="isMutating ?? false"
-            @click="emit('activate', item)"
-          >
-            Активировать
-          </Button>
-          <ToolIconButton
-            label="Копировать ссылку"
-            :disabled="isMutating ?? false"
-            @click="emit('copy', item.url)"
-          >
-            <Icon type="copy" />
-          </ToolIconButton>
-          <ToolIconButton
-            :label="deleteLabel ?? 'Удалить модель'"
-            :disabled="isMutating ?? false"
-            @click="emit('delete', item.id)"
-          >
-            <Icon type="trash" />
-          </ToolIconButton>
+        <slot v-if="$slots.item" name="item" :item="row.item" :active="row.active" />
+        <template v-else-if="row.hasContent">
+          <span class="user-content-list__info">
+            <span class="user-content-list__name">{{ row.name }}</span>
+            <span v-if="row.createdAt" class="user-content-list__date">{{ formatLongDate(row.createdAt) }}</span>
+          </span>
+          <span v-if="row.active" class="user-content-list__badge">{{ props.activeLabel }}</span>
+          <template v-else-if="row.id != null">
+            <Button
+              class="btn-secondary btn-sm user-content-list__activate"
+              :is-loading="props.isMutating"
+              :is-disabled="props.isMutating"
+              @click="emit('activate', row.item)"
+            >
+              Активировать
+            </Button>
+            <IconButton
+              label="Копировать ссылку"
+              :disabled="props.isMutating"
+              @click="emit('copy', row.url)"
+            >
+              <Icon type="copy" />
+            </IconButton>
+            <IconButton
+              :label="props.deleteLabel"
+              :disabled="props.isMutating"
+              @click="deleteItem(row.id)"
+            >
+              <Icon type="trash" />
+            </IconButton>
+          </template>
         </template>
       </li>
     </ul>
-    <div v-else class="user-content-list__empty">
-      <span class="user-content-list__empty-title">{{ emptyTitle }}</span>
-      <span class="user-content-list__empty-hint">{{ emptyHint }}</span>
-    </div>
+    <EmptyState
+      v-else-if="props.emptyTitle !== '' || props.emptyHint !== ''"
+      class="user-content-list__empty"
+      :title="props.emptyTitle"
+      :text="props.emptyHint"
+    />
   </div>
 </template>
 
@@ -112,24 +173,17 @@ const itemName = (item: UserContentItem): string => getPathBaseName(item.url)
   gap: var(--space-12);
 
   &__title {
-    font-family: var(--font-display);
-    font-size: var(--text-heading-xs);
-    line-height: var(--leading-heading-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-xs, primary);
   }
 
   &__items {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
 
   &__item {
-    @include mixins.subtle-card(var(--space-8) var(--space-12));
+    @include mixins.subtle-card(var(--pad-control));
 
     display: flex;
     align-items: center;
@@ -139,31 +193,32 @@ const itemName = (item: UserContentItem): string => getPathBaseName(item.url)
     &--active {
       background: var(--accent-active-bg);
     }
+
+    &--custom {
+      display: block;
+      min-height: 0;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
   }
 
   &__info {
+    @include mixins.truncate;
+
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: var(--space-2);
-    min-width: 0;
   }
 
   &__name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    @include mixins.text(button, primary);
   }
 
   &__date {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
   }
 
   &__badge {
@@ -176,23 +231,6 @@ const itemName = (item: UserContentItem): string => getPathBaseName(item.url)
 
   &__activate {
     flex-shrink: 0;
-  }
-
-  &__empty {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  &__empty-title {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
-  }
-
-  &__empty-hint {
-    @include mixins.caption-hint(left);
   }
 }
 </style>

@@ -6,7 +6,6 @@ import {
   authRefresh,
   cancelLaunch,
   clearSession,
-  deleteAccount,
   downloadJava,
   downloadMinecraft,
   exitLauncher,
@@ -54,7 +53,6 @@ vi.mock('@/06-shared/api', async (importOriginal) => ({
   authRefresh: vi.fn(),
   cancelLaunch: vi.fn(),
   clearSession: vi.fn(),
-  deleteAccount: vi.fn(),
   downloadJava: vi.fn(),
   downloadMinecraft: vi.fn(),
   exitLauncher: vi.fn(),
@@ -177,7 +175,6 @@ describe('useAccountsPage', () => {
     vi.mocked(authRefresh).mockReset()
     vi.mocked(cancelLaunch).mockReset()
     vi.mocked(clearSession).mockReset()
-    vi.mocked(deleteAccount).mockReset()
     vi.mocked(downloadJava).mockReset()
     vi.mocked(downloadMinecraft).mockReset()
     vi.mocked(exitLauncher).mockReset()
@@ -210,24 +207,6 @@ describe('useAccountsPage', () => {
     mountedPages.push(unmount)
     return result
   }
-
-  it('detects the offline launcher server only for online projects', () => {
-    const core = useCoreStore()
-    core.setProjectConfig(makeProjectConfig({ online: true }))
-    const page = setupPage()
-
-    expect(page.isServerOffline.value).toBe(false)
-
-    useServerStore().setReachable('proj', false)
-    expect(page.isServerOffline.value).toBe(true)
-
-    core.setProjectConfig(makeProjectConfig({ online: false }))
-    expect(page.isServerOffline.value).toBe(false)
-
-    core.setProjectConfig(makeProjectConfig({ online: true }))
-    core.offlineBuild = true
-    expect(page.isServerOffline.value).toBe(false)
-  })
 
   it('blocks the launch while the launcher server is offline', async () => {
     const core = useCoreStore()
@@ -507,6 +486,7 @@ describe('useAccountsPage', () => {
 
     const first = page.handleLaunch()
     const second = page.handleLaunch()
+    await vi.waitFor(() => expect(getGameState).toHaveBeenCalledTimes(2))
     for (const resolve of resolveSessionChecks) resolve([])
     await Promise.all([first, second])
 
@@ -733,86 +713,6 @@ describe('useAccountsPage', () => {
     expect(clearSession).not.toHaveBeenCalled()
   })
 
-  it('TC-52: deletes the account after confirmation and clears the active session', async () => {
-    const accountsStore = useAccountsStore()
-    accountsStore.setLogins('proj', ['alice', 'bob'])
-    accountsStore.session = { uuid: 'u-1', username: 'alice' }
-    vi.mocked(deleteAccount).mockResolvedValue(undefined)
-    vi.mocked(clearSession).mockResolvedValue(undefined)
-    vi.mocked(authLogins).mockResolvedValue(['bob'])
-    const page = setupPage()
-
-    const pending = page.handleDeleteAccount('alice')
-    expect(useNotificationStore().popupTone).toBe('danger')
-    useNotificationStore().resolvePopup(true)
-    await pending
-
-    expect(deleteAccount).toHaveBeenCalledWith('proj', 'alice')
-    expect(clearSession).toHaveBeenCalledTimes(1)
-    expect(accountsStore.session).toBeNull()
-    expect(accountsStore.isLoggedIn).toBe(false)
-    expect(useAccountsStore().selectedUsername).toBe('')
-    expect(accountsStore.logins).toEqual(['bob'])
-    expect(useNotificationStore().message).toBe('Аккаунт удалён')
-  })
-
-  it('keeps the switched project session when the project changes while the deletion is in flight', async () => {
-    const core = useCoreStore()
-    const accountsStore = useAccountsStore()
-    accountsStore.session = { uuid: 'u-old', username: 'alice' }
-    accountsStore.selectedUsername = 'alice'
-    vi.mocked(authLogins).mockResolvedValue([])
-    vi.mocked(authRefresh).mockResolvedValue(undefined)
-    let switchDuringDelete: () => void = () => {}
-    vi.mocked(deleteAccount).mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          switchDuringDelete = (): void => {
-            setProjectScope(core, 'beta')
-            accountsStore.session = { uuid: 'u-new', username: 'alice' }
-            resolve()
-          }
-        }),
-    )
-    const page = setupPage()
-
-    const pending = page.handleDeleteAccount('alice')
-    useNotificationStore().resolvePopup(true)
-    await vi.waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1))
-    const loginsCallsBefore = vi.mocked(authLogins).mock.calls.length
-    switchDuringDelete()
-    await pending
-
-    expect(deleteAccount).toHaveBeenCalledWith('proj', 'alice')
-    expect(clearSession).not.toHaveBeenCalled()
-    expect(accountsStore.session).toEqual({ uuid: 'u-new', username: 'alice' })
-    expect(accountsStore.isLoggedIn).toBe(true)
-    expect(accountsStore.selectedUsername).toBe('alice')
-    expect(vi.mocked(authLogins).mock.calls.length).toBe(loginsCallsBefore)
-    expect(useNotificationStore().message).toBe('')
-  })
-
-  it('keeps the account when the confirmation is declined', async () => {
-    const page = setupPage()
-
-    const pending = page.handleDeleteAccount('alice')
-    useNotificationStore().resolvePopup(false)
-    await pending
-
-    expect(deleteAccount).not.toHaveBeenCalled()
-  })
-
-  it('shows the deletion error', async () => {
-    vi.mocked(deleteAccount).mockRejectedValue(new Error('account busy'))
-    const page = setupPage()
-
-    const pending = page.handleDeleteAccount('alice')
-    useNotificationStore().resolvePopup(true)
-    await pending
-
-    expect(useNotificationStore().message).toBe('account busy')
-  })
-
   it('derives the scene username with the session priority', () => {
     const accounts = useAccountsStore()
     accounts.setLogins('proj', ['alice', 'bob'])
@@ -881,13 +781,6 @@ describe('useAccountsPage', () => {
       expect(ringNode(page, 'java')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
       expect(ringNode(page, 'files')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
       expect(ringNode(page, 'mods')).toMatchObject({ state: 'error', reason: 'IPC недоступен' })
-    })
-
-    it('does not start readiness checks when the page disables readiness', async () => {
-      setupPage({ withReadiness: false })
-      await Promise.resolve()
-      await Promise.resolve()
-      expect(stubs.getLaunchReadiness).not.toHaveBeenCalled()
     })
 
     it('TC-47: shows the first run before installation without blocking the launch', async () => {

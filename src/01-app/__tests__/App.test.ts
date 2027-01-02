@@ -36,7 +36,7 @@ vi.mock('@/04-features', async (importOriginal) => {
     useServerAvailability: () => ({ startServerAvailabilitySync }),
     useGameSession: () => ({ startGameSessionSync }),
     useCpmProjectOpen: (): void => {},
-    useAppNavigation: () => ({ isDebugTabVisible }),
+    useAppNavigation: (): void => {},
     useOptionalMods: () => ({ startSyncWarnings, startProjectSync }),
   }
 })
@@ -52,7 +52,6 @@ vi.mock('@/06-shared/api', async (importOriginal) => {
 })
 
 const startupError = ref('')
-const isDebugTabVisible = ref(false)
 
 let pinia: Pinia
 
@@ -60,7 +59,6 @@ beforeEach((): void => {
   pinia = createPinia()
   setActivePinia(pinia)
   startupError.value = ''
-  isDebugTabVisible.value = false
   currentRoute.name = 'Accounts'
   startSyncWarnings.mockClear()
   startProjectSync.mockClear()
@@ -73,7 +71,6 @@ afterEach((): void => {
 
 const AppLayoutStub = defineComponent({
   name: 'AppLayoutStub',
-  props: { showDebug: { type: Boolean, required: true } },
   setup: () => (): VNode => h('div', { class: 'app-layout-stub' }),
 })
 
@@ -137,13 +134,11 @@ describe('App layers', () => {
     fullscreen.unmount()
   })
 
-  it('passes the debug flag to the layout', async () => {
+  it('does not pass the debug flag to the layout', () => {
     useCoreStore().isLoading = false
-    isDebugTabVisible.value = true
     const wrapper = mountApp()
 
-    await nextTick()
-    expect(findLayout(wrapper).props('showDebug')).toBe(true)
+    expect(findLayout(wrapper).attributes('show-debug')).toBeUndefined()
 
     wrapper.unmount()
   })

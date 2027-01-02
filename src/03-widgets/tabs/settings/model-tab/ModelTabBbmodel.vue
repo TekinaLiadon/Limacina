@@ -86,16 +86,11 @@ const displayName = computed((): string => `${modelName.value}.bbmodel`)
   }
 
   &__bbmodel-title {
-    margin: 0;
-    font-size: var(--text-subheading);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-xs, primary);
   }
 
   &__bbmodel-name {
-    margin: 0;
-    font-size: var(--text-body-sm);
-    color: var(--login-text-secondary);
+    @include mixins.text(body-sm, secondary);
   }
 
   &__bbmodel-stats {
@@ -105,6 +100,8 @@ const displayName = computed((): string => `${modelName.value}.bbmodel`)
   }
 
   &__bbmodel-stat {
+    @include mixins.truncate;
+
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -115,9 +112,8 @@ const displayName = computed((): string => `${modelName.value}.bbmodel`)
   }
 
   &__bbmodel-value {
-    font-size: var(--text-heading-sm);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-sm, primary);
+
     font-variant-numeric: tabular-nums;
   }
 

@@ -34,11 +34,10 @@ describe('useAppNavigation', () => {
     vi.restoreAllMocks()
   })
 
-  const setupNavigation = async (): Promise<ReturnType<typeof import('../useAppNavigation')['useAppNavigation']>> => {
+  const setupNavigation = async (): Promise<void> => {
     const { useAppNavigation } = await import('../useAppNavigation')
-    const { result } = withSetup(() => useAppNavigation())
+    withSetup(() => useAppNavigation())
     await nextTick()
-    return result
   }
 
   it('wires the offline setup redirect once on setup', async () => {
@@ -117,19 +116,24 @@ describe('useAppNavigation', () => {
     expect(router.push).not.toHaveBeenCalled()
   })
 
-  it('hides the debug tab when the launcher config has no debug mode', async () => {
-    const { isDebugTabVisible } = await setupNavigation()
+  it('does not redirect from Accounts when debug mode is off', async () => {
+    const core = useCoreStore()
+    core.setLauncherConfig(makeLauncherConfig({ debugMode: false }))
+    router.currentRoute.name = 'Accounts'
 
-    expect(isDebugTabVisible.value).toBe(false)
+    await setupNavigation()
+
+    expect(router.push).not.toHaveBeenCalled()
   })
 
-  it('shows the debug tab only when debug mode is enabled', async () => {
+  it('does not redirect from Accounts when debug mode is on', async () => {
     const core = useCoreStore()
     core.setLauncherConfig(makeLauncherConfig({ debugMode: true }))
+    router.currentRoute.name = 'Accounts'
 
-    const { isDebugTabVisible } = await setupNavigation()
+    await setupNavigation()
 
-    expect(isDebugTabVisible.value).toBe(true)
+    expect(router.push).not.toHaveBeenCalled()
   })
 
   it('redirects from Debug immediately when debug mode is off', async () => {
