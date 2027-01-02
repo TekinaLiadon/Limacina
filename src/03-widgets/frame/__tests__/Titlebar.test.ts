@@ -166,9 +166,7 @@ describe('Titlebar composition (TC-5)', () => {
     const style = titlebarStyle()
     const caption = style.match(/&__caption\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(caption).toContain('var(--text-body-sm)')
-    expect(caption).toContain('var(--weight-regular)')
-    expect(caption).toContain('var(--login-text-secondary)')
+    expect(caption).toContain('@include mixins.text(body-sm, secondary)')
   })
 
   it('reuses ThemeModeToggle in the icons variant with two segments', () => {
@@ -197,15 +195,16 @@ describe('Titlebar composition (TC-5)', () => {
     wrapper.unmount()
   })
 
-  it('keeps the two mode buttons round, 32 by 32, with a 36 step', () => {
+  it('keeps the two mode buttons 32 by 32 with the plain variant and the 36 step', () => {
     const controlSource = readFileSync(join(process.cwd(), 'src/06-shared/components/SegmentedControl.vue'), 'utf-8')
-    const iconsBlock = controlSource.slice(controlSource.indexOf('&--icons &__item'))
+    const plainBlock = controlSource.slice(controlSource.indexOf('&--plain'))
 
-    expect(iconsBlock).toMatch(/width:\s*var\(--control-height-sm\)/)
-    expect(iconsBlock).toMatch(/height:\s*var\(--control-height-sm\)/)
-    expect(iconsBlock).toContain('border-radius: var(--radius-circle)')
+    expect(plainBlock).toMatch(/width:\s*var\(--control-height-sm\)/)
+    expect(plainBlock).toMatch(/height:\s*var\(--control-height-sm\)/)
+    expect(plainBlock).toContain('border-radius: var(--radius-card-lg)')
     expect(tokenNumber('--control-height-sm')).toBe(32)
     expect(tokenNumber('--control-height-sm') + tokenNumber('--space-4')).toBe(36)
+    expect(titlebarStyle()).not.toContain('.theme-mode-toggle')
   })
 
   it('renders three window buttons with the required labels and hidden icons', () => {
@@ -255,12 +254,14 @@ describe('Titlebar composition (TC-5)', () => {
     expect(tokenNumber('--titlebar-height')).toBe(44)
   })
 
-  it('shows a visible focus ring on window buttons, pills and the mode switch', () => {
+  it('leaves the visible focus ring to the global focus-visible rule', () => {
     const style = titlebarStyle()
+    const generalSource = readFileSync(join(process.cwd(), 'src/01-app/assets/general.scss'), 'utf-8')
     const controlSource = readFileSync(join(process.cwd(), 'src/06-shared/components/SegmentedControl.vue'), 'utf-8')
     const mixinsSource = readFileSync(join(process.cwd(), 'src/01-app/assets/mixins.scss'), 'utf-8')
 
-    expect(style).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring\)/)
+    expect(generalSource).toMatch(/:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring\)/)
+    expect(style).not.toContain('outline: none')
     expect(controlSource).toContain('mixins.segmented')
     expect(mixinsSource).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring\)/)
   })
@@ -268,18 +269,22 @@ describe('Titlebar composition (TC-5)', () => {
   it('gives every window button a 46 by 44 zone and a 12px icon', () => {
     const style = titlebarStyle()
 
-    expect(style).toMatch(/width:\s*46px/)
-    expect(style).toMatch(/height:\s*(44px|var\(--titlebar-height\))/)
-    expect(style).toMatch(/var\(--icon-size-sm\)/)
+    expect(style).toContain('width: var(--window-button-width)')
+    expect(style).toContain('height: var(--titlebar-height)')
+    expect(style).toContain('var(--icon-size-sm)')
+    expect(tokenNumber('--window-button-width')).toBe(46)
     expect(tokenNumber('--icon-size-sm')).toBe(12)
   })
 
   it('fills the close button with the accent on hover and the other buttons with surface-hover', () => {
     const style = titlebarStyle()
+    const iconButtonSource = readFileSync(join(process.cwd(), 'src/06-shared/components/IconButton.vue'), 'utf-8')
+    const mixinsSource = readFileSync(join(process.cwd(), 'src/01-app/assets/mixins.scss'), 'utf-8')
 
     expect(style).toMatch(/--close[\s\S]{0,400}var\(--login-accent\)/)
     expect(style).toMatch(/--close[\s\S]{0,400}var\(--text-on-accent\)/)
-    expect(style).toContain('var(--surface-hover)')
+    expect(iconButtonSource).toContain('@include mixins.tool-button')
+    expect(mixinsSource).toContain('$hover-bg: var(--surface-hover)')
   })
 
   it('renders the project cover as a 24px image with a 6px radius and the pill at 28', () => {
@@ -294,21 +299,25 @@ describe('Titlebar composition (TC-5)', () => {
     expect(cover.attributes('aria-hidden')).toBe('true')
 
     const style = titlebarStyle()
-    expect(style).toMatch(/height:\s*28px/)
-    expect(style).toMatch(/24px/)
-    expect(style).toMatch(/border-radius:\s*(6px|var\(--radius-(card|badge)\))/)
+    const pillSource = readFileSync(join(process.cwd(), 'src/03-widgets/common/Pill.vue'), 'utf-8')
+    expect(pillSource).toContain('height: var(--control-height-xs)')
+    expect(tokenNumber('--control-height-xs')).toBe(28)
+    expect(style).toContain('@include mixins.box(var(--space-24), var(--radius-badge), false)')
+    expect(style).toContain('var(--radius-badge)')
     expect(style).toMatch(/&__project-cover\s*\{[\s\S]*?object-fit:\s*cover/)
   })
 
   it('fills both pills with surface-light at radius 14 and caption text in login-text-secondary', () => {
-    const style = titlebarStyle()
-    const pills = style.match(/&__project-pill,[\s\S]*?&__account-pill\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    seedProjects()
+    seedAccount()
+    const wrapper = mountTitlebar('bottom')
+    const pillSource = readFileSync(join(process.cwd(), 'src/03-widgets/common/Pill.vue'), 'utf-8')
 
-    expect(pills).toContain('background: var(--surface-light)')
-    expect(pills).toMatch(/border-radius:\s*(14px|var\(--radius-pill\))/)
-    expect(pills).toContain('var(--login-text-secondary)')
-    expect(pills).toContain('var(--text-caption)')
-    expect(pills).toContain('border: none')
+    expect(wrapper.find('.titlebar__project-pill').classes()).toContain('pill')
+    expect(wrapper.find('.titlebar__account-pill').classes()).toContain('pill')
+    expect(pillSource).toContain('background: var(--surface-light)')
+    expect(pillSource).toContain('border-radius: var(--radius-pill)')
+    expect(pillSource).toContain('@include mixins.text(caption, secondary)')
   })
 
   it('inherits the window fill instead of painting its own app-bg bar', () => {
@@ -323,9 +332,10 @@ describe('Titlebar composition (TC-5)', () => {
     seedAccount()
     const wrapper = mountTitlebar('bottom')
     const children = Array.from(wrapper.element.children as HTMLCollectionOf<Element>).map((child): string => child.className)
+    const projectPill = children.findIndex((name) => name.includes('titlebar__project-pill'))
 
-    expect(children.indexOf('titlebar__project-pill')).toBeGreaterThan(children.indexOf('titlebar__version'))
-    expect(children.indexOf('titlebar__actions')).toBeGreaterThan(children.indexOf('titlebar__project-pill'))
+    expect(projectPill).toBeGreaterThan(children.indexOf('titlebar__version'))
+    expect(children.indexOf('titlebar__actions')).toBeGreaterThan(projectPill)
     const actions = Array.from(wrapper.find('.titlebar__actions').element.children as HTMLCollectionOf<Element>).map((child): string => child.className)
     expect(actions.findIndex((name) => name.includes('theme-mode-toggle'))).toBeLessThan(
       actions.findIndex((name) => name.includes('titlebar__account-pill')),
@@ -341,26 +351,24 @@ describe('Titlebar composition (TC-5)', () => {
     const style = titlebarStyle()
     const version = style.match(/&__version\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(version).toContain('font-family: var(--font-body)')
-    expect(version).toContain('var(--text-caption)')
-    expect(version).toContain('var(--login-text-muted)')
+    expect(version).toContain('@include mixins.text(caption, muted)')
     expect(version).not.toContain('font-mono')
   })
 
   it('colors minimize and maximize icons login-text-secondary and closes with login-text-primary', () => {
     const style = titlebarStyle()
-    const button = style.match(/&__window-button\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(button).toContain('color: var(--login-text-secondary)')
-    expect(style).toMatch(/&--close\s*\{[^}]*color:\s*var\(--login-text-primary\)/)
+    expect(style).toMatch(/&__window-button\.icon-button\s*\{[^}]*color:\s*var\(--login-text-secondary\)/)
+    expect(style).toMatch(/&__window-button--close\.icon-button\s*\{[^}]*color:\s*var\(--login-text-primary\)/)
   })
 
   it('rounds the account avatar in the pill as a 6px square', () => {
     const style = titlebarStyle()
-    const avatar = style.match(/&__account-avatar\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+    const images = style.match(/&__project-cover,\s*&__account-avatar\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
 
-    expect(avatar).toMatch(/border-radius:\s*(6px|var\(--radius-badge\))/)
-    expect(avatar).not.toContain('var(--radius-circle)')
+    expect(images).toContain('@include mixins.box(var(--space-24), var(--radius-badge), false)')
+    expect(images).not.toContain('var(--radius-circle)')
+    expect(style).toMatch(/&__account-avatar\s*\{[^}]*image-rendering:\s*pixelated/)
   })
 })
 
@@ -436,9 +444,9 @@ describe('Titlebar pills (TC-5)', () => {
     seedAccount()
     const wrapper = mountTitlebar('bottom', false)
 
-    expect(wrapper.find('.titlebar__project-pill .titlebar__pill-label').exists()).toBe(false)
+    expect(wrapper.find('.titlebar__project-pill .pill__label').text()).toBe('')
     expect(wrapper.find('.titlebar__project-pill .titlebar__project-chevron').exists()).toBe(false)
-    expect(wrapper.find('.titlebar__account-pill .titlebar__pill-label').exists()).toBe(false)
+    expect(wrapper.find('.titlebar__account-pill .pill__label').text()).toBe('')
     expect(wrapper.find('.titlebar__project-pill .titlebar__project-cover').exists()).toBe(true)
     expect(wrapper.find('.titlebar__account-pill .titlebar__account-avatar').exists()).toBe(true)
     expect(wrapper.find('.titlebar__version').exists()).toBe(false)

@@ -25,16 +25,16 @@ describe('useListboxNavigation', () => {
     const { panelRef } = buildPanel()
     const nav = useListboxNavigation(() => 3, panelRef, () => {})
 
-    nav.moveActive(1)
+    nav.navigationActions['ArrowDown']?.()
     expect(nav.activeIndex.value).toBe(1)
 
-    nav.moveActive(-1)
+    nav.navigationActions['ArrowUp']?.()
     expect(nav.activeIndex.value).toBe(0)
 
-    nav.moveActive(-1)
+    nav.navigationActions['ArrowUp']?.()
     expect(nav.activeIndex.value).toBe(2)
 
-    nav.moveActive(1)
+    nav.navigationActions['ArrowDown']?.()
     expect(nav.activeIndex.value).toBe(0)
   })
 
@@ -43,7 +43,7 @@ describe('useListboxNavigation', () => {
     const { panelRef } = buildPanel(0)
     const nav = useListboxNavigation(() => 0, panelRef, confirm)
 
-    nav.moveActive(1)
+    nav.navigationActions['ArrowDown']?.()
     nav.confirmActive()
 
     expect(nav.activeIndex.value).toBe(0)
@@ -55,7 +55,8 @@ describe('useListboxNavigation', () => {
     const { panelRef } = buildPanel()
     const nav = useListboxNavigation(() => 3, panelRef, confirm)
 
-    nav.moveActive(2)
+    nav.navigationActions['ArrowDown']?.()
+    nav.navigationActions['ArrowDown']?.()
     nav.confirmActive()
 
     expect(confirm).toHaveBeenCalledWith(2)
@@ -70,7 +71,7 @@ describe('useListboxNavigation', () => {
     expect(scrollIntoView.calls).toEqual([panel.children[2]])
 
     scrollIntoView.reset()
-    nav.moveActive(1)
+    nav.navigationActions['ArrowDown']?.()
     await nextTick()
     expect(scrollIntoView.calls).toEqual([panel.children[0]])
   })
@@ -87,6 +88,23 @@ describe('useListboxNavigation', () => {
     expect(confirm).toHaveBeenCalledWith(1)
 
     expect(nav.navigationActions['Escape']).toBeUndefined()
+  })
+
+  it('adds space as confirm for menus', () => {
+    const confirm = vi.fn()
+    const { panelRef } = buildPanel()
+    const nav = useListboxNavigation(() => 3, panelRef, confirm)
+
+    nav.menuActions[' ']?.()
+
+    expect(confirm).toHaveBeenCalledWith(0)
+  })
+
+  it('keeps the internal movement helpers out of the public result', () => {
+    const { panelRef } = buildPanel()
+    const nav = useListboxNavigation(() => 3, panelRef, () => {})
+
+    expect(Object.keys(nav).sort()).toEqual(['activeIndex', 'confirmActive', 'menuActions', 'navigationActions', 'resetActive'])
   })
 
   it('tolerates a missing panel when scrolling', async () => {

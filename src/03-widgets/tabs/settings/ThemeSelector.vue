@@ -102,10 +102,7 @@ const handleKeydown = (event: KeyboardEvent): void => {
   gap: var(--space-12);
 
   &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-12);
+    @include mixins.section-head;
   }
 
   &__list {
@@ -115,38 +112,30 @@ const handleKeydown = (event: KeyboardEvent): void => {
   }
 
   &__item {
+    @include mixins.text(button, primary, left);
+    @include mixins.interactive;
+
     display: flex;
     align-items: center;
     gap: var(--space-12);
     width: 100%;
     padding: var(--space-12);
-    text-align: left;
     background: var(--surface-subtle);
-    border: none;
     box-shadow: var(--elevation-inset);
     border-radius: var(--radius-card);
-    color: var(--login-text-primary);
-    font-family: inherit;
-    cursor: pointer;
     transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out);
 
     &:hover:not(:disabled) {
-      background: var(--surface-hover);
       box-shadow: var(--elevation-inset-strong);
     }
 
     &--active {
       background: var(--accent-subtle);
-      box-shadow: inset 0 0 0 1px var(--login-accent);
+      box-shadow: var(--ring-accent);
 
       .theme-selector__check {
         opacity: 1;
       }
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
     }
   }
 
@@ -172,33 +161,25 @@ const handleKeydown = (event: KeyboardEvent): void => {
   }
 
   &__info {
+    @include mixins.truncate;
+
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     flex: 1;
-    min-width: 0;
   }
 
   &__name {
-    font-size: var(--text-body-sm);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
+    @include mixins.text(button, primary);
   }
 
   &__desc {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
   }
 
   &__check {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: var(--badge-size);
-    height: var(--badge-size);
-    border-radius: var(--radius-circle);
+    @include mixins.box(var(--badge-size));
+
     background: var(--login-accent);
     color: var(--text-on-accent);
     opacity: 0;

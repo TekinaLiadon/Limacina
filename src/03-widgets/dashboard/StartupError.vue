@@ -23,7 +23,7 @@ const emit = defineEmits<{
       <div class="startup-error__actions">
         <Button
           v-focus
-          class="btn-primary btn-lg btn-block startup-error__retry"
+          class="btn-lg btn-block"
           @click="emit('retry')"
         >
           Повторить
@@ -70,11 +70,9 @@ const emit = defineEmits<{
   }
 
   &__message {
+    @include mixins.text(body-sm, error, left);
+
     margin: 0 0 var(--space-24);
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    letter-spacing: var(--tracking-body);
-    color: var(--error);
     overflow-wrap: anywhere;
   }
 
@@ -82,10 +80,6 @@ const emit = defineEmits<{
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
-  }
-
-  &__retry {
-    width: 100%;
   }
 }
 </style>

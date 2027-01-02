@@ -12,6 +12,7 @@ import {
   captureProjectScope,
   runScopedAction,
   useAsyncRaceGuard,
+  type DropdownOption,
   type PluralForms,
   type ModrinthInstallResult,
   type ModrinthInstalledMod,
@@ -25,9 +26,7 @@ import {
   useModrinthUpdatesStore,
 } from '@/05-entities'
 
-export interface ModrinthCategory {
-  value: string
-  label: string
+interface ModrinthCategory extends DropdownOption {
   filterable: boolean
 }
 
@@ -37,50 +36,46 @@ export const MODRINTH_DOWNLOAD_FORMS: PluralForms = { one: 'загрузка', f
 
 export const MODRINTH_FOLLOW_FORMS: PluralForms = { one: 'подписчик', few: 'подписчика', many: 'подписчиков' }
 
-export const MODRINTH_SORTS: { value: string; label: string }[] = [
-  { value: 'relevance', label: 'По популярности' },
-  { value: 'downloads', label: 'По загрузкам' },
-  { value: 'follows', label: 'По подпискам' },
-  { value: 'newest', label: 'Сначала новые' },
-  { value: 'updated', label: 'Недавно обновлённые' },
+export const MODRINTH_SORTS: DropdownOption[] = [
+  { value: 'relevance', title: 'По популярности' },
+  { value: 'downloads', title: 'По загрузкам' },
+  { value: 'follows', title: 'По подпискам' },
+  { value: 'newest', title: 'Сначала новые' },
+  { value: 'updated', title: 'Недавно обновлённые' },
 ]
 
 const MODRINTH_CATEGORY_REGISTRY: ModrinthCategory[] = [
-  { value: 'adventure', label: 'Приключения', filterable: true },
-  { value: 'technology', label: 'Технологии', filterable: true },
-  { value: 'magic', label: 'Магия', filterable: true },
-  { value: 'utility', label: 'Утилиты', filterable: true },
-  { value: 'optimization', label: 'Оптимизация', filterable: true },
-  { value: 'worldgen', label: 'Генерация мира', filterable: true },
-  { value: 'storage', label: 'Хранение', filterable: true },
-  { value: 'food', label: 'Еда', filterable: true },
-  { value: 'equipment', label: 'Снаряжение', filterable: true },
-  { value: 'game-mechanics', label: 'Игровая механика', filterable: true },
-  { value: 'library', label: 'Библиотеки', filterable: true },
-  { value: 'cursed', label: 'Проклятое', filterable: false },
-  { value: 'decoration', label: 'Декор', filterable: false },
-  { value: 'economy', label: 'Экономика', filterable: false },
-  { value: 'education', label: 'Обучение', filterable: false },
-  { value: 'management', label: 'Управление', filterable: false },
-  { value: 'minigame', label: 'Мини-игры', filterable: false },
-  { value: 'mobs', label: 'Мобы', filterable: false },
-  { value: 'social', label: 'Социальное', filterable: false },
-  { value: 'transportation', label: 'Транспорт', filterable: false },
+  { value: 'adventure', title: 'Приключения', filterable: true },
+  { value: 'technology', title: 'Технологии', filterable: true },
+  { value: 'magic', title: 'Магия', filterable: true },
+  { value: 'utility', title: 'Утилиты', filterable: true },
+  { value: 'optimization', title: 'Оптимизация', filterable: true },
+  { value: 'worldgen', title: 'Генерация мира', filterable: true },
+  { value: 'storage', title: 'Хранение', filterable: true },
+  { value: 'food', title: 'Еда', filterable: true },
+  { value: 'equipment', title: 'Снаряжение', filterable: true },
+  { value: 'game-mechanics', title: 'Игровая механика', filterable: true },
+  { value: 'library', title: 'Библиотеки', filterable: true },
+  { value: 'cursed', title: 'Проклятое', filterable: false },
+  { value: 'decoration', title: 'Декор', filterable: false },
+  { value: 'economy', title: 'Экономика', filterable: false },
+  { value: 'education', title: 'Обучение', filterable: false },
+  { value: 'management', title: 'Управление', filterable: false },
+  { value: 'minigame', title: 'Мини-игры', filterable: false },
+  { value: 'mobs', title: 'Мобы', filterable: false },
+  { value: 'social', title: 'Социальное', filterable: false },
+  { value: 'transportation', title: 'Транспорт', filterable: false },
 ]
 
-export const MODRINTH_CATEGORIES: ModrinthCategory[] = MODRINTH_CATEGORY_REGISTRY.filter(
-  (category) => category.filterable,
-)
+export const MODRINTH_CATEGORIES: DropdownOption[] = MODRINTH_CATEGORY_REGISTRY
+  .filter((category) => category.filterable)
+  .map((category): DropdownOption => ({ value: category.value, title: category.title }))
 
 export const MODRINTH_CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
-  MODRINTH_CATEGORY_REGISTRY.map((category) => [category.value, category.label]),
+  MODRINTH_CATEGORY_REGISTRY.map((category) => [category.value, category.title]),
 )
 
 export const PAGE_SIZE = 20
-
-export async function fetchModrinthProjectDetails(projectId: string): Promise<ModrinthProjectDetails> {
-  return modrinthProject(projectId)
-}
 
 export function useModrinth() {
   const coreStore = useCoreStore()
@@ -185,7 +180,7 @@ export function useModrinth() {
       errorTarget: popupError,
       errorMessage: 'Не удалось загрузить информацию о моде',
       busyFlag: isPopupLoading,
-      run: (): Promise<ModrinthProjectDetails> => fetchModrinthProjectDetails(projectId),
+      run: (): Promise<ModrinthProjectDetails> => modrinthProject(projectId),
       apply: (result: ModrinthProjectDetails): void => {
         popupDetails.value = result
       },

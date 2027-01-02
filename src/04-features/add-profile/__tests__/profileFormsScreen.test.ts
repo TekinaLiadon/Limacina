@@ -52,6 +52,8 @@ const inputByLabel = (wrapper: VueWrapper, labelText: string): DOMWrapper<HTMLIn
 
 const fieldByLabel = (wrapper: VueWrapper, labelText: string): DOMWrapper<Element> => {
   const label = labelByText(wrapper, labelText)
+  const dropdown = label.element.closest('.dropdown')
+  if (dropdown !== null) return new DOMWrapper(dropdown)
   let node: Element | null = label.element.parentElement
   while (node !== null && node.querySelector('[role="combobox"]') === null) {
     node = node.parentElement
@@ -102,11 +104,9 @@ const requireTextLeaf = (wrapper: VueWrapper, text: string): DOMWrapper<Element>
   return leaf
 }
 
-const isLiveRegion = (element: Element): boolean =>
-  element.closest('[aria-live="polite"]') !== null
-  || element.closest('[aria-live="assertive"]') !== null
-  || element.closest('[role="status"]') !== null
-  || element.closest('[role="alert"]') !== null
+const isDescribedBy = (control: DOMWrapper<Element>, error: DOMWrapper<Element>): boolean =>
+  control.attributes('aria-describedby') !== undefined
+  && control.attributes('aria-describedby') === error.attributes('id')
 
 const openOffline = async (wrapper: VueWrapper): Promise<void> => {
   const tab = wrapper
@@ -198,7 +198,7 @@ describe('add-profile forms', () => {
     const control = field.find('[role="combobox"]')
     expect(field.element.contains(error.element)).toBe(true)
     expect(control.element.compareDocumentPosition(error.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(isLiveRegion(error.element)).toBe(true)
+    expect(isDescribedBy(control, error)).toBe(true)
     expect(control.attributes('aria-disabled')).toBe('true')
     await control.trigger('click')
     await nextTick()
@@ -223,9 +223,10 @@ describe('add-profile forms', () => {
     expect(getLoaderVersions).toHaveBeenLastCalledWith('forge', '1.20.1')
     const error = requireTextLeaf(wrapper, 'loader unreachable')
     const field = fieldByLabel(wrapper, 'Версия загрузчика')
+    const control = field.find('[role="combobox"]')
     expect(field.element.contains(error.element)).toBe(true)
-    expect(field.find('[role="combobox"]').element.compareDocumentPosition(error.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(isLiveRegion(error.element)).toBe(true)
+    expect(control.element.compareDocumentPosition(error.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(isDescribedBy(control, error)).toBe(true)
     expect(normalize(field.find('.select-base__title').text())).not.toBe('0.16.9')
     expect(normalize(field.find('.select-base__title').text())).toBe('')
 
@@ -243,7 +244,7 @@ describe('add-profile forms', () => {
     const error = requireTextLeaf(wrapper, message)
     const field = fieldByLabel(wrapper, 'Версия загрузчика')
     expect(field.element.contains(error.element)).toBe(true)
-    expect(isLiveRegion(error.element)).toBe(true)
+    expect(isDescribedBy(field.find('[role="combobox"]'), error)).toBe(true)
     expect(inputByLabel(wrapper, 'Название профиля').element.value).toBe('My profile')
     expect(normalize(fieldByLabel(wrapper, 'Версия Minecraft').find('.select-base__title').text())).toBe('1.20.1')
     expect(normalize(fieldByLabel(wrapper, 'Загрузчик модов').find('.select-base__title').text())).toBe('NeoForge')

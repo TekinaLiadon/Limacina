@@ -2,54 +2,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import type { CPMData } from '@/05-entities'
-import { useCpmViewer, useFiguraViewer, useSkinViewer } from '@/04-features'
+import { useFiguraViewer, useSkinViewer } from '@/04-features'
 import type { FiguraViewerSource } from '@/04-features/figura/useFiguraViewer'
 import BannerCharacter from '../BannerCharacter.vue'
 
 vi.mock('@/04-features', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/04-features')>()),
   useSkinViewer: vi.fn(),
-  useCpmViewer: vi.fn(),
   useFiguraViewer: vi.fn(),
 }))
-
-const makeCpmData = (): CPMData => ({
-  config: { skinSize: { x: 64, y: 64 }, elements: [] },
-  textureUrl: 'data:image/png;base64,AAAA',
-})
-
-const makeLayeredCpmData = (): CPMData => ({
-  config: {
-    skinSize: { x: 64, y: 64 },
-    elements: [{
-      id: 'head',
-      name: 'Head',
-      pos: { x: 0, y: 0, z: 0 },
-      rotation: { x: 0, y: 0, z: 0 },
-      storeID: 1,
-      children: [{
-        name: 'Hat',
-        size: { x: 8, y: 8, z: 8 },
-        offset: { x: 0, y: 0, z: 0 },
-        pos: { x: 0, y: 0, z: 0 },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: 1, y: 1, z: 1 },
-        storeID: 7,
-        children: [{
-          name: 'Glow',
-          size: { x: 2, y: 2, z: 2 },
-          offset: { x: 0, y: 0, z: 0 },
-          pos: { x: 0, y: 0, z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          scale: { x: 1, y: 1, z: 1 },
-          storeID: 9,
-        }],
-      }],
-    }],
-  },
-  textureUrl: 'data:image/png;base64,AAAA',
-})
 
 const makeFiguraSource = (): FiguraViewerSource => ({
   model: {
@@ -67,7 +28,6 @@ const mountCharacter = (props: BannerCharacterProps) => mount(BannerCharacter, {
 
 beforeEach(() => {
   vi.mocked(useSkinViewer).mockReset()
-  vi.mocked(useCpmViewer).mockReset()
   vi.mocked(useFiguraViewer).mockReset()
 })
 
@@ -96,14 +56,10 @@ describe('BannerCharacter', () => {
     expect(widget).toContain('var(--home-character-shadow-opacity)')
   })
 
-  it('передаёт прозрачный фон во все три сцены вьюера', () => {
+  it('передаёт прозрачный фон в обе сцены вьюера', () => {
     mountCharacter({ source: { kind: 'skin', url: 'blob:skin', slim: false } })
     expect(vi.mocked(useSkinViewer).mock.calls[0]?.[0]?.options?.background).toBe('transparent')
     vi.mocked(useSkinViewer).mockReset()
-
-    mountCharacter({ source: { kind: 'cpm', data: makeCpmData() } })
-    expect(vi.mocked(useCpmViewer).mock.calls[0]?.[0]?.options?.background).toBe('transparent')
-    vi.mocked(useCpmViewer).mockReset()
 
     mountCharacter({ source: { kind: 'figura', source: makeFiguraSource() } })
     expect(vi.mocked(useFiguraViewer).mock.calls[0]?.[3]?.background).toBe('transparent')
@@ -120,14 +76,13 @@ describe('BannerCharacter', () => {
   })
 
   it('показывает заглушку, пока источник пуст, и убирает её с источником', async () => {
-    const wrapper = mountCharacter({ source: null, isLoading: true })
+    const wrapper = mountCharacter({ source: null })
     expect(wrapper.find('.banner-character__placeholder').exists()).toBe(true)
-
-    const idle = mountCharacter({ source: null, isLoading: false })
-    expect(idle.find('.banner-character__placeholder').exists()).toBe(true)
 
     await wrapper.setProps({ source: { kind: 'skin', url: 'blob:skin', slim: false } })
     expect(wrapper.find('.banner-character__placeholder').exists()).toBe(false)
+
+    wrapper.unmount()
   })
 
   it('отдаёт скин в сцену с url и признаком slim', () => {
@@ -142,28 +97,6 @@ describe('BannerCharacter', () => {
     expect(slim.value).toBe(true)
   })
 
-  it('отдаёт CPM-модель в сцену CPM', () => {
-    const cpm = makeCpmData()
-    mountCharacter({ source: { kind: 'cpm', data: cpm } })
-
-    const [call] = vi.mocked(useCpmViewer).mock.calls
-    expect(call).toBeDefined()
-    if (!call) throw new Error('сцена CPM не создана')
-    const [{ container, cpmData }] = call
-    expect(container.value).toBeInstanceOf(HTMLDivElement)
-    expect(cpmData.value).toBe(cpm)
-  })
-
-  it('передаёт в CPM-сцену все storeID слоёв модели, чтобы меши не скрывались', () => {
-    const cpm = makeLayeredCpmData()
-    mountCharacter({ source: { kind: 'cpm', data: cpm } })
-
-    const [call] = vi.mocked(useCpmViewer).mock.calls
-    if (!call) throw new Error('сцена CPM не создана')
-    const [{ activeLayerIds }] = call
-    expect(activeLayerIds.value).toEqual([7, 9])
-  })
-
   it('отдаёт аватар в сцену Figura', () => {
     const figura = makeFiguraSource()
     mountCharacter({ source: { kind: 'figura', source: figura } })
@@ -174,13 +107,10 @@ describe('BannerCharacter', () => {
     expect(call[1].value).toBe(figura)
   })
 
-  it('не передаёт данные чужого источника в сцены', () => {
+  it('не монтирует сцену чужого источника', () => {
     mountCharacter({ source: { kind: 'skin', url: 'blob:skin', slim: false } })
 
     expect(useSkinViewer).toHaveBeenCalled()
-    const [cpmCall] = vi.mocked(useCpmViewer).mock.calls
-    if (cpmCall) expect(cpmCall[0].cpmData.value).toBeNull()
-    const [figuraCall] = vi.mocked(useFiguraViewer).mock.calls
-    if (figuraCall) expect(figuraCall[1].value).toBeNull()
+    expect(useFiguraViewer).not.toHaveBeenCalled()
   })
 })

@@ -25,8 +25,8 @@ const SEEDS: SettingsNavSeed[] = [
   { key: 'project', label: 'Проект', routeName: 'SettingsProject' },
   { key: 'game', label: 'Игра', routeName: 'SettingsGame' },
   { key: 'account', label: 'Аккаунт', routeName: 'SettingsAccount', needsInit: true, needsAuth: true },
-  { key: 'skin', label: 'Скин', routeName: 'SettingsSkin', needsInit: true, needsAuth: true },
-  { key: 'model', label: 'Модель', routeName: 'SettingsModel', needsInit: true, needsAuth: true },
+  { key: 'skin', label: 'Скин', routeName: 'SettingsSkin' },
+  { key: 'model', label: 'Модель', routeName: 'SettingsModel' },
 ]
 
 export function useSettingsNav(): {

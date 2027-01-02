@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { SessionInfo } from '@/06-shared'
+import { generateIdenticon, type SessionInfo } from '@/06-shared'
 import type { AuthSubTab, LoginForm, RegisterForm } from '../core/types'
 import { AUTH_LOGIN_TAB } from '../core/authPolicy'
 import { useCoreStore } from '../core/coreStore'
@@ -26,6 +26,10 @@ export const useAccountsStore = defineStore('accounts', () => {
     if (session.value !== null) return session.value.username
     if (selectedUsername.value !== '') return selectedUsername.value
     return logins.value[0] ?? ''
+  })
+  const currentIdenticon = computed((): string => {
+    if (currentUsername.value === '') return ''
+    return generateIdenticon(currentUsername.value)
   })
 
   const showAuthForm = ref<boolean>(false)
@@ -81,6 +85,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     registerFormData,
     isLoggedIn,
     currentUsername,
+    currentIdenticon,
     session,
     showAuthForm,
     activeSubTab,

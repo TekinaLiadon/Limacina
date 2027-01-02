@@ -69,20 +69,28 @@ const SAMPLE_LOG: ConsoleLog = { line: 'log line', isError: false, session: null
 const LINE_FORMS = { one: 'строка', few: 'строки', many: 'строк' }
 
 const debugTabSource = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/DebugTab.vue'), 'utf-8')
+const debugSessionTabsSource = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/DebugSessionTabs.vue'), 'utf-8')
+const debugLogListSource = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/DebugLogList.vue'), 'utf-8')
+const pillSource = readFileSync(join(process.cwd(), 'src/03-widgets/common/Pill.vue'), 'utf-8')
+const debugSources = [debugTabSource, debugSessionTabsSource, debugLogListSource]
 
 const extractStyle = (source: string): string => {
   const start = source.indexOf('<style')
-  if (start < 0) throw new Error('Стилевой блок не найден в DebugTab.vue')
+  if (start < 0) throw new Error('Стилевой блок не найден')
   const open = source.indexOf('>', start)
   const end = source.indexOf('</style>', open)
-  if (open < 0 || end < 0) throw new Error('Стилевой блок DebugTab.vue не закрыт')
+  if (open < 0 || end < 0) throw new Error('Стилевой блок не закрыт')
   return source.slice(open + 1, end)
 }
 
-const compileDebugStyle = (): string => {
-  const scss = extractStyle(debugTabSource).replace(/@\//g, 'src/')
+const compileStyle = (source: string): string => {
+  const scss = extractStyle(source).replace(/@\//g, 'src/')
   return compileString(scss, { loadPaths: [process.cwd()] }).css
 }
+
+const compileDebugStyle = (): string => [debugTabSource, debugSessionTabsSource, debugLogListSource, pillSource]
+  .map((source) => compileStyle(source))
+  .join('\n')
 
 interface CssRule {
   selector: string
@@ -238,7 +246,7 @@ const findButton = (root: VueWrapper | ButtonWrapper, text: string): ButtonWrapp
 }
 
 const rowContaining = (wrapper: VueWrapper, text: string): DOMWrapper<Element> => {
-  const row = wrapper.findAll('.debug-tab__line').find((item) => normalized(item.text()).includes(text))
+  const row = wrapper.findAll('.debug-log-list__line').find((item) => normalized(item.text()).includes(text))
   if (row === undefined) throw new Error(`Строка с текстом ${text} не найдена`)
   return row
 }
@@ -271,7 +279,7 @@ const prepareScrollElement = (
   wrapper: VueWrapper,
   geometry: { clientHeight: number; scrollHeight: number; scrollTop?: number },
 ): HTMLElement => {
-  const element = wrapper.get('.debug-tab__scroll').element as HTMLElement
+  const element = wrapper.get('.debug-log-list__scroll').element as HTMLElement
   Object.defineProperty(element, 'clientHeight', { configurable: true, get: (): number => geometry.clientHeight })
   Object.defineProperty(element, 'scrollHeight', { configurable: true, get: (): number => geometry.scrollHeight })
   element.scrollTop = geometry.scrollTop ?? 0
@@ -325,7 +333,7 @@ beforeEach((): void => {
     },
   })
   HTMLElement.prototype.getBoundingClientRect = function mockRect(this: HTMLElement): DOMRect {
-    const isRow = this.classList.contains('debug-tab__line')
+    const isRow = this.classList.contains('debug-log-list__line')
     const width = isRow ? 800 : 0
     const height = isRow ? 22 : 0
     return {
@@ -362,7 +370,7 @@ afterEach((): void => {
 describe('DebugTab', () => {
   it('exposes the log viewport as a keyboard-focusable log region', () => {
     const wrapper = mountTab(createConsoleMock({ logs: [SAMPLE_LOG] }))
-    const viewport = wrapper.find('.debug-tab__scroll')
+    const viewport = wrapper.find('.debug-log-list__scroll')
 
     expect(viewport.exists()).toBe(true)
     expect(viewport.attributes('role')).toBe('log')
@@ -393,15 +401,17 @@ describe('DebugTab', () => {
     const search = wrapper.get('input[aria-label="Поиск по логам"]')
     const toggle = wrapper.get('.debug-tab__errors-toggle')
     const toggleInput = toggle.get('input[type="checkbox"]')
-    const panel = wrapper.get('.debug-tab__empty')
+    const panel = wrapper.get('.debug-log-list__empty')
     expect((toggleInput.element as HTMLInputElement).checked).toBe(false)
     expect(tablist.element.compareDocumentPosition(search.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(search.element.compareDocumentPosition(toggle.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toggle.element.compareDocumentPosition(panel.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(panel.element.compareDocumentPosition(actions.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    expect(debugTabSource).not.toContain('--debug-')
-    expect(extractStyle(debugTabSource)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    for (const source of debugSources) {
+      expect(source).not.toContain('--debug-')
+      expect(extractStyle(source)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    }
     for (const token of [
       '--surface-subtle',
       '--border-subtle',
@@ -431,10 +441,13 @@ describe('DebugTab', () => {
     const tabs = tablist.findAll('[role="tab"]')
 
     expect(tabs.map((tab) => normalized(tab.text()))).toEqual(['Все', 'Cordelia', 'Steve'])
+    expect(tablist.findAll('.pill')).toHaveLength(3)
+    expect(tablist.get('.pill--active').text()).toBe('Все')
     expect(tabs[0]?.attributes('aria-selected')).toBe('true')
     expect(tabs[1]?.attributes('aria-selected')).toBe('false')
     expect(visualSignature(tabs[0]!.element)).not.toBe(visualSignature(tabs[1]!.element))
-    expect(tablist.find('[aria-label="Закрыть лог сессии Cordelia"]').exists()).toBe(true)
+    const closeCross = tablist.get('[aria-label="Закрыть лог сессии Cordelia"]')
+    expect(closeCross.classes()).toContain('icon-button')
     expect(tablist.find('[aria-label="Закрыть лог сессии Steve"]').exists()).toBe(false)
 
     await tabs[1]?.trigger('click')
@@ -566,30 +579,30 @@ describe('DebugTab', () => {
     ]
     const wrapper = mountTab(createConsoleMock({ logs }))
     await flushPromises()
-    const rows = wrapper.findAll('.debug-tab__line')
+    const rows = wrapper.findAll('.debug-log-list__line')
 
     expect(rows).toHaveLength(logs.length)
 
     const infoRow = rowContaining(wrapper, '[launch.config] профиль Cordelia')
     expect(normalized(infoRow.text())).toContain('12:41:02.114')
     expect(normalized(infoRow.text())).toContain('INFO')
-    expect(normalized(infoRow.get('.debug-tab__text').text())).toBe('[launch.config] профиль Cordelia')
+    expect(normalized(infoRow.get('.debug-log-list__text').text())).toBe('[launch.config] профиль Cordelia')
     const [timeElement] = elementsWithExactText(infoRow.element, '12:41:02.114')
     expect(timeElement).toBeDefined()
     if (timeElement === undefined) throw new Error('Колонка времени не найдена')
     expect(effectiveColor(timeElement)).toContain('var(--login-text-muted)')
-    const infoText = infoRow.get('.debug-tab__text').element
+    const infoText = infoRow.get('.debug-log-list__text').element
     expect(effectiveColor(infoText)).toMatch(/var\(--login-text-(primary|secondary)\)/)
 
     const warnRow = rowContaining(wrapper, '[mods.download] зеркало не ответило')
-    expect(normalized(warnRow.get('.debug-tab__text').text())).toBe('[mods.download] зеркало не ответило')
+    expect(normalized(warnRow.get('.debug-log-list__text').text())).toBe('[mods.download] зеркало не ответило')
     const [warnLevel] = elementsWithExactText(warnRow.element, 'WARN')
     expect(warnLevel).toBeDefined()
     if (warnLevel === undefined) throw new Error('Уровень WARN не найден')
     expect(effectiveColor(warnLevel)).toContain('var(--accent-text)')
 
     const errorRow = rowContaining(wrapper, '[sync.download] хеш не совпал')
-    expect(normalized(errorRow.get('.debug-tab__text').text())).toBe('[sync.download] хеш не совпал')
+    expect(normalized(errorRow.get('.debug-log-list__text').text())).toBe('[sync.download] хеш не совпал')
     expect(hasBackgroundToken(errorRow.element, '--error-bg')).toBe(true)
     expect(hasColorToken(errorRow.element, '--error')).toBe(true)
 
@@ -598,10 +611,10 @@ describe('DebugTab', () => {
     expect(hasColorToken(isErrorRow.element, '--error')).toBe(true)
 
     const fallbackRow = rowContaining(wrapper, '[main] launched')
-    expect(normalized(fallbackRow.get('.debug-tab__text').text())).toBe('[main] launched')
+    expect(normalized(fallbackRow.get('.debug-log-list__text').text())).toBe('[main] launched')
     expect(normalized(fallbackRow.text())).toBe('[main] launched')
     expect(hasBackgroundToken(fallbackRow.element, '--error-bg')).toBe(false)
-    expect(effectiveColor(fallbackRow.get('.debug-tab__text').element)).toMatch(/var\(--login-text-(primary|secondary)\)/)
+    expect(effectiveColor(fallbackRow.get('.debug-log-list__text').element)).toMatch(/var\(--login-text-(primary|secondary)\)/)
 
     expect(debugTabCss).toContain('var(--font-mono)')
     expect(debugTabCss).toContain('var(--text-mono)')
@@ -634,7 +647,7 @@ describe('DebugTab', () => {
     expect(scrollAttempts[scrollAttempts.length - 1]).toBeGreaterThanOrEqual(800)
 
     scrollElement.scrollTop = 0
-    await wrapper.get('.debug-tab__scroll').trigger('scroll')
+    await wrapper.get('.debug-log-list__scroll').trigger('scroll')
     await nextTick()
 
     expect(isAutoScrollOff(wrapper)).toBe(true)
@@ -719,7 +732,7 @@ describe('DebugTab', () => {
     })
     const wrapper = mountTab(consoleMock)
     const alert = wrapper.get('[role="alert"]')
-    const viewport = wrapper.get('.debug-tab__scroll')
+    const viewport = wrapper.get('.debug-log-list__scroll')
 
     expect(normalized(alert.text())).toContain('Стриминг логов недоступен: соединение закрыто')
     expect(alert.element.compareDocumentPosition(viewport.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -755,17 +768,19 @@ describe('DebugTab', () => {
 
   it('TC-10: renders the three empty states without the viewport and with a zero count', () => {
     const noLogsWrapper = mountTab(createConsoleMock({ logs: [], activeLogs: [], filteredLogs: [] }))
-    const noLogsEmpty = noLogsWrapper.get('.debug-tab__empty')
+    const noLogsEmpty = noLogsWrapper.get('.debug-log-list__empty')
+    expect(noLogsEmpty.find('.empty-state__title').text()).toBe('Логов пока нет')
+    expect(noLogsEmpty.find('.empty-state__text').text()).toBe('Строки появятся, когда лаунчер или игра что-нибудь запишут')
     expect(normalized(noLogsEmpty.text())).toContain('Логов пока нет')
     expect(normalized(noLogsEmpty.text())).toContain('Строки появятся, когда лаунчер или игра что-нибудь запишут')
-    expect(noLogsWrapper.find('.debug-tab__scroll').exists()).toBe(false)
+    expect(noLogsWrapper.find('.debug-log-list__scroll').exists()).toBe(false)
     expect(normalized(noLogsWrapper.get('.debug-tab__actions').text())).toContain('0 строк')
     noLogsWrapper.unmount()
 
     const logs = [makeLog('12:41:02.114 INFO ready')]
     const filteredWrapper = mountTab(createConsoleMock({ logs, activeLogs: logs, filteredLogs: [] }))
-    expect(normalized(filteredWrapper.get('.debug-tab__empty').text())).toBe('Под фильтр ничего не подошло')
-    expect(filteredWrapper.find('.debug-tab__scroll').exists()).toBe(false)
+    expect(normalized(filteredWrapper.get('.debug-log-list__empty').text())).toBe('Под фильтр ничего не подошло')
+    expect(filteredWrapper.find('.debug-log-list__scroll').exists()).toBe(false)
     expect(normalized(filteredWrapper.get('.debug-tab__actions').text())).toContain('0 строк')
     filteredWrapper.unmount()
 
@@ -778,24 +793,24 @@ describe('DebugTab', () => {
         filteredLogs: [],
       }),
     )
-    expect(normalized(sessionWrapper.get('.debug-tab__empty').text())).toBe('В этой сессии пока нет логов')
-    expect(sessionWrapper.find('.debug-tab__scroll').exists()).toBe(false)
+    expect(normalized(sessionWrapper.get('.debug-log-list__empty').text())).toBe('В этой сессии пока нет логов')
+    expect(sessionWrapper.find('.debug-log-list__scroll').exists()).toBe(false)
     expect(normalized(sessionWrapper.get('.debug-tab__actions').text())).toContain('0 строк')
     sessionWrapper.unmount()
   })
 
   it('TC-11: keeps the list virtualized and renders newly arrived lines', async () => {
-    expect(debugTabSource).toContain('@tanstack/vue-virtual')
+    expect(debugLogListSource).toContain('@tanstack/vue-virtual')
     const consoleMock = createConsoleMock({ logs: [makeLog('12:41:02.114 INFO old line')] })
     const wrapper = mountTab(consoleMock)
     await nextTick()
 
-    expect(wrapper.findAll('.debug-tab__line')).toHaveLength(1)
+    expect(wrapper.findAll('.debug-log-list__line')).toHaveLength(1)
 
     consoleMock.filteredLogs.value = [...consoleMock.filteredLogs.value, makeLog('12:41:03.000 ERROR live line', { isError: true })]
     await nextTick()
 
-    expect(wrapper.findAll('.debug-tab__line')).toHaveLength(2)
+    expect(wrapper.findAll('.debug-log-list__line')).toHaveLength(2)
     expect(rowContaining(wrapper, 'live line').exists()).toBe(true)
 
     wrapper.unmount()
@@ -807,7 +822,6 @@ describe('DebugTab', () => {
 
     const visible = resolveNavigation({
       viewport: { width: 1440, height: 900 },
-      routeName: 'Accounts',
       debugMode: true,
       settings: [],
     })
@@ -816,11 +830,9 @@ describe('DebugTab', () => {
 
     const hidden = resolveNavigation({
       viewport: { width: 1440, height: 900 },
-      routeName: 'Accounts',
       debugMode: false,
       settings: [],
     })
-    expect(hidden.debugVisible).toBe(false)
     expect(hidden.navItems.some((item) => item.routeName === 'Debug')).toBe(false)
   })
 
@@ -829,8 +841,8 @@ describe('DebugTab', () => {
     const consoleMock = createConsoleMock({ logs: [makeLog(`12:41:06.018 ERROR ${longText}`)] })
     const wrapper = mountTab(consoleMock)
     await flushPromises()
-    const row = wrapper.get('.debug-tab__line')
-    const text = row.get('.debug-tab__text')
+    const row = wrapper.get('.debug-log-list__line')
+    const text = row.get('.debug-log-list__text')
 
     expect(text.text()).toBe(longText)
     expect(elementsWithExactText(row.element, '12:41:06.018')).toHaveLength(1)

@@ -113,6 +113,8 @@ const memoryRangeHint = computed((): string =>
 </template>
 
 <style lang="scss">
+@use '@/01-app/assets/mixins';
+
 .project-run {
   &__memory {
     .memory-slider__label {
@@ -140,15 +142,12 @@ const memoryRangeHint = computed((): string =>
   }
 
   &__cores-warning {
-    margin: 0;
+    @include mixins.field-hint(error);
+
     padding: var(--space-8);
     border-radius: var(--radius-badge);
     background: var(--error-bg);
-    box-shadow: inset 0 0 0 1px var(--error-border);
-    color: var(--error);
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    text-align: left;
+    box-shadow: var(--ring-error);
   }
 
   &__jvm {
@@ -159,16 +158,14 @@ const memoryRangeHint = computed((): string =>
   }
 
   &__jvm-input {
+    @include mixins.text(mono, primary);
+
     width: 100%;
     min-height: var(--settings-textarea-height);
-    padding: var(--space-8) var(--control-padding-x);
+    padding: var(--pad-control);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-input);
     background: var(--surface-input);
-    color: var(--login-text-primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    line-height: var(--leading-mono);
     resize: vertical;
 
     &::placeholder {
@@ -188,11 +185,7 @@ const memoryRangeHint = computed((): string =>
   }
 
   &__jvm-error {
-    margin: 0;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--error);
-    text-align: left;
+    @include mixins.field-hint(error);
   }
 }
 </style>

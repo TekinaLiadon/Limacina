@@ -1,4 +1,4 @@
-import { watch, onBeforeUnmount, type Ref } from 'vue'
+import { ref, watch, onBeforeUnmount, type Ref } from 'vue'
 import * as THREE from 'three'
 import { numberUserData, type ViewerControls } from '@/06-shared'
 import { useViewerModel } from '@/04-features/viewer/useViewerModel'
@@ -20,10 +20,10 @@ interface UseCpmViewerParams {
   cpmData: Ref<CPMData | null>
   activeLayerIds: Ref<number[]>
   controls: ViewerControls
-  activeAnimations: Ref<ActiveCpmAnimation[]>
-  isAnimationPlaying: Ref<boolean>
-  animationSpeed: Ref<number>
-  isAnimationLooped: Ref<boolean>
+  activeAnimations?: Ref<ActiveCpmAnimation[]> | undefined
+  isAnimationPlaying?: Ref<boolean> | undefined
+  animationSpeed?: Ref<number> | undefined
+  isAnimationLooped?: Ref<boolean> | undefined
   options?: CpmViewerOptions | undefined
 }
 
@@ -32,10 +32,10 @@ export function useCpmViewer({
   cpmData,
   activeLayerIds,
   controls,
-  activeAnimations,
-  isAnimationPlaying,
-  animationSpeed,
-  isAnimationLooped,
+  activeAnimations = ref<ActiveCpmAnimation[]>([]),
+  isAnimationPlaying = ref<boolean>(false),
+  animationSpeed = ref<number>(1),
+  isAnimationLooped = ref<boolean>(false),
   options = {},
 }: UseCpmViewerParams) {
   const animationClocks = new Map<string, SharedClock>()

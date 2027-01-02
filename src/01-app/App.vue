@@ -30,7 +30,7 @@ void startServerAvailabilitySync()
 const { startGameSessionSync } = useGameSession()
 void startGameSessionSync()
 useCpmProjectOpen()
-const { isDebugTabVisible } = useAppNavigation()
+useAppNavigation()
 
 const fullscreenRouteNames: string[] = ['Setup']
 
@@ -68,7 +68,7 @@ const goSetupFromError = (): void => {
         @retry="retryInit"
         @setup="goSetupFromError"
       />
-      <AppLayout v-else-if="showLayout" :show-debug="isDebugTabVisible" />
+      <AppLayout v-else-if="showLayout" />
       <router-view v-else />
     </transition>
   </main>

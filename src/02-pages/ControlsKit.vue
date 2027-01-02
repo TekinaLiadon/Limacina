@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, Checkbox, ConfirmPopup, Dropdown, Icon, Input, MultiSelect, NavRow, PopupShell, Preloader, ProgressBar, PushNotification, SegmentedControl, Skeleton, Tooltip, type DropdownOption, type NotificationTone, type SegmentedOption } from '@/06-shared'
+import { Button, Checkbox, ConfirmPopup, Dropdown, Icon, IconButton, Input, MultiSelect, NavRow, PopupShell, Preloader, ProgressBar, PushNotification, SegmentedControl, Skeleton, Tooltip, type DropdownOption, type NotificationTone, type SegmentedOption } from '@/06-shared'
+import { EmptyState, Pill } from '@/03-widgets'
 import { useTheme } from '@/04-features'
 
 useTheme()
@@ -295,11 +296,144 @@ const showNotification = (tone: NotificationTone, message: string): void => {
         <Button class="btn-primary" @click="panelVisible = false">Закрыть</Button>
       </PopupShell>
     </section>
+
+    <section class="controls-kit__section">
+      <h3 class="controls-kit__heading">Новые модули: IconButton, Pill, EmptyState и NavRow с колонкой</h3>
+      <p class="controls-kit__caption">IconButton трёх размеров, Pill во всех состояниях, EmptyState и NavRow column со слотами.</p>
+      <div class="controls-kit__row">
+        <IconButton label="Добавить (24)" icon="plus" :size="24" />
+        <IconButton label="Добавить (32)" icon="plus" :size="32" />
+        <IconButton label="Добавить (36)" icon="plus" :size="36" />
+        <IconButton label="Недоступно" icon="trash" disabled />
+      </div>
+      <div class="controls-kit__row">
+        <Pill label="Проект">
+          <template #leading>
+            <span class="controls-kit__pill-dot" />
+          </template>
+        </Pill>
+        <Pill label="Активный" active>
+          <template #trailing>
+            <Icon type="swap" />
+          </template>
+        </Pill>
+        <Pill label="Закрываемая" closable />
+        <Pill label="Со счётчиком" active>
+          <template #count>3</template>
+        </Pill>
+        <Pill label="Недоступная" disabled />
+      </div>
+      <div class="controls-kit__row">
+        <NavRow class="controls-kit__nav-column" label="Главная" icon="home" column active />
+        <NavRow class="controls-kit__nav-column" label="Моды" icon="puzzle" column :badge-count="2" />
+      </div>
+      <EmptyState title="Пока пусто" text="Здесь появятся элементы после загрузки">
+        <template #icon>
+          <Icon type="console" />
+        </template>
+        <Button class="btn-secondary">Действие</Button>
+      </EmptyState>
+    </section>
+
+    <section class="controls-kit__section">
+      <h3 class="controls-kit__heading">Типографика, отступы и кольца</h3>
+      <p class="controls-kit__caption">Роли text, пресеты padding и токены колец.</p>
+      <div class="controls-kit__column">
+        <span class="controls-kit__text controls-kit__text--title">title · primary</span>
+        <span class="controls-kit__text controls-kit__text--heading-sm">heading-sm · secondary</span>
+        <span class="controls-kit__text controls-kit__text--heading-xs">heading-xs · accent</span>
+        <span class="controls-kit__text controls-kit__text--body">body · primary</span>
+        <span class="controls-kit__text controls-kit__text--body-sm">body-sm · secondary</span>
+        <span class="controls-kit__text controls-kit__text--caption">caption · muted</span>
+        <span class="controls-kit__text controls-kit__text--mono">mono · secondary</span>
+        <span class="controls-kit__text controls-kit__text--error">button · error</span>
+        <span class="controls-kit__text controls-kit__text--on-accent">button · on-accent</span>
+      </div>
+      <div class="controls-kit__row">
+        <span class="controls-kit__pad controls-kit__pad--item">pad-item</span>
+        <span class="controls-kit__pad controls-kit__pad--control">pad-control</span>
+        <span class="controls-kit__pad controls-kit__pad--card">pad-card</span>
+        <span class="controls-kit__pad controls-kit__pad--panel">pad-panel</span>
+        <span class="controls-kit__pad controls-kit__pad--popup">pad-popup</span>
+      </div>
+      <div class="controls-kit__row">
+        <span class="controls-kit__ring controls-kit__ring--accent">ring-accent</span>
+        <span class="controls-kit__ring controls-kit__ring--error">ring-error</span>
+        <span class="controls-kit__ring controls-kit__ring--surface">ring-surface</span>
+        <span class="controls-kit__ring controls-kit__ring--inset">elevation-inset</span>
+      </div>
+    </section>
   </div>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
+
+@mixin status-dot($tone: muted) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-body-sm);
+  color: var(--login-text-secondary);
+
+  &::before {
+    content: '';
+    width: var(--indicator-dot-size);
+    height: var(--indicator-dot-size);
+    border-radius: var(--radius-circle);
+    background: currentcolor;
+    flex-shrink: 0;
+  }
+
+  &__suffix {
+    font-size: var(--text-caption);
+    margin-left: var(--space-8);
+  }
+
+  @if $tone == success {
+    &::before {
+      background: var(--success);
+    }
+  } @else if $tone == error {
+    color: var(--error);
+
+    &::before {
+      background: var(--error);
+    }
+  } @else if $tone == accent {
+    &::before {
+      background: var(--accent-text);
+    }
+  } @else if $tone == muted {
+    color: var(--login-text-muted);
+
+    &::before {
+      background: var(--login-text-muted);
+    }
+  }
+}
+
+@mixin menu-row {
+  @include mixins.menu-item-base;
+
+  gap: var(--space-8);
+  height: calc(var(--control-height) - var(--space-4));
+  padding: 0 var(--space-8);
+  font-size: var(--text-button);
+
+  &--selected {
+    color: var(--login-text-primary);
+
+    &::after {
+      content: '';
+      margin-left: auto;
+      color: var(--accent-text);
+
+      @include mixins.status-glyph(check, var(--space-16));
+    }
+  }
+}
 
 .controls-kit {
   @include mixins.page-scaffold(var(--page-max-width-wide));
@@ -404,18 +538,18 @@ const showNotification = (tone: NotificationTone, message: string): void => {
   }
 
   &__status-dot {
-    @include mixins.status-dot;
+    @include status-dot;
 
     &--success {
-      @include mixins.status-dot(success);
+      @include status-dot(success);
     }
 
     &--error {
-      @include mixins.status-dot(error);
+      @include status-dot(error);
     }
 
     &--accent {
-      @include mixins.status-dot(accent);
+      @include status-dot(accent);
     }
   }
 
@@ -474,7 +608,7 @@ const showNotification = (tone: NotificationTone, message: string): void => {
   }
 
   &__menu-row {
-    @include mixins.menu-row;
+    @include menu-row;
   }
 
   &__notice {
@@ -496,6 +630,107 @@ const showNotification = (tone: NotificationTone, message: string): void => {
     height: calc(var(--space-48) * 2);
     border-radius: var(--radius-card);
     overflow: hidden;
+  }
+
+  &__pill-dot {
+    @include mixins.box(var(--space-8));
+
+    background: var(--login-accent);
+  }
+
+  &__nav-column {
+    width: calc(var(--sidebar-width) / 2);
+  }
+
+  &__text {
+    display: block;
+
+    &--title {
+      @include mixins.text(title, primary);
+    }
+
+    &--heading-sm {
+      @include mixins.text(heading-sm, secondary);
+    }
+
+    &--heading-xs {
+      @include mixins.text(heading-xs, accent);
+    }
+
+    &--body {
+      @include mixins.text(body, primary);
+    }
+
+    &--body-sm {
+      @include mixins.text(body-sm, secondary);
+    }
+
+    &--caption {
+      @include mixins.text(caption, muted);
+    }
+
+    &--mono {
+      @include mixins.text(mono, secondary);
+    }
+
+    &--error {
+      @include mixins.text(button, error);
+    }
+
+    &--on-accent {
+      @include mixins.text(button, on-accent);
+    }
+  }
+
+  &__pad {
+    @include mixins.text(caption, secondary);
+
+    border-radius: var(--radius-card);
+    background: var(--surface-light);
+
+    &--item {
+      padding: var(--pad-item);
+    }
+
+    &--control {
+      padding: var(--pad-control);
+    }
+
+    &--card {
+      padding: var(--pad-card);
+    }
+
+    &--panel {
+      padding: var(--pad-panel);
+    }
+
+    &--popup {
+      padding: var(--pad-popup);
+    }
+  }
+
+  &__ring {
+    @include mixins.text(caption, secondary);
+
+    padding: var(--pad-item);
+    border-radius: var(--radius-card);
+    background: var(--surface-light);
+
+    &--accent {
+      box-shadow: var(--ring-accent);
+    }
+
+    &--error {
+      box-shadow: var(--ring-error);
+    }
+
+    &--surface {
+      box-shadow: var(--ring-surface);
+    }
+
+    &--inset {
+      box-shadow: var(--elevation-inset);
+    }
   }
 }
 </style>

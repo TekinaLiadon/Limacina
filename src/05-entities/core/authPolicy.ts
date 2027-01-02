@@ -11,6 +11,8 @@ const SYMBOL_FORMS: PluralForms = { one: 'символ', few: 'символа', 
 
 export const minLengthMessage = (min: number): string => `минимум ${formatCount(min, SYMBOL_FORMS)}`
 
+export const minLengthHint = (label: string, min: number): string => `${label}: ${minLengthMessage(min)}`
+
 export const isPasswordConfirmed = (password: string, confirmPassword: string): boolean => {
   if (!confirmPassword) return true
   return password === confirmPassword

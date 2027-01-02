@@ -90,14 +90,11 @@ const handleSubmit = (): void => {
   }
 
   &__title {
-    @include mixins.title-typography(true);
+    @include mixins.text(title, primary);
   }
 
   &__subtitle {
-    margin: 0;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-muted);
+    @include mixins.text(caption, muted);
   }
 
   &__body {
@@ -119,8 +116,6 @@ const handleSubmit = (): void => {
 
   &__error {
     @include mixins.error-box;
-
-    margin: 0;
   }
 
   &__actions {

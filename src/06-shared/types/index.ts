@@ -47,7 +47,6 @@ export type {
   ModrinthModsetEntry,
   ModrinthImportPreview,
   ModrinthImportReport,
-  ModrinthRemovalFailure,
 } from './modrinth'
 
 export interface DropdownOption {
@@ -56,7 +55,7 @@ export interface DropdownOption {
   img?: string
 }
 
-export type IconType = 'home' | 'referrals' | 'settings' | 'puzzle' | 'chevron-down' | 'arrow-right' | 'console' | 'copy' | 'trash' | 'upload' | 'download' | 'refresh' | 'lock' | 'play' | 'pause' | 'stop' | 'search' | 'moon' | 'sun' | 'plus' | 'minus' | 'rotate-left' | 'rotate-right' | 'rotate-up' | 'rotate-down' | 'auto-rotate' | 'reset-view' | 'fullscreen' | 'collapse' | 'repeat'
+export type IconType = 'home' | 'referrals' | 'settings' | 'puzzle' | 'chevron-down' | 'arrow-right' | 'console' | 'copy' | 'trash' | 'upload' | 'download' | 'folder' | 'refresh' | 'lock' | 'play' | 'pause' | 'stop' | 'search' | 'moon' | 'sun' | 'plus' | 'minus' | 'rotate-left' | 'rotate-right' | 'rotate-up' | 'rotate-down' | 'auto-rotate' | 'reset-view' | 'fullscreen' | 'collapse' | 'repeat' | 'swap' | 'user'
 
 export type NotificationTone = 'neutral' | 'success' | 'error' | 'accent'
 

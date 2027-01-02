@@ -110,7 +110,7 @@ const mountHome = () => {
   const wrapper = mount({
     components: { LaunchScene },
     setup: () => {
-      const page = useAccountsPage({ withReadiness: false, withCharacter: false })
+      const page = useAccountsPage()
       const accounts = useAccountsStore()
       const launch = useLaunchStore()
       const server = useServerStore()
@@ -129,7 +129,7 @@ const mountHome = () => {
         :steps="launchSteps"
         :session-usernames="launch.gameUsernames"
         :session-view-dismissed="sessionViewDismissed"
-        :server-offline="isServerOffline"
+        :server-offline="server.isCurrentServerOffline"
         :login-error="loginError"
         :select-error="errorMessage"
         :logins-error="loginsError"

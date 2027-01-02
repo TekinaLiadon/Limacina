@@ -1,25 +1,20 @@
-import { computed, type ComputedRef } from 'vue'
+import { storeToRefs } from 'pinia'
+import type { ComputedRef, Ref } from 'vue'
 import { useSettingsStore, THEME_FAMILIES, type ThemeFamily, type ThemeMode, type ThemePreview } from '@/05-entities'
 import { useThemeSwitchState } from './useTheme'
 
 export function useThemeSettings(): {
   families: ThemeFamily[]
-  currentTheme: ComputedRef<string>
   currentFamily: ComputedRef<string>
   currentMode: ComputedRef<ThemeMode>
-  isSwitchDisabled: ComputedRef<boolean>
+  isSwitchDisabled: Ref<boolean>
   previewOf: (family: ThemeFamily) => ThemePreview
   selectFamily: (familyId: string) => void
   selectMode: (mode: ThemeMode) => void
 } {
   const settingsStore = useSettingsStore()
   const { isSwitching } = useThemeSwitchState()
-
-  const currentTheme = computed((): string => settingsStore.theme)
-  const currentFamily = computed((): string => settingsStore.themeFamily)
-  const currentMode = computed((): ThemeMode => settingsStore.themeMode)
-
-  const isSwitchDisabled = computed((): boolean => isSwitching.value)
+  const { themeFamily: currentFamily, themeMode: currentMode } = storeToRefs(settingsStore)
 
   const previewOf = (family: ThemeFamily): ThemePreview => family.preview[currentMode.value]
 
@@ -35,10 +30,9 @@ export function useThemeSettings(): {
 
   return {
     families: THEME_FAMILIES,
-    currentTheme,
     currentFamily,
     currentMode,
-    isSwitchDisabled,
+    isSwitchDisabled: isSwitching,
     previewOf,
     selectFamily,
     selectMode,

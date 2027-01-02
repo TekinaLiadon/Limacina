@@ -42,7 +42,6 @@ const props = withDefaults(defineProps<{
   nodes: ReadinessRingNode[]
   isSingleProfile?: boolean
   characterSource?: CharacterSource
-  isCharacterLoading?: boolean
   isRefreshing?: boolean
 }>(), {
   isInterrupted: false,
@@ -53,7 +52,6 @@ const props = withDefaults(defineProps<{
   loginsError: '',
   isSingleProfile: false,
   characterSource: null,
-  isCharacterLoading: false,
   isRefreshing: false,
 })
 
@@ -79,18 +77,12 @@ const visibleSessionUsernames = computed((): string[] => {
   return props.sessionUsernames
 })
 
-const modsNode = computed((): { state: ReadinessRingNode['state']; reason?: string } => {
-  const node = props.nodes.find((item) => item.id === 'mods')
-  if (node === undefined) return { state: 'checking' }
-  return { state: node.state, reason: node.reason }
-})
+const modsNode = computed((): ReadinessRingNode | null =>
+  props.nodes.find((item) => item.id === 'mods') ?? null,
+)
 
 const sceneError = computed((): string => props.selectError || props.loginError)
 const errorText = computed((): string => stripAnsi(sceneError.value))
-const handleCopyError = (): void => {
-  if (errorText.value === '') return
-  emit('copy-error')
-}
 </script>
 
 <template>
@@ -119,7 +111,6 @@ const handleCopyError = (): void => {
       :nodes="props.nodes"
       :width="props.width"
       :character-source="props.characterSource"
-      :is-character-loading="props.isCharacterLoading"
       @launch="emit('launch')"
       @add-profile="emit('add-profile')"
       @back-to-accounts="emit('back-to-accounts')"
@@ -148,7 +139,7 @@ const handleCopyError = (): void => {
       <div class="launch-scene__error-head">
         <Button
           class="btn-secondary btn-sm launch-scene__copy"
-          @click="handleCopyError"
+          @click="emit('copy-error')"
         >
           <Icon type="copy" class="btn__icon" />
           Копировать
@@ -197,9 +188,8 @@ const handleCopyError = (): void => {
   }
 
   &__error-text {
-    margin: 0;
-    font: inherit;
-    line-height: var(--leading-body-sm);
+    @include mixins.text(body-sm, error);
+
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

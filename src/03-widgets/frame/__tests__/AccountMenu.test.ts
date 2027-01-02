@@ -9,12 +9,11 @@ const ACCOUNTS = ['Tekina', 'Notch', 'Liadon']
 interface MenuProps {
   accounts: string[]
   selected: string
-  direction: 'up' | 'down'
 }
 
 const mountMenu = (props: Partial<MenuProps> = {}) =>
   mount(AccountMenu, {
-    props: { accounts: ACCOUNTS, selected: 'Tekina', direction: 'up', ...props },
+    props: { accounts: ACCOUNTS, selected: 'Tekina', ...props },
   })
 
 type MenuWrapper = ReturnType<typeof mountMenu>
@@ -137,11 +136,13 @@ describe('AccountMenu content (TC-21)', () => {
   })
 
   it('keeps the panel 216 wide and rows 44 high on the menu-panel shell', () => {
-    const style = styleBlock()
+    const shellMenuSource = readFileSync(join(process.cwd(), 'src/03-widgets/frame/ShellMenu.vue'), 'utf-8')
+    const navRowSource = readFileSync(join(process.cwd(), 'src/06-shared/components/NavRow.vue'), 'utf-8')
 
-    expect(style).toMatch(/@include\s+(mixins\.)?menu-panel/)
-    expect(style).toMatch(/width:\s*216px/)
-    expect(style).toMatch(/height:\s*(44px|var\(--nav-row-height\))/)
+    expect(shellMenuSource).toMatch(/@include\s+(mixins\.)?menu-panel/)
+    expect(shellMenuSource).toMatch(/width:\s*216px/)
+    expect(componentSource()).toContain('NavRow')
+    expect(navRowSource).toMatch(/height:\s*var\(--nav-row-height\)/)
   })
 
   it('fills the selected row with accent-active-bg at radius 6', () => {
@@ -226,19 +227,6 @@ describe('AccountMenu empty list (TC-45)', () => {
 
     expect(filled.findAll('.account-menu__check')).toHaveLength(1)
     expect(filled.find('[aria-current]').exists()).toBe(true)
-  })
-})
-
-describe('AccountMenu direction (TC-23)', () => {
-  it('applies the up modifier when the navigation model says up', () => {
-    expect(panel(mountMenu({ direction: 'up' })).classes()).toContain('account-menu--up')
-  })
-
-  it('does not apply the up modifier when the navigation model says down', () => {
-    const wrapper = mountMenu({ direction: 'down' })
-
-    expect(panel(wrapper).classes()).not.toContain('account-menu--up')
-    expect(panel(wrapper).classes()).toContain('account-menu--down')
   })
 })
 
@@ -334,7 +322,7 @@ describe('AccountMenu keyboard deletion and focus', () => {
   it('moves focus into the menu panel', () => {
     const wrapper = mount(AccountMenu, {
       attachTo: document.body,
-      props: { accounts: ACCOUNTS, selected: 'Tekina', direction: 'up' },
+      props: { accounts: ACCOUNTS, selected: 'Tekina' },
     })
     ;(wrapper.vm as unknown as { focus: () => void }).focus()
 

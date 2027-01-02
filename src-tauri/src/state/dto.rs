@@ -1,5 +1,7 @@
 use crate::state::launcher_config::LauncherConfig;
 use crate::utils::env_info::{default_server_url, is_safe_relative_path, normalize_server_url};
+use crate::utils::errors::LauncherError;
+use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -81,34 +83,31 @@ fn folders_overlap(left: &str, right: &str) -> bool {
 }
 
 pub fn normalize_sync_folders(folders: &[String]) -> Vec<String> {
-    let mut normalized: Vec<String> = Vec::new();
-    for raw in folders {
-        let Some(folder) = normalize_folder(raw) else {
-            continue;
-        };
-        if !normalized.iter().any(|existing| existing == &folder) {
-            normalized.push(folder);
-        }
-    }
-    normalized
+    normalize_unique_folders(folders, |_| true)
 }
 
 pub fn normalize_additive_folders(folders: &[String], sync_folders: &[String]) -> Vec<String> {
     let strict = normalize_sync_folders(sync_folders);
+    normalize_unique_folders(folders, |folder| {
+        !strict
+            .iter()
+            .any(|sync_folder| folders_overlap(folder, sync_folder))
+    })
+}
+
+fn normalize_unique_folders(folders: &[String], keep: impl Fn(&str) -> bool) -> Vec<String> {
     let mut normalized: Vec<String> = Vec::new();
     for raw in folders {
         let Some(folder) = normalize_folder(raw) else {
             continue;
         };
-        if strict
-            .iter()
-            .any(|sync_folder| folders_overlap(&folder, sync_folder))
-        {
+        if !keep(&folder) {
             continue;
         }
-        if !normalized.iter().any(|existing| existing == &folder) {
-            normalized.push(folder);
+        if normalized.iter().any(|existing| existing == &folder) {
+            continue;
         }
+        normalized.push(folder);
     }
     normalized
 }
@@ -185,321 +184,32 @@ pub struct GlobalState {
     pub app_version: String,
 }
 
-#[cfg(test)]
-pub(crate) fn online_global_state(
-    project: &str,
-    username: &str,
-    server_url: &str,
-    with_session: bool,
-) -> tokio::sync::Mutex<GlobalState> {
-    tokio::sync::Mutex::new(GlobalState {
-        project_config: ProjectConfig {
-            project_name: project.to_string(),
-            online: true,
-            server_url: Some(server_url.to_string()),
-            ..ProjectConfig::default()
-        },
-        session: with_session.then(|| SessionTokens {
-            access_token: "token-1".to_string(),
-            uuid: "uuid-1".to_string(),
-            username: username.to_string(),
-            project_name: project.to_string(),
-        }),
-        ..GlobalState::default()
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn session_tokens_debug_masks_access_token() {
-        let session = SessionTokens {
-            access_token: "access-secret-value".to_string(),
-            uuid: "uuid-1".to_string(),
-            username: "Steve".to_string(),
-            project_name: "Cordelia".to_string(),
-        };
-
-        let rendered = format!("{session:?}");
-
-        assert!(
-            !rendered.contains("access-secret-value"),
-            "access_token не должен попадать в Debug: {rendered}"
-        );
-        assert!(rendered.contains("[redacted]"));
-        assert!(
-            rendered.contains("Steve"),
-            "ник не секретен и остаётся в Debug: {rendered}"
-        );
+impl GlobalState {
+    pub fn session(&self) -> Result<&SessionTokens> {
+        self.session
+            .as_ref()
+            .ok_or_else(|| anyhow!(LauncherError::NoSession))
     }
 
-    #[test]
-    fn project_config_toml_round_trip_with_server_url() {
-        let config = ProjectConfig {
-            project_name: "Cordelia".to_string(),
-            mc_version: "1.21.1".to_string(),
-            mod_loader: ModLoader::NeoForge,
-            loader_version: Some("21.1.234".to_string()),
-            java_version: Some(21),
-            jvm_args: vec!["-XX:+UseG1GC".to_string()],
-            server_url: Some("http://mc.example.com:3000".to_string()),
-            ..ProjectConfig::default()
-        };
-
-        let toml_string = toml::to_string_pretty(&config).expect("сериализация в TOML");
-        let parsed: ProjectConfig = toml::from_str(&toml_string).expect("разбор TOML");
-
-        assert_eq!(parsed.project_name, "Cordelia");
-        assert_eq!(parsed.mod_loader, ModLoader::NeoForge);
-        assert_eq!(parsed.java_version, Some(21));
-        assert_eq!(parsed.jvm_args, vec!["-XX:+UseG1GC".to_string()]);
-        assert_eq!(
-            parsed.server_url.as_deref(),
-            Some("http://mc.example.com:3000")
-        );
-        assert!(parsed.online);
+    pub fn session_uuid(&self) -> Result<String> {
+        Ok(self.session()?.uuid.clone())
     }
 
-    #[test]
-    fn offline_project_config_toml_round_trip() {
-        let config = ProjectConfig {
-            project_name: "Sandbox".to_string(),
-            mc_version: "1.20.4".to_string(),
-            mod_loader: ModLoader::Fabric,
-            loader_version: Some("0.16.9".to_string()),
-            online: false,
-            ..ProjectConfig::default()
-        };
-
-        let toml_string = toml::to_string_pretty(&config).expect("сериализация в TOML");
-        let parsed: ProjectConfig = toml::from_str(&toml_string).expect("разбор TOML");
-
-        assert!(!parsed.online);
-        assert_eq!(parsed.server_url, None);
-        assert_eq!(parsed.mod_loader, ModLoader::Fabric);
+    pub fn session_username(&self) -> Result<String> {
+        Ok(self.session()?.username.clone())
     }
 
-    #[test]
-    fn project_config_toml_round_trip_with_auto_join_server() {
-        let config = ProjectConfig {
-            project_name: "Cordelia".to_string(),
-            mc_version: "1.21.1".to_string(),
-            auto_join_server: true,
-            ..ProjectConfig::default()
-        };
-
-        let toml_string = toml::to_string_pretty(&config).expect("сериализация в TOML");
-        assert!(toml_string.contains("autoJoinServer = true"));
-        let parsed: ProjectConfig = toml::from_str(&toml_string).expect("разбор TOML");
-        assert!(parsed.auto_join_server);
-    }
-
-    #[test]
-    fn old_config_without_new_fields_stays_online() {
-        let toml_string = r#"
-projectName = "Cordelia"
-mcVersion = "1.21.1"
-modLoader = "neoforge"
-jvmArgs = []
-minMemory = "-Xms512M"
-maxMemory = "-Xmx4G"
-"#;
-
-        let parsed: ProjectConfig = toml::from_str(toml_string).expect("разбор старого TOML");
-        assert!(parsed.online);
-        assert!(!parsed.initialized);
-        assert_eq!(parsed.java_version, None);
-        assert_eq!(parsed.server_url, None);
-        assert_eq!(
-            parsed.cpu_cores, None,
-            "старый конфиг без cpuCores читается как «Авто»"
-        );
-    }
-
-    #[test]
-    fn project_config_toml_round_trip_with_cpu_cores() {
-        let config = ProjectConfig {
-            project_name: "Cordelia".to_string(),
-            mc_version: "1.21.1".to_string(),
-            cpu_cores: Some(4),
-            ..ProjectConfig::default()
-        };
-
-        let toml_string = toml::to_string_pretty(&config).expect("сериализация в TOML");
-        assert!(toml_string.contains("cpuCores = 4"));
-        let parsed: ProjectConfig = toml::from_str(&toml_string).expect("разбор TOML");
-
-        assert_eq!(parsed.cpu_cores, Some(4));
-    }
-
-    #[test]
-    fn sync_folders_default_to_mods_and_keep_explicit_empty_list() {
-        let old = r#"
-projectName = "Cordelia"
-mcVersion = "1.21.1"
-modLoader = "fabric"
-jvmArgs = []
-minMemory = "-Xms512M"
-maxMemory = "-Xmx4G"
-"#;
-        let parsed: ProjectConfig = toml::from_str(old).expect("старый TOML без syncFolders");
-        assert_eq!(parsed.sync_folders, vec!["mods".to_string()]);
-        assert!(
-            parsed.additive_folders.is_empty(),
-            "без additiveFolders список добавочных папок пуст"
-        );
-
-        let empty = format!("{old}\nsyncFolders = []\n");
-        let parsed_empty: ProjectConfig =
-            toml::from_str(&empty).expect("TOML с пустым syncFolders");
-        assert!(parsed_empty.sync_folders.is_empty());
-    }
-
-    #[test]
-    fn additive_folders_load_from_toml_and_default_to_empty() {
-        let missing: ProjectConfig = toml::from_str(
-            r#"
-projectName = "Cordelia"
-mcVersion = "1.21.1"
-modLoader = "fabric"
-jvmArgs = []
-minMemory = "-Xms512M"
-maxMemory = "-Xmx4G"
-"#,
-        )
-        .expect("TOML без additiveFolders");
-        assert!(missing.additive_folders.is_empty());
-
-        let explicit: ProjectConfig = toml::from_str(
-            r#"
-projectName = "Cordelia"
-mcVersion = "1.21.1"
-modLoader = "fabric"
-jvmArgs = []
-minMemory = "-Xms512M"
-maxMemory = "-Xmx4G"
-syncFolders = ["mods"]
-additiveFolders = ["configs", "resourcepacks"]
-"#,
-        )
-        .expect("TOML с additiveFolders");
-        assert_eq!(
-            explicit.additive_folders,
-            vec!["configs".to_string(), "resourcepacks".to_string()]
-        );
-    }
-
-    #[test]
-    fn normalize_additive_folders_cleans_paths_and_excludes_sync_overlap() {
-        let sync = vec!["mods".to_string(), "strict/sub".to_string()];
-        let additive = vec![
-            " configs/ ".to_string(),
-            "configs\\nested".to_string(),
-            "resourcepacks".to_string(),
-            "configs".to_string(),
-            "mods".to_string(),
-            "mods/extra".to_string(),
-            "strict".to_string(),
-            "strict/sub".to_string(),
-            "strict/sub/nested".to_string(),
-            "../escape".to_string(),
-            "optional-mods".to_string(),
-            "optional-mods/extra".to_string(),
-            ".".to_string(),
-        ];
-
-        assert_eq!(
-            normalize_additive_folders(&additive, &sync),
-            vec![
-                "configs".to_string(),
-                "configs/nested".to_string(),
-                "resourcepacks".to_string()
-            ]
-        );
-        let config = ProjectConfig {
-            sync_folders: sync,
-            additive_folders: additive,
-            ..ProjectConfig::default()
-        };
-        assert_eq!(
-            config.normalized_additive_folders(),
-            vec![
-                "configs".to_string(),
-                "configs/nested".to_string(),
-                "resourcepacks".to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn normalize_sync_folders_cleans_paths_and_skips_optional_mods() {
-        let folders = vec![
-            " mods/ ".to_string(),
-            "/config".to_string(),
-            "config\\sub".to_string(),
-            "mods".to_string(),
-            "../escape".to_string(),
-            "optional-mods".to_string(),
-            "optional-mods/extra".to_string(),
-            ".".to_string(),
-            "a/../b".to_string(),
-        ];
-
-        assert_eq!(
-            normalize_sync_folders(&folders),
-            vec![
-                "mods".to_string(),
-                "config".to_string(),
-                "config/sub".to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn resolved_server_url_prefers_project_value() {
-        let config = ProjectConfig {
-            server_url: Some("mc.example.com:3000/".to_string()),
-            ..ProjectConfig::default()
-        };
-        assert_eq!(
-            config.resolved_server_url().as_deref(),
-            Some("https://mc.example.com:3000")
-        );
-
-        let empty = ProjectConfig {
-            server_url: Some("   ".to_string()),
-            ..ProjectConfig::default()
-        };
-        assert_eq!(empty.resolved_server_url(), default_server_url());
-        assert_eq!(
-            ProjectConfig::default().resolved_server_url(),
-            default_server_url()
-        );
-    }
-
-    #[test]
-    fn resolved_server_url_registers_project_url_for_redaction() {
-        let config = ProjectConfig {
-            server_url: Some("http://10.7.7.7:9000/".to_string()),
-            ..ProjectConfig::default()
-        };
-        assert_eq!(
-            config.resolved_server_url().as_deref(),
-            Some("http://10.7.7.7:9000")
-        );
-
-        let redacted = crate::utils::tauri_err::redact_known_server_urls(
-            "Сервер http://10.7.7.7:9000 вернул 500".to_string(),
-        );
-        assert!(
-            !redacted.contains("10.7.7.7"),
-            "адрес проекта должен маскироваться после resolved_server_url: {redacted}"
-        );
-        assert_eq!(
-            redacted, "Сервер <адрес сервера> вернул 500",
-            "адрес заменяется той же заглушкой, что и адрес сборки"
-        );
+    pub fn session_for_project(&self, project: &str) -> Result<&SessionTokens> {
+        let session = self.session()?;
+        if session.project_name != project {
+            bail!(LauncherError::SessionMismatch(
+                session.project_name.clone(),
+                project.to_string()
+            ));
+        }
+        Ok(session)
     }
 }
+
+#[cfg(test)]
+mod tests;

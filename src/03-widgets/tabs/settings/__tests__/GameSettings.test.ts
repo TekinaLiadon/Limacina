@@ -88,7 +88,7 @@ const sliderLabels = (root: VueWrapper | DOMWrapper<Element>): string[] =>
   visibleTexts(root.findAll('.game-slider-field__label'))
 
 const dropdownLabels = (root: VueWrapper | DOMWrapper<Element>): string[] =>
-  visibleTexts(root.findAll('.game-dropdown-field__text'))
+  visibleTexts(root.findAll('.dropdown__label'))
 
 const checkboxLabels = (root: VueWrapper | DOMWrapper<Element>): string[] =>
   visibleTexts(root.findAll('.game-checkbox-field .checkbox__label'))

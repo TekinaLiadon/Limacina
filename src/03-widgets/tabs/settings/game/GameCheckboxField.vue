@@ -35,7 +35,7 @@ const emit = defineEmits<{
     justify-content: flex-start;
 
     .checkbox__label {
-      white-space: nowrap;
+      @include mixins.truncate;
     }
   }
 }

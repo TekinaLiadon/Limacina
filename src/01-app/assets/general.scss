@@ -55,6 +55,15 @@ input {
   background: transparent;
 }
 
+button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
 a {
   text-decoration: none;
   color: var(--accent-text);

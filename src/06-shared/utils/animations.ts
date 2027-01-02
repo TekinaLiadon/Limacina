@@ -1,7 +1,3 @@
-export function isAnimationsEnabled(): boolean {
-  return document.documentElement.dataset.animations !== 'off'
-}
-
 export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }

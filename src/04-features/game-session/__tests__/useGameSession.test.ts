@@ -19,7 +19,7 @@ vi.mock('@/06-shared/api', async (importOriginal) => ({
 
 interface GameSessionApi {
   startGameSessionSync: () => Promise<void>
-  resyncGameSession: () => Promise<void>
+  resyncGameSession: () => Promise<boolean>
 }
 
 describe('useGameSession', () => {
@@ -295,6 +295,17 @@ describe('useGameSession', () => {
 
     expect(useLaunchStore().gameUsernames).toEqual(['alice'])
     expect(api.getGameState).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports whether a resync applied a fresh snapshot or failed', async () => {
+    api.getGameState.mockResolvedValue(['alice'])
+    const session = await loadSession()
+    await session.startGameSessionSync()
+
+    expect(await session.resyncGameSession()).toBe(true)
+
+    api.getGameState.mockRejectedValue(new Error('ipc down'))
+    expect(await session.resyncGameSession()).toBe(false)
   })
 
   it('re-syncs the running set on demand after a lost exit event', async () => {

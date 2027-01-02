@@ -5,15 +5,17 @@ import Icon from './Icon.vue'
 
 const props = withDefaults(defineProps<{
   label: string
-  icon: IconType
+  icon?: IconType
   active?: boolean
   nested?: boolean
+  column?: boolean
   badgeCount?: number
   locked?: boolean
   lockReason?: string
 }>(), {
   active: false,
   nested: false,
+  column: false,
   badgeCount: 0,
   locked: false,
   lockReason: '',
@@ -40,6 +42,7 @@ const handleSelect = (): void => {
     class="nav-row"
     :class="{
       'nav-row--nested': props.nested,
+      'nav-row--column': props.column,
       'nav-row--active': props.active,
       'nav-row--locked': props.locked,
     }"
@@ -49,11 +52,17 @@ const handleSelect = (): void => {
     :tabindex="props.locked ? -1 : undefined"
     @click="handleSelect"
   >
-    <span class="nav-row__cap">
+    <span v-if="$slots.leading" class="nav-row__leading">
+      <slot name="leading" />
+    </span>
+    <span v-else-if="props.icon !== undefined" class="nav-row__cap">
       <Icon class="nav-row__icon" :type="props.icon" />
     </span>
     <span class="nav-row__label">{{ props.label }}</span>
     <span v-if="props.badgeCount > 0" class="nav-row__badge">{{ props.badgeCount }}</span>
+    <span v-if="$slots.trailing" class="nav-row__trailing">
+      <slot name="trailing" />
+    </span>
   </button>
 </template>
 
@@ -121,6 +130,48 @@ const handleSelect = (): void => {
   &--locked {
     opacity: 0.4;
     cursor: default;
+  }
+
+  &--column {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+    height: auto;
+    min-height: var(--nav-row-height);
+    padding: var(--space-4) 0;
+
+    &::before {
+      inset: 0;
+    }
+
+    .nav-row__cap,
+    .nav-row__leading,
+    .nav-row__label,
+    .nav-row__trailing {
+      margin-left: 0;
+    }
+
+    .nav-row__badge {
+      position: absolute;
+      top: var(--space-2);
+      right: var(--space-8);
+      margin-left: 0;
+    }
+  }
+
+  &__leading {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: var(--nav-row-offset);
+  }
+
+  &__trailing {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: auto;
   }
 
   &__cap {

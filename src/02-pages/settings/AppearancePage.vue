@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useAccountsStore } from '@/05-entities'
 import { Icon, SegmentedControl, type SegmentedOption } from '@/06-shared'
-import { ModelTab, SkinSettings, SettingsPageShell, SettingsRow, SettingsSection, ThemeModeToggle } from '@/03-widgets'
+import { useAppearanceSession } from '@/04-features'
+import { LoadErrorRow, ModelTab, SkinSettings, SettingsPageShell, SettingsRow, SettingsSection, ThemeModeToggle } from '@/03-widgets'
 
 type AppearanceTab = 'skin' | 'model'
 
@@ -15,9 +15,13 @@ const tabs: SegmentedOption<AppearanceTab>[] = [
 ]
 
 const route = useRoute()
-const accountsStore = useAccountsStore()
 
-const isLoggedIn = computed((): boolean => accountsStore.isLoggedIn)
+const {
+  isLoading: isSessionLoading,
+  isAvailable: isSessionAvailable,
+  errorMessage: sessionError,
+  retry: retrySession,
+} = useAppearanceSession()
 
 const routeName = (): string => (typeof route.name === 'string' ? route.name : '')
 const tabFromRoute = (): AppearanceTab => (routeName() === 'SettingsModel' ? 'model' : 'skin')
@@ -58,21 +62,30 @@ watch(routeName, (name: string): void => {
         @update:model-value="activeTab = $event"
       />
 
-      <div v-show="activeTab === 'skin'" class="appearance-page__panel">
-        <SkinSettings v-if="isLoggedIn" :active="activeTab === 'skin'" />
-        <p v-else class="appearance-page__notice">
-          <Icon type="lock" class="appearance-page__notice-icon" />
-          {{ LOGIN_NOTICE }}
-        </p>
+      <div v-if="isSessionLoading" class="appearance-page__loading" role="status">
+        <span>Проверка входа...</span>
       </div>
+      <template v-else-if="isSessionAvailable">
+        <div v-show="activeTab === 'skin'" class="appearance-page__panel">
+          <SkinSettings :active="activeTab === 'skin'" />
+        </div>
 
-      <div v-show="activeTab === 'model'" class="appearance-page__panel">
-        <ModelTab v-if="isLoggedIn" :active="activeTab === 'model'" />
+        <div v-show="activeTab === 'model'" class="appearance-page__panel">
+          <ModelTab :active="activeTab === 'model'" />
+        </div>
+      </template>
+      <template v-else>
+        <LoadErrorRow
+          v-if="sessionError !== ''"
+          :message="sessionError"
+          :is-loading="isSessionLoading"
+          @retry="retrySession"
+        />
         <p v-else class="appearance-page__notice">
           <Icon type="lock" class="appearance-page__notice-icon" />
           {{ LOGIN_NOTICE }}
         </p>
-      </div>
+      </template>
     </div>
   </SettingsPageShell>
 </template>
@@ -100,6 +113,16 @@ watch(routeName, (name: string): void => {
     display: flex;
     justify-content: flex-end;
     width: 100%;
+  }
+
+  &__loading {
+    @include mixins.subtle-card(var(--pad-card));
+    @include mixins.text(body-sm, muted);
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control-height-lg);
   }
 
   &__notice {

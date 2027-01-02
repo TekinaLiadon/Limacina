@@ -74,7 +74,7 @@ const handleSelect = vi.fn()
 const handleDeleteAccount = vi.fn()
 const showLoginForm = vi.fn()
 const loadAccounts = vi.fn()
-const accountsPageOptions: (Record<string, unknown> | undefined)[] = []
+const accountsOptions: (Record<string, unknown> | undefined)[] = []
 
 const themeIsSwitching = ref(false)
 
@@ -85,8 +85,10 @@ vi.mock('@/04-features', async (importOriginal) => {
     ...actual,
     useSettingsNav: () => ({ items: settingsNavItems }),
     useProjectSwitch: () => ({ projectOptions, canSwitch, isSwitching: isProjectSwitching, selectProject }),
-    useAccountsPage: (options?: Record<string, unknown>) => { accountsPageOptions.push(options); return { logins, selectedUsername, handleSelect, handleDeleteAccount, showLoginForm, loadAccounts } },
-    useAccounts: () => ({ logins, selectedUsername, handleSelect, loadAccounts }),
+    useAccounts: (options?: Record<string, unknown>) => {
+      accountsOptions.push(options)
+      return { logins, selectedUsername, handleSelect, handleDeleteAccount, showLoginForm, loadAccounts }
+    },
     useTheme: () => ({ isSwitching: themeIsSwitching, switchDirection: createRef('to-light') }),
   }
 })
@@ -140,7 +142,6 @@ const AccountMenuStub = defineComponent({
   props: {
     accounts: { type: Array, default: (): string[] => [] },
     selected: { type: String, default: '' },
-    direction: { type: String, default: '' },
   },
   emits: ['open-account', 'delete-account', 'enter-new'],
   setup: () => (): VNode => h('div', { class: 'account-menu-stub' }),
@@ -151,7 +152,6 @@ const ProjectMenuStub = defineComponent({
   props: {
     projects: { type: Array, default: (): string[] => [] },
     current: { type: String, default: '' },
-    direction: { type: String, default: '' },
     serverOnline: { type: Boolean, default: false },
     offlineProfile: { type: Boolean, default: false },
   },
@@ -263,7 +263,7 @@ afterEach((): void => {
   showLoginForm.mockClear()
   loadAccounts.mockClear()
   deleteAccount.mockClear()
-  accountsPageOptions.length = 0
+  accountsOptions.length = 0
 })
 
 describe('shell composition (TC-30)', () => {
@@ -315,9 +315,9 @@ describe('shell composition (TC-30)', () => {
     wrapper.unmount()
   })
 
-  it('TC-30: disables readiness checks in the shell so the page owns the single check', () => {
+  it('TC-30: loads the shell account list without running the page init', () => {
     const wrapper = mountLayout()
-    expect(accountsPageOptions).toContainEqual({ withReadiness: false, autoInit: false })
+    expect(accountsOptions).toContainEqual({ autoInit: false })
     wrapper.unmount()
   })
 
@@ -434,6 +434,18 @@ describe('navigation content (TC-36)', () => {
 
     wrapper.unmount()
   })
+
+  it('reads the debug mode from the launcher config', () => {
+    useCoreStore().patchLauncherConfig({ debugMode: false })
+    const hidden = mountLayout()
+    expect(spineItems(hidden).some((item) => item.routeName === 'Debug')).toBe(false)
+    hidden.unmount()
+
+    useCoreStore().patchLauncherConfig({ debugMode: true })
+    const visible = mountLayout()
+    expect(spineItems(visible).some((item) => item.routeName === 'Debug')).toBe(true)
+    visible.unmount()
+  })
 })
 
 describe('unsaved settings guard (TC-32)', () => {
@@ -536,15 +548,18 @@ describe('theme switch (TC-35)', () => {
 })
 
 describe('menus and their actions (TC-38)', () => {
-  it('TC-38: the spine footer opens the account menu with the saved accounts, selection and up direction', () => {
+  it('TC-38: the spine footer opens the account menu with the saved accounts, selection and upward placement', async () => {
     const wrapper = mountLayout()
 
     requireView(spine(wrapper), 'Spine не смонтирован в оболочке').vm.$emit('open-account', RECT)
+    await nextTick()
 
     expect(accountMenu(wrapper).exists()).toBe(true)
     expect(accountMenu(wrapper).props('accounts')).toEqual(ALL_LOGINS)
     expect(accountMenu(wrapper).props('selected')).toBe('Tekina')
-    expect(accountMenu(wrapper).props('direction')).toBe('up')
+    expect(accountMenu(wrapper).attributes('style') ?? '').toMatch(
+      /bottom:\s*calc\(892px\s*\+\s*var\(--space-16\)\)/,
+    )
 
     wrapper.unmount()
   })
@@ -557,8 +572,8 @@ describe('menus and their actions (TC-38)', () => {
     requireView(titlebar(wrapper), 'Titlebar не смонтирован в оболочке').vm.$emit('open-project', RECT)
     await nextTick()
 
-    expect(accountMenu(wrapper).props('direction')).toBe('down')
-    expect(projectMenu(wrapper).props('direction')).toBe('down')
+    expect(accountMenu(wrapper).attributes('style') ?? '').toMatch(/top:\s*calc\(36px/)
+    expect(projectMenu(wrapper).attributes('style') ?? '').toMatch(/top:\s*calc\(36px/)
 
     wrapper.unmount()
   })

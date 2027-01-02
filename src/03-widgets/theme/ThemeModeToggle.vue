@@ -25,21 +25,27 @@ const modes = computed<SegmentedOption<ThemeMode>[]>(() =>
     return { value: mode.value, label: mode.label, tooltip: mode.hint, ariaLabel: mode.hint }
   }),
 )
+
+const controlVariant = computed((): 'plain' | 'compact' =>
+  props.variant === 'icons' ? 'plain' : 'compact')
 </script>
 
 <template>
   <SegmentedControl
     class="theme-mode-toggle"
-    :class="`theme-mode-toggle--${props.variant}`"
     aria-label="Режим темы"
-    :variant="props.variant === 'icons' ? 'icons' : 'compact'"
+    :variant="controlVariant"
     :options="modes"
     :model-value="currentMode"
     :disabled="isSwitchDisabled"
     @update:model-value="selectMode"
   >
     <template #default="{ option }">
-      <Icon v-if="props.variant === 'icons'" :type="MODE_ICONS[option.value]" />
+      <Icon
+        v-if="props.variant === 'icons'"
+        class="theme-mode-toggle__icon"
+        :type="MODE_ICONS[option.value]"
+      />
       <template v-else>{{ option.label }}</template>
     </template>
   </SegmentedControl>
@@ -48,5 +54,10 @@ const modes = computed<SegmentedOption<ThemeMode>[]>(() =>
 <style lang="scss">
 .theme-mode-toggle {
   flex-shrink: 0;
+
+  &__icon.icon {
+    width: var(--icon-size-md);
+    height: var(--icon-size-md);
+  }
 }
 </style>

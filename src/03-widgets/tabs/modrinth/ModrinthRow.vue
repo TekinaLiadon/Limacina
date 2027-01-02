@@ -2,7 +2,6 @@
 import { Button } from '@/06-shared'
 import ModrinthIcon from './ModrinthIcon.vue'
 import ModrinthInstallActions from './ModrinthInstallActions.vue'
-import ModrinthUpdateBadge from './ModrinthUpdateBadge.vue'
 
 const props = defineProps<{
   variant: 'installed' | 'catalog'
@@ -56,7 +55,7 @@ const emit = defineEmits<{
         @update="emit('update')"
         @install="emit('install')"
       />
-      <ModrinthUpdateBadge v-if="props.updateVersion" :version="props.updateVersion" />
+      <span v-if="props.updateVersion" class="modrinth-row__update-badge">Доступно: {{ props.updateVersion }}</span>
     </div>
   </article>
 </template>
@@ -70,7 +69,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: var(--space-12);
   min-height: calc(var(--space-48) + var(--space-24) + var(--space-4));
-  padding: var(--space-12) var(--space-16);
+  padding: var(--pad-card);
 
   & + & {
     border-top: 1px solid var(--border-subtle);
@@ -105,14 +104,18 @@ const emit = defineEmits<{
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    margin: 0;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
+
+    @include mixins.text(body-sm, secondary);
   }
 
   &__meta {
-    @include mixins.caption-hint(left);
+    @include mixins.text(caption, muted, left);
+  }
+
+  &__update-badge {
+    @include mixins.badge($tone: accent);
+
+    flex-shrink: 0;
   }
 
   &__actions {

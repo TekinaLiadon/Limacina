@@ -116,6 +116,8 @@ describe('AlternativeJavaPopup', () => {
     const panel = document.body.querySelector('.alt-java-popup')
     expect(panel).not.toBeNull()
     expect(wrapper.findComponent(Dropdown).exists()).toBe(true)
+    expect(wrapper.findComponent(Dropdown).props('label')).toBe('Вендор')
+    expect(document.body.querySelector('.input__label')?.textContent).toBe('Версия Java')
     expect(document.body.querySelector('input')?.getAttribute('placeholder')).toContain('Авто')
     expect(wrapper.findComponent(Checkbox).props('label')).toBe('Заменить Java по умолчанию')
 

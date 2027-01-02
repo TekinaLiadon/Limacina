@@ -6,23 +6,24 @@ import { describe, expect, it } from 'vitest'
 const mixinsSource = readFileSync(join(process.cwd(), 'src/01-app/assets/mixins.scss'), 'utf-8')
 const colorsSource = readFileSync(join(process.cwd(), 'src/01-app/assets/colors.scss'), 'utf-8')
 const loadErrorRowSource = readFileSync(join(process.cwd(), 'src/03-widgets/common/LoadErrorRow.vue'), 'utf-8')
+const controlsKitSource = readFileSync(join(process.cwd(), 'src/02-pages/ControlsKit.vue'), 'utf-8')
 
-const mixinStart = (name: string): number => {
-  const index = mixinsSource.search(new RegExp(`@mixin\\s+${name}\\b`))
-  if (index < 0) throw new Error(`Миксин ${name} не найден в mixins.scss`)
+const mixinStart = (name: string, source = mixinsSource): number => {
+  const index = source.search(new RegExp(`@mixin\\s+${name}\\b`))
+  if (index < 0) throw new Error(`Миксин ${name} не найден`)
   return index
 }
 
-const mixinBody = (name: string): string => {
-  const start = mixinStart(name)
-  const open = mixinsSource.indexOf('{', start)
+const mixinBody = (name: string, source = mixinsSource): string => {
+  const start = mixinStart(name, source)
+  const open = source.indexOf('{', start)
   let depth = 0
-  for (let index = open; index < mixinsSource.length; index += 1) {
-    const char = mixinsSource[index]
+  for (let index = open; index < source.length; index += 1) {
+    const char = source[index]
     if (char === '{') depth += 1
     if (char === '}') {
       depth -= 1
-      if (depth === 0) return mixinsSource.slice(open + 1, index)
+      if (depth === 0) return source.slice(open + 1, index)
     }
   }
   throw new Error(`Тело ${name} не закрыто`)
@@ -46,7 +47,7 @@ const blockBody = (source: string, selector: string): string => {
 const expandIncludes = (body: string): string => {
   const expanded: string[] = []
   for (const line of body.split('\n')) {
-    const match = line.trim().match(/^@include\s+([a-z0-9-]+);$/)
+    const match = line.trim().match(/^@include\s+(?:[a-z0-9-]+\.)?([a-z0-9-]+);$/)
     if (match?.[1]) {
       expanded.push(expandIncludes(mixinBody(match[1])))
       continue
@@ -79,7 +80,7 @@ describe('TC-27 card-surface', () => {
 
     expect(body).toContain('var(--surface-card)')
     expect(body).toContain('var(--radius-card)')
-    expect(body).toContain('var(--border-subtle)')
+    expect(body).toContain('var(--elevation-inset)')
     expect(body).toContain('var(--elevation-card)')
   })
 })
@@ -90,8 +91,8 @@ describe('TC-27 subtle-card', () => {
 
     expect(body).toContain('var(--surface-subtle)')
     expect(body).toContain('var(--radius-card)')
-    expect(body).toContain('var(--border-subtle)')
-    expect(body).not.toContain('var(--elevation-inset)')
+    expect(body).toContain('var(--elevation-inset)')
+    expect(body).not.toContain('var(--border-subtle)')
   })
 
   it('keeps the padding argument', () => {
@@ -125,11 +126,11 @@ describe('TC-27 menu-panel', () => {
 
 describe('TC-27 menu-row', () => {
   it('draws a 36 row as control-height minus space-4 with spaces around the minus', () => {
-    expect(mixinBody('menu-row')).toMatch(/height:\s*calc\(var\(--control-height\)\s+-\s+var\(--space-4\)\)/)
+    expect(mixinBody('menu-row', controlsKitSource)).toMatch(/height:\s*calc\(var\(--control-height\)\s+-\s+var\(--space-4\)\)/)
   })
 
   it('hovers on surface-hover and marks the chosen row with the 16 accent check', () => {
-    const body = expandIncludes(mixinBody('menu-row'))
+    const body = expandIncludes(mixinBody('menu-row', controlsKitSource))
 
     expect(body).toContain('var(--surface-hover)')
     expect(body).toContain('var(--accent-text)')
@@ -137,7 +138,7 @@ describe('TC-27 menu-row', () => {
   })
 
   it('keeps the check on the selected row, not on hover', () => {
-    const expanded = expandIncludes(mixinBody('menu-row'))
+    const expanded = expandIncludes(mixinBody('menu-row', controlsKitSource))
     const selected = blockBody(expanded, '&--selected')
     const hover = blockBody(expanded, '&:hover')
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/03-widgets/common/EmptyState.vue'
 import Viewer3D from '../Viewer3D.vue'
 
 const props = defineProps<{
@@ -17,7 +18,7 @@ const props = defineProps<{
       fullscreen-label="Просмотр модели"
     >
       <slot />
-      <p v-if="!props.hasModel" class="model-tab__viewer-empty">{{ props.emptyText }}</p>
+      <EmptyState v-if="!props.hasModel" class="model-tab__viewer-empty" :title="props.emptyText" />
     </Viewer3D>
   </div>
 </template>

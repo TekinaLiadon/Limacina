@@ -19,9 +19,12 @@ import type { UserContentItem } from '@/06-shared'
 import { stubMatchMedia } from '@/test-support/dom'
 import { makeProjectConfig } from '@/test-support/fixtures'
 import {
+  authLogins,
+  authRefresh,
   getOfflineSkin,
   getOfflineSkinModel,
   getProfileSkin,
+  getSessionInfo,
   listSkins,
   saveCurrentProject,
   setActiveSkin,
@@ -38,9 +41,12 @@ const shared = vi.hoisted(() => ({
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
+  authLogins: vi.fn(),
+  authRefresh: vi.fn(),
   getOfflineSkin: vi.fn(),
   getOfflineSkinModel: vi.fn(),
   getProfileSkin: vi.fn(),
+  getSessionInfo: vi.fn(),
   listSkins: vi.fn(),
   saveCurrentProject: vi.fn(),
   saveTheme: shared.saveTheme,
@@ -209,6 +215,12 @@ const expectLeafComponentIsAppearance = async (): Promise<void> => {
 }
 
 const resetMocks = (): void => {
+  vi.mocked(authLogins).mockReset()
+  vi.mocked(authLogins).mockResolvedValue([])
+  vi.mocked(authRefresh).mockReset()
+  vi.mocked(authRefresh).mockResolvedValue(undefined)
+  vi.mocked(getSessionInfo).mockReset()
+  vi.mocked(getSessionInfo).mockResolvedValue(null)
   vi.mocked(listSkins).mockReset()
   vi.mocked(listSkins).mockResolvedValue([])
   vi.mocked(getProfileSkin).mockReset()
@@ -390,6 +402,43 @@ describe('AppearancePage', () => {
     const account = useSettingsNav().items.value.find((item) => item.key === 'account')
     expect(account?.isAvailable).toBe(false)
     expect(account?.reason).toBe('Требуется авторизация')
+  })
+
+  it('TC-16: restores the saved session on the appearance page and shows the skin without visiting the accounts tab', async () => {
+    useAccountsStore().clearSessionState()
+    vi.mocked(getSessionInfo)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ uuid: 'u-1', username: 'alice' })
+    vi.mocked(authLogins).mockResolvedValue(['alice'])
+    vi.mocked(listSkins).mockResolvedValue([makeSkin(1, 'Tekina-summer.png', true)])
+    const wrapper = await mountPage()
+    await waitForTitle(wrapper)
+
+    await vi.waitFor(() => expect(viewerSkinUrl(wrapper)).toBe('blob:mock-url'))
+    expect(vi.mocked(authRefresh)).toHaveBeenCalledWith('Alpha', 'alice')
+    expect(wrapper.text()).not.toContain('Скин и модель доступны после входа в аккаунт')
+    expect(buttonByText(wrapper, 'Загрузить скин').exists()).toBe(true)
+  })
+
+  it('TC-17: hides the skin and reports the restore error when the token is rejected, then retries', async () => {
+    useAccountsStore().clearSessionState()
+    vi.mocked(getSessionInfo).mockResolvedValue(null)
+    vi.mocked(authLogins).mockResolvedValue(['alice'])
+    vi.mocked(authRefresh).mockRejectedValueOnce({ code: 'auth_server', message: 'Токен истёк' })
+    vi.mocked(listSkins).mockResolvedValue([makeSkin(1, 'Tekina-summer.png', true)])
+    const wrapper = await mountPage()
+    await waitForTitle(wrapper)
+
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    expect(wrapper.find('[role="alert"]').text()).toContain('Токен истёк')
+    expect(wrapper.text()).not.toContain('Загрузить скин')
+    expect(vi.mocked(listSkins)).not.toHaveBeenCalled()
+
+    vi.mocked(getSessionInfo).mockResolvedValue({ uuid: 'u-1', username: 'alice' })
+    await buttonByText(wrapper.find('[role="alert"]'), 'Повторить').trigger('click')
+
+    await vi.waitFor(() => expect(viewerSkinUrl(wrapper)).toBe('blob:mock-url'))
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('TC-12: shows the page load error with a retry', async () => {

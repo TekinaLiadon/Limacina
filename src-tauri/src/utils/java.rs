@@ -54,6 +54,34 @@ pub fn find_java(java_path: Option<String>) -> Result<PathBuf> {
     .into())
 }
 
+pub(crate) fn extract_java_major(output: &str) -> Option<u32> {
+    let start = output.find('"')? + 1;
+    let rest = &output[start..];
+    let end = rest.find('"')?;
+    let version = rest[..end].trim();
+    let mut parts = version.split('.');
+    let first = parts.next()?.trim();
+    if first == "1" {
+        parts.next()?.trim().parse().ok()
+    } else {
+        first.parse().ok()
+    }
+}
+
+pub async fn probe_java_major(java: &Path) -> Option<u32> {
+    let output = tokio::process::Command::new(java)
+        .arg("-version")
+        .output()
+        .await
+        .ok()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    extract_java_major(&text)
+}
+
 pub fn repair_java_path(path: &Path) -> Option<PathBuf> {
     let position = path
         .components()
@@ -68,50 +96,4 @@ pub fn repair_java_path(path: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-pub(crate) fn write_fake_java_binary(root: &Path, relative: &str) -> PathBuf {
-    let java = root.join(relative);
-    std::fs::create_dir_all(java.parent().expect("папка java")).expect("создание папки java");
-    std::fs::write(&java, b"").expect("создание файла java");
-    java
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{find_java, repair_java_path, write_fake_java_binary};
-    use crate::test_support::LauncherDirGuard;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn find_java_prefers_explicit_path() {
-        assert_eq!(
-            find_java(Some("/opt/jdk/bin/java".to_string())).expect("явный путь"),
-            PathBuf::from("/opt/jdk/bin/java"),
-            "явный путь используется как есть, без проверок существования"
-        );
-    }
-
-    #[tokio::test]
-    async fn repair_java_path_replaces_stale_launcher_root() {
-        let guard = LauncherDirGuard::acquire("java_repair").await;
-        let java = write_fake_java_binary(guard.root(), "java/21/eclipse/bin/java");
-
-        let stale = PathBuf::from("/home/old-launcher/java/21/eclipse/bin/java");
-        assert_eq!(repair_java_path(&stale), Some(java));
-    }
-
-    #[tokio::test]
-    async fn repair_java_path_without_candidate_returns_none() {
-        let _guard = LauncherDirGuard::acquire("java_repair_no_candidate").await;
-
-        let stale = PathBuf::from("/home/old-launcher/java/21/eclipse/bin/java");
-        assert_eq!(repair_java_path(&stale), None);
-    }
-
-    #[tokio::test]
-    async fn repair_java_path_without_java_tail_returns_none() {
-        let _guard = LauncherDirGuard::acquire("java_repair_no_tail").await;
-
-        assert_eq!(repair_java_path(Path::new("/usr/bin/java")), None);
-        assert_eq!(repair_java_path(Path::new("/opt/jdk/bin/javaw")), None);
-    }
-}
+mod tests;

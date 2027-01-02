@@ -16,6 +16,8 @@ mod utils;
 #[cfg(test)]
 mod test_support;
 
+use std::path::Path;
+
 use commands::auth::{
     auth_login, auth_logins, auth_refresh, auth_register, change_password, delete_account,
 };
@@ -105,6 +107,19 @@ pub fn run() {
             let handle = app.handle().clone();
             logger_utils::init_logger(handle);
 
+            if app
+                .path()
+                .app_config_dir()
+                .map(|dir| is_first_launch(&dir))
+                .unwrap_or(true)
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Err(e) = window.maximize() {
+                        log_err!("Не удалось развернуть окно при первом запуске: {e}");
+                    }
+                }
+            }
+
             if let Err(e) = crate::utils::desktop_entry::sync_desktop_entry(app.handle()) {
                 log_err!("Не удалось обновить запись в меню приложений: {e:#}");
             }
@@ -121,22 +136,12 @@ pub fn run() {
             {
                 crate::utils::install_id::set_install_id(id);
             }
-            crate::utils::bandwidth::set_limit(
-                launcher_config
-                    .as_ref()
-                    .and_then(|c| c.download_speed_limit),
-            );
-            crate::utils::logger_utils::set_console_emit_enabled(
-                launcher_config
-                    .as_ref()
-                    .map(|c| c.debug_mode)
-                    .unwrap_or(false),
-            );
-            crate::utils::logger_utils::set_game_output_enabled(
-                launcher_config
-                    .as_ref()
-                    .map(|c| c.debug_mode)
-                    .unwrap_or(false),
+
+            let mut discord_enabled = false;
+            commands::launcher_config::apply_launcher_settings(
+                app.handle(),
+                &launcher_config.clone().unwrap_or_default(),
+                |enabled| discord_enabled = enabled,
             );
 
             let base_path = if let Some(ref lc) = launcher_config {
@@ -146,10 +151,7 @@ pub fn run() {
                     .unwrap_or_else(|_| std::env::home_dir().unwrap_or_default().join("Limacina"))
             };
 
-            let _ = std::fs::create_dir_all(&base_path);
-            let _ = std::fs::create_dir_all(base_path.join("project"));
-            let _ = std::fs::create_dir_all(base_path.join("manifest"));
-            let _ = std::fs::create_dir_all(base_path.join("java"));
+            let _ = crate::init::InitPaths::from_base(base_path.clone()).create_base_dirs();
 
             let part_cleanup_root = base_path.clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -169,18 +171,6 @@ pub fn run() {
             crate::utils::winreg::remember_data_path(&base_path);
             tauri::async_runtime::spawn_blocking(crate::utils::winreg::remember_credentials);
 
-            let discord_enabled = launcher_config
-                .as_ref()
-                .map(|c| c.discord_activity)
-                .unwrap_or(true);
-
-            tray::set_minimize_to_tray(
-                app.handle(),
-                launcher_config
-                    .as_ref()
-                    .map(|c| c.minimize_to_tray)
-                    .unwrap_or(false),
-            );
             if let Err(e) = tray::init(app.handle()) {
                 log_err!("Не удалось инициализировать иконку трея: {}", e);
             }
@@ -192,7 +182,7 @@ pub fn run() {
             };
             app.manage(Mutex::new(gs));
 
-            tauri::async_runtime::spawn(discord::init(discord_enabled));
+            tauri::async_runtime::spawn(discord::set_enabled(discord_enabled));
 
             if let Some(path) =
                 commands::cpm_models::extract_cpm_project_path(std::env::args().skip(1))
@@ -204,9 +194,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+                tray::show_main_window(app);
                 if let Some(path) =
                     commands::cpm_models::extract_cpm_project_path(argv.into_iter().skip(1))
                 {
@@ -362,65 +350,11 @@ fn install_panic_hook() {
     }));
 }
 
-#[cfg(test)]
-mod window_config_test {
-    use serde_json::Value;
-
-    fn read_json(raw: &str) -> Value {
-        serde_json::from_str(raw).expect("невалидный JSON")
-    }
-
-    fn main_window(config: &Value) -> &Value {
-        config["app"]["windows"]
-            .as_array()
-            .expect("app.windows должен быть массивом")
-            .iter()
-            .find(|window| {
-                window
-                    .get("label")
-                    .and_then(Value::as_str)
-                    .unwrap_or("main")
-                    == "main"
-            })
-            .expect("окно main не найдено")
-    }
-
-    #[test]
-    fn window_has_no_decorations_and_keeps_sizes() {
-        let config = read_json(include_str!("../tauri.conf.json"));
-        let window = main_window(&config);
-
-        assert_eq!(window["decorations"].as_bool(), Some(false));
-        assert_eq!(window["width"].as_u64(), Some(960));
-        assert_eq!(window["height"].as_u64(), Some(640));
-        assert_eq!(window["minWidth"].as_u64(), Some(520));
-        assert_eq!(window["minHeight"].as_u64(), Some(560));
-        assert_ne!(
-            window.get("resizable").and_then(Value::as_bool),
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn capabilities_allow_window_controls() {
-        let capabilities = read_json(include_str!("../capabilities/default.json"));
-        let permissions: Vec<&str> = capabilities["permissions"]
-            .as_array()
-            .expect("permissions должен быть массивом")
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-
-        for permission in [
-            "core:window:allow-minimize",
-            "core:window:allow-close",
-            "core:window:allow-toggle-maximize",
-            "core:window:allow-start-dragging",
-            "core:window:allow-start-resize-dragging",
-        ] {
-            assert!(permissions.contains(&permission), "нет права {permission}");
-        }
-        assert!(permissions.contains(&"core:window:allow-set-background-color"));
-        assert!(permissions.contains(&"window-state:default"));
-    }
+fn is_first_launch(app_config_dir: &Path) -> bool {
+    !app_config_dir
+        .join(tauri_plugin_window_state::DEFAULT_FILENAME)
+        .exists()
 }
+
+#[cfg(test)]
+mod tests;

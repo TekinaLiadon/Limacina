@@ -9,14 +9,13 @@ const PROJECTS = ['Cordelia', 'Sunhaven', 'Sandbox']
 interface MenuProps {
   projects: string[]
   current: string
-  direction: 'up' | 'down'
   serverOnline: boolean
   offlineProfile?: boolean
 }
 
 const mountMenu = (props: Partial<MenuProps> = {}) =>
   mount(ProjectMenu, {
-    props: { projects: PROJECTS, current: 'Cordelia', direction: 'up', serverOnline: true, ...props },
+    props: { projects: PROJECTS, current: 'Cordelia', serverOnline: true, ...props },
   })
 
 type MenuWrapper = ReturnType<typeof mountMenu>
@@ -116,10 +115,8 @@ describe('ProjectMenu content (TC-22)', () => {
       expect(cover.attributes('alt')).toBe('')
       expect(cover.attributes('aria-hidden')).toBe('true')
     }
-    expect(style).toMatch(/width:\s*36px/)
-    expect(style).toMatch(/height:\s*36px/)
-    expect(style).toMatch(/border-radius:\s*(6px|var\(--radius-badge\))/)
-    expect(style).toMatch(/object-fit:\s*cover/)
+    expect(style).toContain('@include mixins.box(calc(var(--control-height) - var(--space-4)), var(--radius-badge), false)')
+    expect(style).toMatch(/&__cover\s*\{[\s\S]*?object-fit:\s*cover/)
   })
 
   it('draws the project name with a status line under it', () => {
@@ -135,18 +132,20 @@ describe('ProjectMenu content (TC-22)', () => {
 
   it('keeps the panel 216 wide and rows 56 high on the menu-panel shell', () => {
     const style = styleBlock()
+    const shellMenuSource = readFileSync(join(process.cwd(), 'src/03-widgets/frame/ShellMenu.vue'), 'utf-8')
+    const colors = readFileSync(join(process.cwd(), 'src/01-app/assets/colors.scss'), 'utf-8')
 
-    expect(style).toMatch(/@include\s+(mixins\.)?menu-panel/)
-    expect(style).toMatch(/width:\s*216px/)
-    expect(style).toMatch(/height:\s*56px/)
+    expect(shellMenuSource).toMatch(/@include\s+(mixins\.)?menu-panel/)
+    expect(shellMenuSource).toMatch(/width:\s*216px/)
+    expect(colors).toMatch(/--project-card-height:\s*56px/)
+    expect(style).toMatch(/height:\s*var\(--project-card-height\)/)
   })
 
   it('draws the project name strong and the status as a caption', () => {
     const style = styleBlock()
 
     expect(style).toMatch(/&__title\s*{[^}]*font-weight:\s*var\(--weight-(semibold|bold|700)\)/)
-
-    expect(style).toMatch(/&__status\s*{[^}]*font-size:\s*var\(--text-caption\)/)
+    expect(style).toMatch(/&__status\s*{[^}]*@include mixins\.text\(caption, muted\)/)
   })
 })
 
@@ -197,19 +196,6 @@ describe('ProjectMenu empty list (TC-43)', () => {
 
     expect(filled.find('[aria-current]').exists()).toBe(true)
     expect(statuses(filled)).toHaveLength(1)
-  })
-})
-
-describe('ProjectMenu direction (TC-23)', () => {
-  it('applies the up modifier when the navigation model says up', () => {
-    expect(panel(mountMenu({ direction: 'up' })).classes()).toContain('project-menu--up')
-  })
-
-  it('does not apply the up modifier when the navigation model says down', () => {
-    const wrapper = mountMenu({ direction: 'down' })
-
-    expect(panel(wrapper).classes()).not.toContain('project-menu--up')
-    expect(panel(wrapper).classes()).toContain('project-menu--down')
   })
 })
 
@@ -266,7 +252,7 @@ describe('ProjectMenu keyboard', () => {
   it('moves focus into the menu panel', () => {
     const wrapper = mount(ProjectMenu, {
       attachTo: document.body,
-      props: { projects: PROJECTS, current: 'Cordelia', direction: 'up', serverOnline: true },
+      props: { projects: PROJECTS, current: 'Cordelia', serverOnline: true },
     })
     ;(wrapper.vm as unknown as { focus: () => void }).focus()
 

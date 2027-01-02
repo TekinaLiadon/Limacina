@@ -185,7 +185,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 
 <template>
   <div class="input__core" :class="attrs.class">
-    <div class="input__field">
+    <div class="input__field" :class="{ 'input__field--labeled': props.label }">
       <label v-if="props.label" class="input__label" :for="id">
         {{ props.label }}
       </label>
@@ -333,7 +333,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
   }
 
   @container (min-width: #{breakpoints.$input-row-container}) {
-    &__field {
+    &__field--labeled {
       flex-direction: row;
       align-items: center;
 
@@ -341,6 +341,11 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         margin-bottom: 0;
         flex: 0 0 auto;
         max-width: 40%;
+      }
+
+      .input__wrapper {
+        flex: 1;
+        min-width: 0;
       }
     }
   }
@@ -417,14 +422,14 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 
     &:focus {
       border-color: var(--border-strong);
-      box-shadow: inset 0 -2px 0 var(--login-accent);
+      box-shadow: var(--ring-accent);
       outline: none;
     }
 
     &--invalid,
     &--invalid:focus {
       border-color: var(--error-border);
-      box-shadow: inset 0 -2px 0 var(--error);
+      box-shadow: inset 0 0 0 2px var(--error);
     }
   }
 

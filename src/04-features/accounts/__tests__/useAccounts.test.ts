@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { authLogins, authRefresh, getSessionInfo } from '@/06-shared/api'
-import { AUTH_LOGIN_TAB, useAccountsStore, useCoreStore, useLaunchStore } from '@/05-entities'
+import { authLogins, authRefresh, clearSession, deleteAccount, getSessionInfo } from '@/06-shared/api'
+import { AUTH_LOGIN_TAB, useAccountsStore, useCoreStore, useLaunchStore, useNotificationStore } from '@/05-entities'
 import type { SessionInfo } from '@/06-shared'
 import { useAccounts } from '../useAccounts'
 import { withSetup } from '@/test-support/withSetup'
@@ -11,6 +11,8 @@ vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
   authLogins: vi.fn(),
   authRefresh: vi.fn(),
+  clearSession: vi.fn(),
+  deleteAccount: vi.fn(),
   getSessionInfo: vi.fn(),
 }))
 
@@ -22,8 +24,11 @@ describe('useAccounts', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.mocked(authLogins).mockReset()
     vi.mocked(authRefresh).mockReset()
+    vi.mocked(clearSession).mockReset()
+    vi.mocked(deleteAccount).mockReset()
     vi.mocked(getSessionInfo).mockReset()
     vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(clearSession).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockResolvedValue(null)
     setProjectScope(useCoreStore(), 'proj')
   })
@@ -106,6 +111,7 @@ describe('useAccounts', () => {
 
   it('stays logged out when there is no saved session', async () => {
     vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(clearSession).mockResolvedValue(undefined)
     vi.mocked(getSessionInfo).mockResolvedValue(null)
 
     const accounts = setupAccounts()
@@ -314,5 +320,95 @@ describe('useAccounts', () => {
 
     expect(accounts.errorMessage.value).toBe('')
     expect(accounts.selectedUsername.value).toBe('bob')
+  })
+
+  it('shows the login form on the login tab', () => {
+    const accountsStore = useAccountsStore()
+    accountsStore.activeSubTab = 'register'
+    const accounts = setupAccounts()
+
+    accounts.showLoginForm()
+
+    expect(accountsStore.showAuthForm).toBe(true)
+    expect(accountsStore.activeSubTab).toBe(AUTH_LOGIN_TAB)
+  })
+
+  it('TC-52: deletes the account after confirmation and clears the active session', async () => {
+    const accountsStore = useAccountsStore()
+    accountsStore.setLogins('proj', ['alice', 'bob'])
+    accountsStore.session = { uuid: 'u-1', username: 'alice' }
+    vi.mocked(deleteAccount).mockResolvedValue(undefined)
+    vi.mocked(authLogins).mockResolvedValue(['bob'])
+    const accounts = setupAccounts()
+
+    const pending = accounts.handleDeleteAccount('alice')
+    expect(useNotificationStore().popupTone).toBe('danger')
+    useNotificationStore().resolvePopup(true)
+    await pending
+
+    expect(deleteAccount).toHaveBeenCalledWith('proj', 'alice')
+    expect(clearSession).toHaveBeenCalledTimes(1)
+    expect(accountsStore.session).toBeNull()
+    expect(accountsStore.isLoggedIn).toBe(false)
+    expect(accountsStore.selectedUsername).toBe('')
+    expect(accountsStore.logins).toEqual(['bob'])
+    expect(useNotificationStore().message).toBe('Аккаунт удалён')
+  })
+
+  it('keeps the switched project session when the project changes while the deletion is in flight', async () => {
+    const core = useCoreStore()
+    const accountsStore = useAccountsStore()
+    accountsStore.session = { uuid: 'u-old', username: 'alice' }
+    accountsStore.selectedUsername = 'alice'
+    vi.mocked(authLogins).mockResolvedValue([])
+    vi.mocked(authRefresh).mockResolvedValue(undefined)
+    let switchDuringDelete: () => void = () => {}
+    vi.mocked(deleteAccount).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          switchDuringDelete = (): void => {
+            setProjectScope(core, 'beta')
+            accountsStore.session = { uuid: 'u-new', username: 'alice' }
+            resolve()
+          }
+        }),
+    )
+    const accounts = setupAccounts()
+
+    const pending = accounts.handleDeleteAccount('alice')
+    useNotificationStore().resolvePopup(true)
+    await vi.waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1))
+    const loginsCallsBefore = vi.mocked(authLogins).mock.calls.length
+    switchDuringDelete()
+    await pending
+
+    expect(deleteAccount).toHaveBeenCalledWith('proj', 'alice')
+    expect(clearSession).not.toHaveBeenCalled()
+    expect(accountsStore.session).toEqual({ uuid: 'u-new', username: 'alice' })
+    expect(accountsStore.isLoggedIn).toBe(true)
+    expect(accountsStore.selectedUsername).toBe('alice')
+    expect(vi.mocked(authLogins).mock.calls.length).toBe(loginsCallsBefore)
+    expect(useNotificationStore().message).toBe('')
+  })
+
+  it('keeps the account when the confirmation is declined', async () => {
+    const accounts = setupAccounts()
+
+    const pending = accounts.handleDeleteAccount('alice')
+    useNotificationStore().resolvePopup(false)
+    await pending
+
+    expect(deleteAccount).not.toHaveBeenCalled()
+  })
+
+  it('shows the deletion error', async () => {
+    vi.mocked(deleteAccount).mockRejectedValue(new Error('account busy'))
+    const accounts = setupAccounts()
+
+    const pending = accounts.handleDeleteAccount('alice')
+    useNotificationStore().resolvePopup(true)
+    await pending
+
+    expect(useNotificationStore().message).toBe('account busy')
   })
 })

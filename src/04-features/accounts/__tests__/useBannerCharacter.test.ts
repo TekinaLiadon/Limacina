@@ -7,7 +7,6 @@ import {
   useAccountsStore,
   useCoreStore,
   useFiguraStore,
-  type CPMData,
 } from '@/05-entities'
 import type { FiguraAvatarData, UserContentItem } from '@/06-shared'
 import { withSetup } from '@/test-support/withSetup'
@@ -67,11 +66,6 @@ const makeAvatarData = (): FiguraAvatarData => ({
   model: encodeModel(),
 })
 
-const makeCpmData = (): CPMData => ({
-  config: { skinSize: { x: 64, y: 64 }, elements: [] },
-  textureUrl: 'data:image/png;base64,AAAA',
-})
-
 const makeSkin = (id: number, overrides: Partial<UserContentItem> = {}): UserContentItem => ({
   id,
   url: `https://skins.example/${id}.png`,
@@ -100,20 +94,17 @@ interface BannerHarness {
   character: BannerCharacterApi
   username: Ref<string>
   offline: Ref<boolean>
-  cpm: Ref<CPMData | null>
   unmount: () => void
 }
 
 const mountCharacter = (options: {
   username?: string
   offline?: boolean
-  cpm?: CPMData | null
 } = {}): BannerHarness => {
   const username = ref<string>(options.username ?? 'alice')
   const offline = ref<boolean>(options.offline ?? false)
-  const cpm = ref<CPMData | null>(options.cpm ?? null)
-  const { result, unmount } = withSetup(() => useBannerCharacter(username, offline, cpm))
-  return { character: result, username, offline, cpm, unmount }
+  const { result, unmount } = withSetup(() => useBannerCharacter(username, offline))
+  return { character: result, username, offline, unmount }
 }
 
 const settle = async (): Promise<void> => {
@@ -145,21 +136,6 @@ afterEach(() => {
 })
 
 describe('useBannerCharacter', () => {
-  it('показывает выбранную CPM-модель раньше Figura и скина', async () => {
-    const cpm = makeCpmData()
-    useFiguraStore().select('proj', 'alpha')
-    api.readFiguraAvatar.mockResolvedValue(makeAvatarData())
-    api.listSkins.mockResolvedValue([makeSkin(1, { active: true })])
-    api.getProfileSkin.mockResolvedValue(new Uint8Array([1]))
-
-    const { character } = mountCharacter({ cpm })
-    await settle()
-
-    expect(character.source.value).toEqual({ kind: 'cpm', data: cpm })
-    expect(api.readFiguraAvatar).not.toHaveBeenCalled()
-    expect(api.listSkins).not.toHaveBeenCalled()
-  })
-
   it('показывает выбранный аватар Figura раньше скина', async () => {
     useFiguraStore().select('proj', 'alpha')
     api.readFiguraAvatar.mockResolvedValue(makeAvatarData())
@@ -177,14 +153,14 @@ describe('useBannerCharacter', () => {
     expect(source.source.texturePng).not.toBeNull()
   })
 
-  it('строит скин активного аккаунта и освобождает прежний blob url', async () => {
+  it('строит скин активного аккаунта и освобождает прежний blob url при смене источника', async () => {
     api.listSkins.mockResolvedValue([
       makeSkin(1, { active: false, model: 'classic' }),
       makeSkin(2, { active: true, model: 'slim' }),
     ])
     api.getProfileSkin.mockResolvedValue(new Uint8Array([1, 2, 3]))
 
-    const { character, cpm } = mountCharacter()
+    const { character } = mountCharacter()
     await settle()
 
     expect(api.listSkins).toHaveBeenCalledWith('u-1')
@@ -195,11 +171,11 @@ describe('useBannerCharacter', () => {
     expect(source.url).toBe('blob:mock-1')
     expect(source.slim).toBe(true)
 
-    cpm.value = makeCpmData()
+    useAccountsStore().session = null
     await settle()
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-1')
-    expect(character.source.value?.kind).toBe('cpm')
+    expect(character.source.value).toBeNull()
   })
 
   it('освобождает blob url при размонтировании', async () => {
@@ -274,7 +250,6 @@ describe('useBannerCharacter', () => {
 
     expect(shared.reportError).toHaveBeenCalled()
     expect(character.source.value).toBeNull()
-    expect(character.isLoading.value).toBe(false)
   })
 
   it('не читает скин без выбранного аккаунта', async () => {
@@ -342,9 +317,9 @@ describe('useBannerCharacter', () => {
     expect(api.getProfileSkin).not.toHaveBeenCalledWith('https://skins.example/1.png')
   })
 
-  it('всегда выбирает источник по приоритету CPM, Figura, скин', async () => {
+  it('всегда выбирает источник по приоритету Figura, скин', async () => {
     await fcAssert(
-      asyncProperty(boolean(), boolean(), boolean(), async (hasCpm, hasFigura, hasSkin) => {
+      asyncProperty(boolean(), boolean(), async (hasFigura, hasSkin) => {
         setActivePinia(createPinia())
         resetApi()
         setProjectScope(useCoreStore(), 'proj')
@@ -353,10 +328,9 @@ describe('useBannerCharacter', () => {
         api.readFiguraAvatar.mockResolvedValue(makeAvatarData())
         api.listSkins.mockResolvedValue(hasSkin ? [makeSkin(1, { active: true })] : [])
         api.getProfileSkin.mockResolvedValue(new Uint8Array([1]))
-        const cpm = hasCpm ? makeCpmData() : null
-        const { character, unmount } = mountCharacter({ cpm })
+        const { character, unmount } = mountCharacter()
         await settle()
-        const expected = hasCpm ? 'cpm' : hasFigura ? 'figura' : hasSkin ? 'skin' : null
+        const expected = hasFigura ? 'figura' : hasSkin ? 'skin' : null
         expect(character.source.value?.kind ?? null).toBe(expected)
         unmount()
       }),

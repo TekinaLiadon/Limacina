@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Checkbox } from '@/06-shared'
+import { Checkbox, SegmentedControl, type SegmentedOption } from '@/06-shared'
+import Pill from '@/03-widgets/common/Pill.vue'
 import type { CpmTabItem, CpmTabbedPanelData } from './cpmTabbedPanel'
 
 const props = withDefaults(defineProps<{
@@ -85,6 +86,14 @@ const isSelected = (id: string): boolean => selectedIds.value.has(id)
 const selectedInTab = (tab: string): number =>
   itemsFor(tab).filter((item) => selectedIds.value.has(item.id)).length
 
+const tabOptions = computed((): SegmentedOption<string>[] =>
+  tabs.value.map((tab) => ({
+    value: tab,
+    label: tab,
+    count: `${selectedInTab(tab)}/${itemsFor(tab).length}`,
+  })),
+)
+
 const selectTab = (tab: string): void => {
   activeTab.value = tab
 }
@@ -111,19 +120,16 @@ const toggle = (id: string): void => {
       </div>
     </div>
 
-    <div v-if="tabs.length > 0" class="cpm-tabbed-panel__filters" role="group" :aria-label="title">
-      <button
-        v-for="tab in tabs"
-        :key="tab"
-        class="cpm-tabbed-panel__filter"
-        type="button"
-        :aria-pressed="tab === activeTab"
-        @click="selectTab(tab)"
-      >
-        <span class="cpm-tabbed-panel__filter-label">{{ tab }}</span>
-        <span class="cpm-tabbed-panel__filter-count">{{ selectedInTab(tab) }}/{{ itemsFor(tab).length }}</span>
-      </button>
-    </div>
+    <SegmentedControl
+      v-if="tabs.length > 0"
+      class="cpm-tabbed-panel__filters"
+      :options="tabOptions"
+      :model-value="activeTab ?? ''"
+      :aria-label="title"
+      semantics="pressed"
+      variant="compact"
+      @update:model-value="selectTab"
+    />
 
     <div v-if="activeItems.length > 0" class="cpm-tabbed-panel__list">
       <div
@@ -146,17 +152,15 @@ const toggle = (id: string): void => {
     <div v-if="showSelection && tabs.length > 0" class="cpm-tabbed-panel__tray">
       <span class="cpm-tabbed-panel__tray-label">{{ selectionLabel }}</span>
       <div class="cpm-tabbed-panel__tray-items">
-        <button
+        <Pill
           v-for="item in selectedItems"
           :key="item.id"
           class="cpm-tabbed-panel__selected"
-          type="button"
-          :aria-label="`Убрать ${item.label}`"
-          @click="toggle(item.id)"
-        >
-          <span class="cpm-tabbed-panel__selected-name">{{ item.label }}</span>
-          <span class="cpm-tabbed-panel__selected-x" aria-hidden="true">×</span>
-        </button>
+          :label="item.label"
+          :disabled="item.disabled ?? false"
+          closable
+          @close="toggle(item.id)"
+        />
         <span v-if="selectedItems.length === 0" class="cpm-tabbed-panel__tray-empty">{{ emptyLabel }}</span>
       </div>
     </div>
@@ -176,30 +180,26 @@ const toggle = (id: string): void => {
   min-width: 0;
   height: auto;
   min-height: 0;
-  padding: var(--space-8);
+  padding: var(--pad-control);
 
   &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
+    @include mixins.section-head;
+
     flex-wrap: wrap;
   }
 
   &__title {
+    @include mixins.text(button, primary);
+
     display: flex;
     align-items: baseline;
     gap: var(--space-8);
     min-width: 0;
-    color: var(--login-text-primary);
-    font-size: var(--text-body-sm);
-    font-weight: var(--weight-medium);
   }
 
   &__count {
-    color: var(--login-text-muted);
-    font-size: var(--text-caption);
-    font-weight: 400;
+    @include mixins.text(caption, muted);
+
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -212,47 +212,18 @@ const toggle = (id: string): void => {
     flex-wrap: wrap;
   }
 
-  &__filters {
-    display: flex;
+  &__filters.segmented {
     flex-wrap: wrap;
-    gap: var(--space-4);
-  }
-
-  &__filter {
-    @include mixins.ghost-button($background: var(--surface-light), $hover-exclude-disabled: false);
-
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) var(--space-8);
-    font-size: var(--text-caption);
-
-    &[aria-pressed="true"] {
-      background: var(--accent-active-bg);
-      color: var(--login-text-primary);
-
-      .cpm-tabbed-panel__filter-count {
-        background: var(--accent-fill);
-        color: var(--text-on-accent-fill);
-      }
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-  }
-
-  &__filter-count {
-    @include mixins.badge-count;
+    max-width: 100%;
   }
 
   &__list {
+    @include mixins.scroll-area;
+
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cpm-tabbed-panel-column-width), 1fr));
     gap: var(--space-4);
     max-height: var(--options-max-height);
-    overflow-y: auto;
   }
 
   &__item {
@@ -260,7 +231,7 @@ const toggle = (id: string): void => {
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
-    padding: var(--space-4) var(--space-8);
+    padding: var(--pad-item);
     border-radius: var(--radius-input);
     background: var(--surface-subtle);
     transition: background-color var(--duration-base) var(--ease-out);
@@ -284,19 +255,14 @@ const toggle = (id: string): void => {
   }
 
   &__item .checkbox__label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    @include mixins.truncate;
+    @include mixins.text(caption, secondary);
   }
 
   &__empty {
+    @include mixins.text(caption, muted, center);
+
     padding: var(--space-8) 0;
-    font-size: var(--text-caption);
-    color: var(--login-text-muted);
-    text-align: center;
   }
 
   &__tray {
@@ -308,10 +274,10 @@ const toggle = (id: string): void => {
   }
 
   &__tray-label {
+    @include mixins.text(caption, muted);
+
     flex-shrink: 0;
     padding-top: var(--space-4);
-    font-size: var(--text-caption);
-    color: var(--login-text-muted);
   }
 
   &__tray-items {
@@ -322,52 +288,10 @@ const toggle = (id: string): void => {
     min-width: 0;
   }
 
-  &__selected {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    max-width: 100%;
-    padding: var(--space-2) var(--space-8);
-    border: 1px solid var(--accent-active-bg);
-    border-radius: var(--radius-button);
-    background: var(--accent-subtle);
-    color: var(--login-text-primary);
-    font-family: inherit;
-    font-size: var(--text-caption);
-    cursor: pointer;
-    transition: background-color var(--duration-base) var(--ease-out);
-
-    &:hover {
-      background: var(--accent-active-bg);
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-    }
-  }
-
-  &__selected-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__selected-x {
-    color: var(--login-text-muted);
-    font-size: var(--text-body-sm);
-    line-height: 1;
-  }
-
-  &__selected:hover .cpm-tabbed-panel__selected-x {
-    color: var(--error);
-  }
-
   &__tray-empty {
+    @include mixins.text(caption, muted);
+
     padding-top: var(--space-4);
-    font-size: var(--text-caption);
-    color: var(--login-text-muted);
   }
 }
 </style>

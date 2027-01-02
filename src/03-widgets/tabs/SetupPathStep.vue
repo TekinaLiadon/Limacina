@@ -85,17 +85,15 @@ const handleBrowse = async (): Promise<void> => {
   }
 
   &__title {
-    @include mixins.title-typography(true);
+    @include mixins.text(title, primary);
 
-    margin: 0 0 var(--space-12);
+    margin-bottom: var(--space-12);
   }
 
   &__description {
-    margin: 0 0 var(--space-24);
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    letter-spacing: var(--tracking-body);
-    color: var(--login-text-muted);
+    @include mixins.text(body-sm, muted);
+
+    margin-bottom: var(--space-24);
   }
 
   &__field {
@@ -130,43 +128,32 @@ const handleBrowse = async (): Promise<void> => {
   }
 
   &__error {
-    margin: var(--space-8) 0 0;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    letter-spacing: var(--tracking-caption);
-    color: var(--error);
-    overflow-wrap: anywhere;
-    text-align: left;
+    @include mixins.field-hint(error);
+
+    margin-top: var(--space-8);
   }
 
   &__preview {
+    @include mixins.subtle-card(var(--pad-control));
+
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     min-height: var(--settings-row-height);
     margin-top: var(--space-20);
-    padding: calc(var(--space-8) + var(--space-2)) var(--space-16);
-    background: var(--surface-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-card);
   }
 
   &__preview-label {
+    @include mixins.text(caption, muted);
+
     display: block;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    letter-spacing: var(--tracking-caption);
-    color: var(--login-text-muted);
   }
 
   &__preview-path {
+    @include mixins.text(mono, secondary);
+
     display: block;
     overflow-wrap: anywhere;
-    font-family: var(--font-mono);
-    font-size: var(--text-mono);
-    line-height: var(--leading-mono);
-    letter-spacing: normal;
-    color: var(--login-text-secondary);
   }
 
   &__save {

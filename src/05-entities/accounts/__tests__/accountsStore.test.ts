@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCoreStore } from '@/05-entities'
 import { setProjectScope } from '@/test-support/projectScope'
 import { useAccountsStore } from '../accountsStore'
+
+vi.mock('@/06-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/06-shared')>()),
+  generateIdenticon: vi.fn((username: string): string => `data:image/png;base64,${username}`),
+}))
 
 describe('useAccountsStore', () => {
   it('starts with an empty login form and no saved logins', () => {
@@ -61,6 +66,40 @@ describe('useAccountsStore', () => {
     store.selectedUsername = ''
     store.setLogins('Alpha', [])
     expect(store.currentUsername).toBe('')
+  })
+
+  it('derives the current identicon from the same username priority', () => {
+    setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha', ['Alpha', 'Beta'])
+    const store = useAccountsStore()
+    expect(store.currentIdenticon).toBe('')
+
+    store.setLogins('Alpha', ['alice'])
+    expect(store.currentIdenticon).toBe('data:image/png;base64,alice')
+
+    store.selectedUsername = 'bob'
+    expect(store.currentIdenticon).toBe('data:image/png;base64,bob')
+
+    store.session = { uuid: 'u1', username: 'carol' }
+    expect(store.currentIdenticon).toBe('data:image/png;base64,carol')
+
+    store.session = null
+    store.selectedUsername = ''
+    store.setLogins('Alpha', [])
+    expect(store.currentIdenticon).toBe('')
+  })
+
+  it('switches the identicon with the project logins', () => {
+    setActivePinia(createPinia())
+    setProjectScope(useCoreStore(), 'Alpha', ['Alpha', 'Beta'])
+    const store = useAccountsStore()
+    store.setLogins('Alpha', ['alice'])
+    store.setLogins('Beta', ['bob'])
+
+    expect(store.currentIdenticon).toBe('data:image/png;base64,alice')
+
+    setProjectScope(useCoreStore(), 'Beta', ['Alpha', 'Beta'])
+    expect(store.currentIdenticon).toBe('data:image/png;base64,bob')
   })
 
   it('keeps the saved logins per project and shows only the current project list', () => {

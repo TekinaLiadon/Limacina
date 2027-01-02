@@ -18,7 +18,6 @@ describe('useThemeSettings', () => {
     const settings = useThemeSettings()
 
     expect(settings.families).toBe(THEME_FAMILIES)
-    expect(settings.currentTheme.value).toBe('default-dark')
     expect(settings.currentFamily.value).toBe('default')
     expect(settings.currentMode.value).toBe('dark')
     expect(settings.isSwitchDisabled.value).toBe(false)

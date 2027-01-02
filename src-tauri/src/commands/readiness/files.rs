@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use serde::de::DeserializeOwned;
 
 use crate::minecraft::mod_loader::config::loader_version_jar_name;
 use crate::minecraft::mod_loader::fabric::{
@@ -15,6 +16,7 @@ use crate::minecraft::mod_loader::neoforge::manifest::{
     NEOFORGE_MANIFEST_PREFIX, NEOFORGE_MAVEN_BASE,
 };
 use crate::minecraft::mod_loader::utils::library_rel_path;
+use crate::minecraft::structs::LibraryMod;
 use crate::minecraft::vanilla::download::{collect_install_targets, collect_natives_to_extract};
 use crate::minecraft::vanilla::structs::VersionDetailsManifest;
 use crate::state::dto::{ModLoader, ProjectConfig};
@@ -22,6 +24,11 @@ use crate::utils::env_info::launcher_path;
 
 use super::java::read_cached_version_manifest;
 use super::ReadinessNode;
+
+pub(super) fn project_base(project: &ProjectConfig) -> std::result::Result<PathBuf, ReadinessNode> {
+    launcher_path(Some(&project.project_name))
+        .map_err(|e| ReadinessNode::error(format!("Не удалось определить папку проекта: {e:#}")))
+}
 
 pub(super) async fn check_files(project: &ProjectConfig) -> ReadinessNode {
     let manifest = match read_cached_version_manifest(&project.mc_version).await {
@@ -31,11 +38,9 @@ pub(super) async fn check_files(project: &ProjectConfig) -> ReadinessNode {
             return ReadinessNode::error(format!("Не удалось прочитать манифест версии: {e:#}"))
         }
     };
-    let base = match launcher_path(Some(&project.project_name)) {
+    let base = match project_base(project) {
         Ok(base) => base,
-        Err(e) => {
-            return ReadinessNode::error(format!("Не удалось определить папку проекта: {e:#}"))
-        }
+        Err(node) => return node,
     };
     match missing_vanilla_files(&base, &manifest).await {
         Ok(None) => {}
@@ -114,29 +119,81 @@ pub(super) async fn check_expected_files(
     expected: &BTreeMap<PathBuf, Option<u64>>,
 ) -> Result<Option<String>> {
     for (rel_path, expected_size) in expected {
-        let path = base.join(rel_path);
-        let metadata = match tokio::fs::metadata(&path).await {
-            Ok(metadata) => metadata,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Some(format!("Отсутствует файл: {}", rel_path.display())))
-            }
-            Err(e) => {
-                return Err(e)
-                    .with_context(|| format!("Не удалось прочитать файл {}", rel_path.display()))
-            }
-        };
-        if let Some(expected_size) = expected_size {
-            if metadata.len() != *expected_size {
-                return Ok(Some(format!(
-                    "Размер файла не совпадает: {} (ожидалось {} байт, найдено {})",
-                    rel_path.display(),
-                    expected_size,
-                    metadata.len()
-                )));
-            }
+        if let Some(reason) = file_size_reason(base, rel_path, *expected_size).await? {
+            return Ok(Some(reason));
         }
     }
     Ok(None)
+}
+
+pub(super) async fn file_size_reason(
+    base: &Path,
+    rel_path: &Path,
+    expected_size: Option<u64>,
+) -> Result<Option<String>> {
+    let metadata = match tokio::fs::metadata(base.join(rel_path)).await {
+        Ok(metadata) => metadata,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Some(format!("Отсутствует файл: {}", rel_path.display())))
+        }
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("Не удалось прочитать файл {}", rel_path.display()))
+        }
+    };
+    let Some(expected_size) = expected_size else {
+        return Ok(None);
+    };
+    if metadata.len() == expected_size {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "Размер файла не совпадает: {} (ожидалось {} байт, найдено {})",
+        rel_path.display(),
+        expected_size,
+        metadata.len()
+    )))
+}
+
+pub(super) async fn missing_library_files(
+    base: &Path,
+    libraries: &[LibraryMod],
+    size_is_known: fn(i64) -> bool,
+) -> Result<Option<String>> {
+    let libraries_dir = base.join("libraries");
+    for library in libraries {
+        let rel_path = library_rel_path(library)?;
+        let expected_size = size_is_known(library.size).then_some(library.size as u64);
+        if let Some(reason) = file_size_reason(&libraries_dir, &rel_path, expected_size).await? {
+            return Ok(Some(reason));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) async fn read_loader_manifest<T: DeserializeOwned>(
+    path: &Path,
+) -> Result<std::result::Result<T, String>> {
+    let content = match tokio::fs::read_to_string(path).await {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Err(format!(
+                "Манифест загрузчика не найден: {}",
+                path.display()
+            )))
+        }
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("Не удалось прочитать манифест загрузчика {path:?}"))
+        }
+    };
+    match serde_json::from_str::<T>(&content) {
+        Ok(manifest) => Ok(Ok(manifest)),
+        Err(e) => Ok(Err(format!(
+            "Манифест загрузчика повреждён: {} ({e})",
+            path.display()
+        ))),
+    }
 }
 
 pub(super) async fn missing_loader_files(
@@ -180,28 +237,9 @@ pub(super) async fn check_fabric_loader(
     let manifest_path = launcher_path(None)?
         .join("manifest")
         .join(format!("fabric_{}.json", project.mc_version));
-    let content = match tokio::fs::read_to_string(&manifest_path).await {
-        Ok(content) => content,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Some(format!(
-                "Манифест загрузчика не найден: {}",
-                manifest_path.display()
-            )))
-        }
-        Err(e) => {
-            return Err(e).with_context(|| {
-                format!("Не удалось прочитать манифест загрузчика {manifest_path:?}")
-            })
-        }
-    };
-    let manifests: Vec<FabricManifest> = match serde_json::from_str(&content) {
+    let manifests: Vec<FabricManifest> = match read_loader_manifest(&manifest_path).await? {
         Ok(manifests) => manifests,
-        Err(e) => {
-            return Ok(Some(format!(
-                "Манифест загрузчика повреждён: {} ({e})",
-                manifest_path.display()
-            )))
-        }
+        Err(reason) => return Ok(Some(reason)),
     };
     let versions = transform_fabric_manifest(manifests)?;
     let Some(version) = versions.iter().find(|item| item.id == loader_version) else {
@@ -214,29 +252,7 @@ pub(super) async fn check_fabric_loader(
     {
         return Ok(Some(reason));
     }
-    for library in &version.library {
-        let rel_path = library_rel_path(library)?;
-        let path = base.join("libraries").join(&rel_path);
-        let metadata = match tokio::fs::metadata(&path).await {
-            Ok(metadata) => metadata,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Some(format!("Отсутствует файл: {}", rel_path.display())))
-            }
-            Err(e) => {
-                return Err(e)
-                    .with_context(|| format!("Не удалось прочитать файл {}", rel_path.display()))
-            }
-        };
-        if library.size > 1 && metadata.len() != library.size as u64 {
-            return Ok(Some(format!(
-                "Размер файла не совпадает: {} (ожидалось {} байт, найдено {})",
-                rel_path.display(),
-                library.size,
-                metadata.len()
-            )));
-        }
-    }
-    Ok(None)
+    missing_library_files(base, &version.library, |size| size > 1).await
 }
 
 pub(super) async fn missing_file_reason(path: &Path) -> Option<String> {
@@ -258,28 +274,9 @@ pub(super) async fn check_installer_loader(
     loader_version: &str,
 ) -> Result<Option<String>> {
     let manifest_path = loader_manifest_path(prefix, loader_version)?;
-    let content = match tokio::fs::read_to_string(&manifest_path).await {
-        Ok(content) => content,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Some(format!(
-                "Манифест загрузчика не найден: {}",
-                manifest_path.display()
-            )))
-        }
-        Err(e) => {
-            return Err(e).with_context(|| {
-                format!("Не удалось прочитать манифест загрузчика {manifest_path:?}")
-            })
-        }
-    };
-    let manifest: InstallerManifest = match serde_json::from_str(&content) {
+    let manifest: InstallerManifest = match read_loader_manifest(&manifest_path).await? {
         Ok(manifest) => manifest,
-        Err(e) => {
-            return Ok(Some(format!(
-                "Манифест загрузчика повреждён: {} ({e})",
-                manifest_path.display()
-            )))
-        }
+        Err(reason) => return Ok(Some(reason)),
     };
     let version_id = format!("{}-{}", project.mc_version, loader_version);
     if let Some(reason) =
@@ -288,27 +285,6 @@ pub(super) async fn check_installer_loader(
         return Ok(Some(reason));
     }
 
-    for library in loader_libraries(manifest.libraries, maven_base)? {
-        let rel_path = library_rel_path(&library)?;
-        let path = base.join("libraries").join(&rel_path);
-        let metadata = match tokio::fs::metadata(&path).await {
-            Ok(metadata) => metadata,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Some(format!("Отсутствует файл: {}", rel_path.display())))
-            }
-            Err(e) => {
-                return Err(e)
-                    .with_context(|| format!("Не удалось прочитать файл {}", rel_path.display()))
-            }
-        };
-        if library.size > 0 && metadata.len() != library.size as u64 {
-            return Ok(Some(format!(
-                "Размер файла не совпадает: {} (ожидалось {} байт, найдено {})",
-                rel_path.display(),
-                library.size,
-                metadata.len()
-            )));
-        }
-    }
-    Ok(None)
+    let libraries = loader_libraries(manifest.libraries, maven_base)?;
+    missing_library_files(base, &libraries, |size| size > 0).await
 }

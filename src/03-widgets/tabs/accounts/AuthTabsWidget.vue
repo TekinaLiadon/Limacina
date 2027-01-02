@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Checkbox, Input, SegmentedControl, type SegmentedOption } from '@/06-shared'
-import { useAuth, useOfflineLogin } from '@/04-features'
+import { useAuth } from '@/04-features'
 import AuthForm from '@/03-widgets/tabs/login/AuthForm.vue'
-import { AUTH_LOGIN_TAB, AUTH_REGISTER_TAB, MIN_LOGIN_LENGTH, MIN_PASSWORD_LENGTH, minLengthMessage, type AuthSubTab } from '@/05-entities'
+import { AUTH_LOGIN_TAB, AUTH_REGISTER_TAB, type AuthSubTab } from '@/05-entities'
 
 const props = defineProps<{
   activeTab: AuthSubTab
@@ -16,66 +16,33 @@ const emit = defineEmits<{
 }>()
 
 const {
-  isLoading,
-  errorMessage,
-  clearError,
-  logins,
-  loginFormData,
-  registerFormData,
-  passwordsMatch,
-  isLoginValid: isServerLoginValid,
-  isRegisterValid,
-  registerLoginHint,
-  registerPasswordHint,
-  submitLogin,
-  handleRegister,
+  isLoading, errorMessage, clearError, logins, loginFormData, registerFormData,
+  passwordsMatch, isOffline, isLoginValid, isRegisterValid,
+  loginUsernameHint, loginPasswordHint, registerLoginHint, registerPasswordHint,
+  handleLogin, handleRegister,
 } = useAuth()
-
-const { isOffline, isLoginValid, handleLogin } = useOfflineLogin({
-  isLoginValid: isServerLoginValid,
-  submitLogin,
-})
 
 const tabs: SegmentedOption<AuthSubTab>[] = [
   { value: AUTH_LOGIN_TAB, label: 'Вход' },
   { value: AUTH_REGISTER_TAB, label: 'Регистрация' },
 ]
 
-const showTabs = computed((): boolean => !isOffline.value)
 const currentTab = computed((): AuthSubTab => (isOffline.value ? AUTH_LOGIN_TAB : props.activeTab))
 const isLoginTab = computed((): boolean => currentTab.value === AUTH_LOGIN_TAB)
-
-const loginUsernameHint = computed((): string => {
-  const username = loginFormData.value.username.trim()
-  if (username === '' || username.length >= MIN_LOGIN_LENGTH) return ''
-  return `Логин: ${minLengthMessage(MIN_LOGIN_LENGTH)}`
-})
-
-const loginPasswordHint = computed((): string => {
-  const { password } = loginFormData.value
-  if (password === '' || password.length >= MIN_PASSWORD_LENGTH) return ''
-  return `Пароль: ${minLengthMessage(MIN_PASSWORD_LENGTH)}`
-})
 
 const formUsername = computed<string>({
   get: (): string => (isLoginTab.value ? loginFormData.value.username : registerFormData.value.login),
   set: (value: string): void => {
-    if (isLoginTab.value) {
-      loginFormData.value.username = value
-      return
-    }
-    registerFormData.value.login = value
+    if (isLoginTab.value) loginFormData.value.username = value
+    else registerFormData.value.login = value
   },
 })
 
 const formPassword = computed<string>({
   get: (): string => (isLoginTab.value ? loginFormData.value.password : registerFormData.value.password),
   set: (value: string): void => {
-    if (isLoginTab.value) {
-      loginFormData.value.password = value
-      return
-    }
-    registerFormData.value.password = value
+    if (isLoginTab.value) loginFormData.value.password = value
+    else registerFormData.value.password = value
   },
 })
 
@@ -85,10 +52,10 @@ const formSubmitLabel = computed((): string => {
 })
 
 const formIsDisabled = computed((): boolean => (isLoginTab.value ? !isLoginValid.value : !isRegisterValid.value))
-const formUsernamePlaceholder = computed((): string => (isLoginTab.value ? '' : 'Логин'))
+const formUsernameLabel = computed((): string => (isLoginTab.value ? 'Никнейм' : 'Логин'))
 const formUsernameList = computed((): string[] => (isLoginTab.value ? logins.value : []))
-const formUsernameHint = computed((): string => (isLoginTab.value ? loginUsernameHint.value : registerLoginHint.value ?? ''))
-const formPasswordHint = computed((): string => (isLoginTab.value ? loginPasswordHint.value : registerPasswordHint.value ?? ''))
+const formUsernameHint = computed((): string => (isLoginTab.value ? loginUsernameHint.value : registerLoginHint.value))
+const formPasswordHint = computed((): string => (isLoginTab.value ? loginPasswordHint.value : registerPasswordHint.value))
 
 const switchTab = (tab: AuthSubTab): void => {
   clearError()
@@ -96,15 +63,10 @@ const switchTab = (tab: AuthSubTab): void => {
 }
 
 const handleAuthSubmit = (): void => {
-  if (isLoginTab.value) {
-    void handleLogin()
-    return
-  }
-  void handleRegister()
+  void (isLoginTab.value ? handleLogin() : handleRegister())
 }
 
 const authTabPanelId = 'auth-tabs-content'
-
 const tabId = (key: AuthSubTab): string => `auth-tab-${key}`
 </script>
 
@@ -124,7 +86,7 @@ const tabId = (key: AuthSubTab): string => `auth-tab-${key}`
       :is-back="showBack ?? false"
       :hide-password="isOffline"
       :error-message="errorMessage"
-      :username-placeholder="formUsernamePlaceholder"
+      :username-label="formUsernameLabel"
       :username-list="formUsernameList"
       :username-hint="formUsernameHint"
       :password-hint="formPasswordHint"
@@ -133,7 +95,7 @@ const tabId = (key: AuthSubTab): string => `auth-tab-${key}`
     >
       <template #tabs>
         <SegmentedControl
-          v-if="showTabs"
+          v-if="!isOffline"
           class="auth-tabs__tabs"
           semantics="tabs"
           aria-label="Авторизация"
@@ -153,16 +115,17 @@ const tabId = (key: AuthSubTab): string => `auth-tab-${key}`
         label="Сохранить данные"
       />
 
-      <div v-else class="auth-tabs__field">
-        <Input
-          :model-value="registerFormData.confirmPassword"
-          label="Повторите пароль"
-          type="password"
-          :disabled="isLoading"
-          @update:model-value="registerFormData.confirmPassword = $event"
-        />
-        <span v-if="!passwordsMatch" class="auth-tabs__error">Пароли не совпадают</span>
-      </div>
+      <Input
+        v-else
+        class="auth-tabs__field"
+        :model-value="registerFormData.confirmPassword"
+        label="Повторите пароль"
+        type="password"
+        :disabled="isLoading"
+        :hint="passwordsMatch ? '' : 'Пароли не совпадают'"
+        :invalid="!passwordsMatch"
+        @update:model-value="registerFormData.confirmPassword = $event"
+      />
     </AuthForm>
   </div>
 </template>
@@ -184,17 +147,7 @@ const tabId = (key: AuthSubTab): string => `auth-tab-${key}`
   }
 
   &__field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
     margin-top: var(--space-12);
-  }
-
-  &__error {
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    text-align: left;
-    color: var(--error);
   }
 }
 </style>

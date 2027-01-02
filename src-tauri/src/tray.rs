@@ -74,46 +74,48 @@ fn menu_status_label(usernames: &[String]) -> Option<String> {
     }
 }
 
+fn run_on_main_thread_logged<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = app.run_on_main_thread(f) {
+        log_err!("Не удалось обновить трей в главном потоке: {}", e);
+    }
+}
+
 pub fn set_minimize_to_tray<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
     MINIMIZE_TO_TRAY.store(enabled, Ordering::Relaxed);
     if game_usernames().is_empty() {
         let dispatch = app.clone();
-        if let Err(e) = app.run_on_main_thread(move || {
+        run_on_main_thread_logged(app, move || {
             if let Some(tray) = dispatch.tray_by_id(TRAY_ID) {
                 if let Err(e) = tray.set_visible(enabled) {
                     log_err!("Не удалось обновить видимость иконки в трее: {}", e);
                 }
             }
-        }) {
-            log_err!("Не удалось обновить трей в главном потоке: {}", e);
-        }
+        });
     }
+}
+
+fn update_game_session<R: Runtime>(
+    app: &AppHandle<R>,
+    username: &str,
+    apply: fn(&str),
+    verb: &str,
+) {
+    apply(username);
+
+    let dispatch = app.clone();
+    run_on_main_thread_logged(app, move || {
+        apply_game_state_to_tray(&dispatch);
+    });
+
+    log_info!("Игра {verb} ({username}), состояние трея обновлено");
 }
 
 pub fn add_game_session<R: Runtime>(app: &AppHandle<R>, username: &str) {
-    store_add_game(username);
-
-    let dispatch = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        apply_game_state_to_tray(&dispatch);
-    }) {
-        log_err!("Не удалось обновить трей в главном потоке: {}", e);
-    }
-
-    log_info!("Игра запущена ({username}), состояние трея обновлено");
+    update_game_session(app, username, store_add_game, "запущена");
 }
 
 pub fn remove_game_session<R: Runtime>(app: &AppHandle<R>, username: &str) {
-    store_remove_game(username);
-
-    let dispatch = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        apply_game_state_to_tray(&dispatch);
-    }) {
-        log_err!("Не удалось обновить трей в главном потоке: {}", e);
-    }
-
-    log_info!("Игра завершена ({username}), состояние трея обновлено");
+    update_game_session(app, username, store_remove_game, "завершена");
 }
 
 fn apply_game_state_to_tray<R: Runtime>(app: &AppHandle<R>) {
@@ -167,7 +169,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>> {
     }
 }
 
-fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -214,83 +216,4 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<()> {
 }
 
 #[cfg(test)]
-mod game_state_tests {
-    use super::{
-        game_tooltip, game_usernames, get_launcher_name, menu_status_label, store_add_game,
-        store_remove_game,
-    };
-
-    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn reset_users() {
-        super::GAME_USERS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-    }
-
-    #[test]
-    fn sessions_add_remove_and_dedupe() {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        reset_users();
-
-        assert!(game_usernames().is_empty());
-
-        store_add_game("  Steve  ");
-        store_add_game("Steve");
-        assert_eq!(
-            game_usernames(),
-            vec!["Steve".to_string()],
-            "повторный ник не дублируется, пробелы срезаются"
-        );
-
-        store_add_game("Alex");
-        assert_eq!(
-            game_usernames(),
-            vec!["Steve".to_string(), "Alex".to_string()]
-        );
-
-        store_remove_game("Steve");
-        assert_eq!(
-            game_usernames(),
-            vec!["Alex".to_string()],
-            "выход одной игры не трогает другую"
-        );
-
-        store_remove_game("Alex");
-        assert!(game_usernames().is_empty());
-
-        store_add_game("   ");
-        assert!(
-            game_usernames().is_empty(),
-            "пустой ник не считается запущенной игрой"
-        );
-    }
-
-    #[test]
-    fn labels_reflect_single_and_multiple_sessions() {
-        let name = get_launcher_name();
-        assert_eq!(game_tooltip(&[]), name);
-        assert_eq!(menu_status_label(&[]), None);
-
-        let single = vec!["Steve".to_string()];
-        assert_eq!(
-            game_tooltip(&single),
-            format!("{name}, игра запущена (Steve)")
-        );
-        assert_eq!(
-            menu_status_label(&single),
-            Some("Игра запущена: Steve".to_string())
-        );
-
-        let many = vec!["Steve".to_string(), "Alex".to_string()];
-        assert_eq!(
-            game_tooltip(&many),
-            format!("{name}, игры запущены (2): Steve, Alex")
-        );
-        assert_eq!(
-            menu_status_label(&many),
-            Some("Игры запущены (2): Steve, Alex".to_string())
-        );
-    }
-}
+mod tests;

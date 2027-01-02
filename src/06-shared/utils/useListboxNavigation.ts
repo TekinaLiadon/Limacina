@@ -7,9 +7,7 @@ export function useListboxNavigation(
 ): {
   activeIndex: Ref<number>
   resetActive: (index?: number) => void
-  moveActive: (delta: number) => void
   confirmActive: () => void
-  scrollActiveIntoView: () => void
   navigationActions: Record<string, () => void>
   menuActions: Record<string, () => void>
 } {
@@ -51,9 +49,7 @@ export function useListboxNavigation(
   return {
     activeIndex,
     resetActive,
-    moveActive,
     confirmActive,
-    scrollActiveIntoView,
     navigationActions,
     menuActions,
   }

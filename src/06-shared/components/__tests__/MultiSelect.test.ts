@@ -198,3 +198,79 @@ describe('MultiSelect checkboxes and clearing (TC-17)', () => {
     expect(multiSelectStyle).toContain('var(--login-accent)')
   })
 })
+
+describe('MultiSelect field (label, hint, invalid)', () => {
+  it('renders the label element and names the trigger through aria-labelledby', () => {
+    const wrapper = mount(MultiSelect, {
+      props: { options, modelValue: [], label: 'Категории' },
+    })
+    const label = wrapper.get('label.multi-select__label')
+    const trigger = wrapper.get('.select-base__value')
+
+    expect(label.text()).toBe('Категории')
+    expect(trigger.attributes('aria-labelledby')).toBe(label.attributes('id'))
+  })
+
+  it('renders the hint and describes the trigger by it', () => {
+    const wrapper = mount(MultiSelect, {
+      props: { options, modelValue: [], hint: 'Выберите одну или несколько' },
+    })
+    const hint = wrapper.get('p.multi-select__hint')
+    const trigger = wrapper.get('.select-base__value')
+
+    expect(hint.text()).toBe('Выберите одну или несколько')
+    expect(trigger.attributes('aria-describedby')).toBe(hint.attributes('id'))
+    expect(hint.classes()).not.toContain('multi-select__hint--error')
+    expect(trigger.attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('marks the control invalid and colors the hint with the error tone', () => {
+    const wrapper = mount(MultiSelect, {
+      props: { options, modelValue: [], invalid: true, hint: 'Нужно выбрать' },
+    })
+    const trigger = wrapper.get('.select-base__value')
+    const hint = wrapper.get('p.multi-select__hint')
+
+    expect(wrapper.get('.multi-select').classes()).toContain('multi-select--invalid')
+    expect(wrapper.get('.select-base').classes()).toContain('select-base--invalid')
+    expect(trigger.attributes('aria-invalid')).toBe('true')
+    expect(hint.classes()).toContain('multi-select__hint--error')
+  })
+
+  it('keeps consumer classes on the SelectBase element', () => {
+    const wrapper = mount(MultiSelect, {
+      props: { options, modelValue: [], label: 'Категории' },
+      attrs: { class: 'form__multi' },
+    })
+
+    expect(wrapper.get('.select-base').classes()).toContain('form__multi')
+    expect(wrapper.get('.multi-select').classes()).not.toContain('form__multi')
+  })
+})
+
+
+describe('MultiSelect field layout', () => {
+  it('keeps inline-size containment off the root so a flex row does not collapse it to zero width', () => {
+    expect(multiSelectStyle).not.toContain('container-type')
+  })
+
+  it('dissolves the bare wrapper so consumer classes size the select directly', () => {
+    const wrapper = mount(MultiSelect, { props: { options, modelValue: [] } })
+
+    expect(wrapper.get('.multi-select').classes()).toContain('multi-select--bare')
+    expect(multiSelectStyle).toMatch(/&--bare\s*\{[^}]*display:\s*contents/)
+    expect(multiSelectStyle).toMatch(/&--bare\s*>\s*&__field\s*\{[^}]*display:\s*contents/)
+
+    wrapper.unmount()
+  })
+
+  it('keeps a labeled field wrapped and wraps the control under the label when narrow', () => {
+    const wrapper = mount(MultiSelect, { props: { options, modelValue: [], label: 'Категории' } })
+
+    expect(wrapper.get('.multi-select').classes()).not.toContain('multi-select--bare')
+    expect(wrapper.get('.multi-select').classes()).toContain('multi-select--labeled')
+    expect(multiSelectStyle).toMatch(/&--labeled\s*>\s*&__field\s*\{[^}]*flex-flow:\s*row wrap/)
+
+    wrapper.unmount()
+  })
+})

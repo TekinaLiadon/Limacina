@@ -1,8 +1,9 @@
 import { onMounted, watch } from 'vue'
-import { useCoreStore, useAccountsStore, useLaunchStore, AUTH_LOGIN_TAB } from '@/05-entities'
-import { authRefresh, getCommandError, getErrorMessage, getSessionInfo, AUTH_NO_SAVED_CREDENTIALS_CODE } from '@/06-shared/api'
-import { captureProjectScope, refreshSession, reportError, storeBinding } from '@/06-shared'
+import { useCoreStore, useNotificationStore, useAccountsStore, useLaunchStore, AUTH_LOGIN_TAB } from '@/05-entities'
+import { authRefresh, deleteAccount, getCommandError, getErrorMessage, getSessionInfo, AUTH_NO_SAVED_CREDENTIALS_CODE } from '@/06-shared/api'
+import { captureProjectScope, refreshSession, reportError, storeBinding, useAsyncAction } from '@/06-shared'
 import { useAccountsList } from './useAccountsList'
+import { finalizeSession } from './finalizeSession'
 
 export interface AccountsOptions {
   autoInit?: boolean | undefined
@@ -10,6 +11,7 @@ export interface AccountsOptions {
 
 export function useAccounts(options: AccountsOptions = {}) {
   const coreStore = useCoreStore()
+  const notification = useNotificationStore()
   const store = useAccountsStore()
   const launch = useLaunchStore()
   const { logins, loadAccounts } = useAccountsList()
@@ -88,6 +90,33 @@ export function useAccounts(options: AccountsOptions = {}) {
     }
   }
 
+  const showLoginForm = (): void => {
+    store.showAuthForm = true
+    store.activeSubTab = AUTH_LOGIN_TAB
+  }
+
+  const deleteAccountAction = useAsyncAction((e: unknown): void => {
+    reportError('Не удалось удалить аккаунт', e)
+    notification.show(getErrorMessage(e))
+  })
+
+  const handleDeleteAccount = async (username: string): Promise<void> => {
+    const confirmed = await notification.confirm(`Вы хотите удалить аккаунт ${username}?`, { tone: 'danger' })
+    if (!confirmed) return
+
+    const scope = captureProjectScope((): string => coreStore.currentProject)
+    await deleteAccountAction.run(async () => {
+      await deleteAccount(scope.project, username)
+      if (!scope.isCurrent()) return
+      if (store.session?.username === username) {
+        await finalizeSession()
+        store.selectedUsername = ''
+      }
+      await loadAccounts()
+      notification.show('Аккаунт удалён')
+    })
+  }
+
   if (options.autoInit !== false) {
     onMounted(() => {
       void init()
@@ -108,5 +137,7 @@ export function useAccounts(options: AccountsOptions = {}) {
     selectedUsername,
     handleSelect,
     loadAccounts,
+    showLoginForm,
+    handleDeleteAccount,
   }
 }

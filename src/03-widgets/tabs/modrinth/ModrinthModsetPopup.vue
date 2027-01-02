@@ -12,7 +12,6 @@ import {
   type ModrinthInstalledMod,
   type ModrinthModsetEntry,
   type ModrinthModsetStatus,
-  type ModrinthRemovalFailure,
 } from '@/06-shared'
 
 import { MOD_FORMS, type ModrinthModsetView } from '@/04-features'
@@ -61,8 +60,6 @@ const panelClass = computed((): string => {
   return `modrinth-modset-popup modrinth-modset-popup--${suffix}`
 })
 
-const showCleanupOption = computed((): boolean => props.view === 'import-preview')
-
 const cleanupWarning = computed((): string => {
   if (props.extraMods.length === 0) {
     return 'После установки из папки модов будут удалены все jar-файлы, которых нет в наборе и его зависимостях.'
@@ -70,32 +67,14 @@ const cleanupWarning = computed((): string => {
   return `В профиле есть ${formatCount(props.extraMods.length, MOD_FORMS)} вне набора. После установки они будут удалены.`
 })
 
-const cleanupActive = computed((): boolean => showCleanupOption.value && props.removeMissing)
-
 const confirmLabel = computed((): string => {
   if (props.view === 'export') return 'Сохранить'
-  if (cleanupActive.value) return 'Установить и очистить'
+  if (props.view === 'import-preview' && props.removeMissing) return 'Установить и очистить'
   return 'Установить'
 })
 
-const removedFiles = computed((): string[] => props.importReport?.removed ?? [])
-
-const failedRemovals = computed((): ModrinthRemovalFailure[] => props.importReport?.failed_removals ?? [])
-
-const cleanupSkipped = computed((): boolean => props.importReport?.cleanup_skipped ?? false)
-
-const showRemovedSection = computed((): boolean => props.view === 'import-report' && (props.importReport?.cleanup_requested ?? false))
-
-const showConfirm = computed((): boolean => props.view === 'export' || props.view === 'import-preview')
-
-const exportMods = computed((): ModrinthExportMod[] => props.exportReport?.mods ?? [])
-
-const unresolved = computed((): ModrinthExportReport['unresolved'] => props.exportReport?.unresolved ?? [])
-
-const isImportPreview = computed((): boolean => props.view === 'import-preview')
-
 const importEntries = computed((): ModrinthModsetEntry[] | null => {
-  if (isImportPreview.value) return props.importPreview?.entries ?? null
+  if (props.view === 'import-preview') return props.importPreview?.entries ?? null
   if (props.view === 'import-report') return props.importReport?.entries ?? null
   return null
 })
@@ -127,22 +106,30 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
     </div>
 
     <div v-if="props.view === 'export'" class="modrinth-modset-popup__list">
-      <div v-for="(mod, index) in exportMods" :key="entryKey(mod, index)" class="modrinth-modset-popup__row">
+      <div
+        v-for="(mod, index) in (props.exportReport?.mods ?? [])"
+        :key="entryKey(mod, index)"
+        class="modrinth-modset-popup__row"
+      >
         <div class="modrinth-modset-popup__row-head">
           <span class="modrinth-modset-popup__name">{{ entryName(mod) }}</span>
           <span class="modrinth-modset-popup__version">{{ entryVersion(mod) }}</span>
         </div>
       </div>
 
-      <div v-if="unresolved.length > 0" class="modrinth-modset-popup__unresolved">
+      <div v-if="(props.exportReport?.unresolved ?? []).length > 0" class="modrinth-modset-popup__unresolved">
         <h4 class="modrinth-modset-popup__unresolved-title">Не вошли</h4>
-        <p v-for="item in unresolved" :key="item.filename" class="modrinth-modset-popup__unresolved-row">
+        <p
+          v-for="item in (props.exportReport?.unresolved ?? [])"
+          :key="item.filename"
+          class="modrinth-modset-popup__unresolved-row"
+        >
           {{ item.filename }} — {{ item.reason }}
         </p>
       </div>
     </div>
 
-    <div v-else-if="importEntries" class="modrinth-modset-popup__list">
+    <div v-else-if="importEntries" :key="props.view ?? 'import'" class="modrinth-modset-popup__list">
       <div
         v-for="(entry, index) in importEntries"
         :key="entryKey(entry, index)"
@@ -157,7 +144,7 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
             {{ STATUS_LABELS[entry.status] }}
           </span>
           <span
-            v-if="isImportPreview && entry.status === 'ready' && isEntryInstalled(entry)"
+            v-if="props.view === 'import-preview' && entry.status === 'ready' && isEntryInstalled(entry)"
             class="modrinth-modset-popup__status"
           >
             Уже установлен
@@ -166,7 +153,7 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
         </div>
       </div>
 
-      <div v-if="showCleanupOption" class="modrinth-modset-popup__cleanup">
+      <div v-if="props.view === 'import-preview'" class="modrinth-modset-popup__cleanup">
         <p class="modrinth-modset-popup__cleanup-warning">{{ cleanupWarning }}</p>
         <Checkbox
           :model-value="props.removeMissing"
@@ -176,19 +163,32 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
       </div>
     </div>
 
-    <div v-if="showRemovedSection" class="modrinth-modset-popup__removed">
-      <p v-if="cleanupSkipped" class="modrinth-modset-popup__cleanup-warning">
+    <div
+      v-if="props.view === 'import-report' && (props.importReport?.cleanup_requested ?? false)"
+      class="modrinth-modset-popup__removed"
+    >
+      <p v-if="props.importReport?.cleanup_skipped ?? false" class="modrinth-modset-popup__cleanup-warning">
         Очистка не выполнялась: в наборе нет модов к установке или не все они установились.
       </p>
       <template v-else>
         <h4 class="modrinth-modset-popup__removed-title">Удалено</h4>
-        <p v-if="removedFiles.length === 0" class="modrinth-modset-popup__removed-row">Лишних модов не было</p>
-        <p v-for="filename in removedFiles" :key="filename" class="modrinth-modset-popup__removed-row">
+        <p v-if="(props.importReport?.removed ?? []).length === 0" class="modrinth-modset-popup__removed-row">
+          Лишних модов не было
+        </p>
+        <p
+          v-for="filename in (props.importReport?.removed ?? [])"
+          :key="filename"
+          class="modrinth-modset-popup__removed-row"
+        >
           {{ filename }}
         </p>
-        <div v-if="failedRemovals.length > 0" class="modrinth-modset-popup__unresolved">
+        <div v-if="(props.importReport?.failed_removals ?? []).length > 0" class="modrinth-modset-popup__unresolved">
           <h4 class="modrinth-modset-popup__unresolved-title">Не удалось удалить</h4>
-          <p v-for="item in failedRemovals" :key="item.filename" class="modrinth-modset-popup__unresolved-row">
+          <p
+            v-for="item in (props.importReport?.failed_removals ?? [])"
+            :key="item.filename"
+            class="modrinth-modset-popup__unresolved-row"
+          >
             {{ item.filename }} — {{ item.reason }}
           </p>
         </div>
@@ -199,9 +199,9 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
 
     <div class="modrinth-modset-popup__actions">
       <Button
-        v-if="showConfirm"
+        v-if="props.view === 'export' || props.view === 'import-preview'"
         v-focus
-        class="btn-primary modrinth-modset-popup__confirm"
+        class="modrinth-modset-popup__confirm"
         :is-loading="props.isBusy"
         :is-disabled="props.isBusy"
         @click="emit('confirm')"
@@ -237,32 +237,24 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
   }
 
   &__title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-heading-sm);
-    line-height: var(--leading-heading);
-    font-weight: var(--weight-medium);
-    color: var(--login-text-primary);
+    @include mixins.text(heading-sm, primary);
+
     overflow-wrap: anywhere;
   }
 
   &__subtitle {
-    @include mixins.caption-hint(left);
-
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
+    @include mixins.text(body-sm, muted, left);
   }
 
   &__list {
-    @include mixins.subtle-card-column(var(--space-4) var(--space-16));
+    @include mixins.scroll-area;
+    @include mixins.subtle-card(var(--pad-item));
 
     display: flex;
     flex-direction: column;
     gap: 0;
     flex: 1 1 0;
     height: 0;
-    overflow-y: auto;
-    padding-right: 0;
   }
 
   &__row {
@@ -289,7 +281,7 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
   }
 
   &__version {
-    @include mixins.caption-hint(right);
+    @include mixins.text(caption, muted, right);
 
     flex-shrink: 0;
   }
@@ -310,7 +302,7 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
   }
 
   &__message {
-    @include mixins.caption-hint(left);
+    @include mixins.text(caption, muted, left);
 
     overflow-wrap: anywhere;
   }
@@ -322,23 +314,18 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
     flex-shrink: 0;
   }
 
-  &__unresolved-title {
-    margin: 0;
+  &__unresolved-title,
+  &__removed-title {
     font-size: var(--text-subheading);
   }
 
   &__unresolved-row,
   &__removed-row,
   &__cleanup-warning {
-    margin: 0;
-    font-size: var(--text-caption);
+    @include mixins.text(caption, secondary);
+
     line-height: var(--leading-body);
     overflow-wrap: anywhere;
-  }
-
-  &__unresolved-row,
-  &__removed-row {
-    color: var(--login-text-secondary);
   }
 
   &__cleanup {
@@ -358,27 +345,16 @@ function entryKey(entry: ModrinthExportMod | ModrinthModsetEntry, index: number)
     flex-shrink: 0;
   }
 
-  &__removed-title {
-    margin: 0;
-    font-size: var(--text-subheading);
-  }
-
   &__error {
     @include mixins.error-box;
 
     flex-shrink: 0;
   }
 
-  &__actions {
-    display: flex;
-    gap: var(--space-8);
-    flex-shrink: 0;
-  }
+  @include mixins.popup-actions('&__confirm, &__close');
 
-  &__confirm,
-  &__close {
-    flex: 1;
-    min-height: var(--control-height);
+  &__actions {
+    flex-shrink: 0;
   }
 }
 </style>

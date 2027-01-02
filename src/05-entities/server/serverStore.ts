@@ -10,6 +10,9 @@ export const useServerStore = defineStore('server', () => {
 
   const serverStatus = computed<ServerStatus | null>(() => statuses.value[coreStore.currentProject] ?? null)
   const isServerReachable = computed<boolean | null>(() => reachability.value[coreStore.currentProject] ?? null)
+  const isCurrentServerOffline = computed<boolean>(() =>
+    coreStore.isServerBuild && coreStore.isOnlineProject && isServerReachable.value === false
+  )
 
   function setServerStatus(project: string, status: ServerStatus | null): void {
     if (status !== null) {
@@ -33,5 +36,5 @@ export const useServerStore = defineStore('server', () => {
     reachability.value = rest
   }
 
-  return { serverStatus, isServerReachable, setServerStatus, setReachable }
+  return { serverStatus, isServerReachable, isCurrentServerOffline, setServerStatus, setReachable }
 })

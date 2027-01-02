@@ -74,12 +74,8 @@ function i16(data: Uint8Array, offset: number): number {
 }
 
 function readAscii(data: Uint8Array, offset = 0): string {
-  const length = u16(data, offset)
-  let result = ''
-  for (let index = 0; index < length; index++) {
-    result += String.fromCharCode(data[offset + 2 + index] ?? 0)
-  }
-  return result
+  const { value: length, next } = readVarInt(data, offset)
+  return new TextDecoder().decode(data.subarray(next, next + length))
 }
 
 const element = (overrides: Partial<CpmAnimationElement> = {}): CpmAnimationElement => ({

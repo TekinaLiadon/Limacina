@@ -22,7 +22,7 @@ import type {
   ModrinthSearchResult,
   ModrinthUpdateCheck,
 } from '@/06-shared'
-import { fetchModrinthProjectDetails, PAGE_SIZE, useModrinth } from '../useModrinth'
+import { PAGE_SIZE, useModrinth } from '../useModrinth'
 import { setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
@@ -594,15 +594,6 @@ describe('useModrinth', () => {
 
     expect(openModsFolder).toHaveBeenCalledTimes(1)
     expect(mods.isOpeningFolder.value).toBe(false)
-  })
-
-  it('fetches the project details for the popup without a composable instance', async () => {
-    const details = { project: { id: 'a' }, versions: [] } as never
-    vi.mocked(modrinthProject).mockResolvedValue(details)
-
-    await fetchModrinthProjectDetails('a')
-
-    expect(modrinthProject).toHaveBeenCalledWith('a')
   })
 
   it('opens the details popup and loads the project details', async () => {

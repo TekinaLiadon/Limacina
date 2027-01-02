@@ -6,6 +6,7 @@ pub mod download_file;
 pub mod env_info;
 pub mod errors;
 pub mod file_logger;
+pub mod fs_ops;
 pub mod hex;
 pub mod http;
 pub mod install_id;
@@ -39,6 +40,20 @@ where
         .context(error_context.to_string())
 }
 
+pub fn truncate_chars(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(limit).collect();
+    format!("{cut}…")
+}
+
+pub fn last_lines(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(n);
+    lines[start..].join("\n")
+}
+
 pub fn backup_corrupt_file(path: &Path, suffix: &str, error: &anyhow::Error) -> Result<()> {
     let backup_path = path.with_extension(suffix);
     log_err!(
@@ -56,11 +71,12 @@ pub fn backup_corrupt_file(path: &Path, suffix: &str, error: &anyhow::Error) -> 
     })
 }
 
+pub fn release_version(mc_version: &str) -> &str {
+    mc_version.split('-').next().unwrap_or(mc_version)
+}
+
 fn split_numeric_part(version: &str) -> Vec<u32> {
-    version
-        .split('-')
-        .next()
-        .unwrap_or(version)
+    release_version(version)
         .split(|c: char| !c.is_ascii_digit())
         .filter(|p| !p.is_empty())
         .filter_map(|p| p.parse::<u32>().ok())
@@ -154,113 +170,4 @@ pub fn get_classpath_separator() -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{backup_corrupt_file, compare_versions};
-    use crate::test_support::TempDir;
-    use std::cmp::Ordering;
-
-    #[test]
-    fn backup_corrupt_file_renames_to_suffix() {
-        let dir = TempDir::new("backup_corrupt");
-        let path = dir.0.join("config.toml");
-        std::fs::write(&path, b"not [valid toml").expect("запись битого конфига");
-
-        backup_corrupt_file(&path, "toml.bak", &anyhow::anyhow!("ошибка разбора"))
-            .expect("бэкап повреждённого конфига");
-
-        assert!(!path.exists(), "битый конфиг убран с пути");
-        assert_eq!(
-            std::fs::read(path.with_extension("toml.bak")).expect("бэкап"),
-            b"not [valid toml"
-        );
-    }
-
-    #[test]
-    fn backup_corrupt_file_errors_when_rename_impossible() {
-        let dir = TempDir::new("backup_corrupt_fail");
-        let path = dir.0.join("config.json");
-        std::fs::write(&path, b"broken").expect("запись битого конфига");
-        std::fs::create_dir(path.with_extension("json.bak")).expect("занятый путь бэкапа");
-
-        let result = backup_corrupt_file(&path, "json.bak", &anyhow::anyhow!("ошибка разбора"));
-
-        assert!(
-            result.is_err(),
-            "переименование поверх директории должно падать"
-        );
-        assert!(path.exists(), "исходный файл остаётся на месте при сбое");
-    }
-
-    #[test]
-    fn equal_versions() {
-        assert_eq!(compare_versions("1.20.5", "1.20.5"), Ordering::Equal);
-        assert_eq!(compare_versions("1.21", "1.21.0"), Ordering::Equal);
-    }
-
-    #[test]
-    fn numeric_ordering() {
-        assert_eq!(compare_versions("1.20.5", "1.20.4"), Ordering::Greater);
-        assert_eq!(compare_versions("1.16.5", "1.20.5"), Ordering::Less);
-        assert_eq!(compare_versions("21", "17"), Ordering::Greater);
-        assert_eq!(compare_versions("2.1", "1.9.9"), Ordering::Greater);
-    }
-
-    #[test]
-    fn release_is_newer_than_pre_release() {
-        assert_eq!(compare_versions("1.20.5-pre1", "1.20.5"), Ordering::Less);
-        assert_eq!(compare_versions("1.20.5", "1.20.5-pre1"), Ordering::Greater);
-        assert_eq!(compare_versions("1.20.5-rc1", "1.20.5"), Ordering::Less);
-    }
-
-    #[test]
-    fn pre_release_ordering() {
-        assert_eq!(
-            compare_versions("1.20.5-pre2", "1.20.5-pre1"),
-            Ordering::Greater
-        );
-        assert_eq!(
-            compare_versions("1.20.5-rc1", "1.20.5-pre1"),
-            Ordering::Greater
-        );
-        assert_eq!(
-            compare_versions("1.20.5-rc2", "1.20.5-rc1"),
-            Ordering::Greater
-        );
-        assert_eq!(
-            compare_versions("1.20.5-pre1", "1.20.5-pre1"),
-            Ordering::Equal
-        );
-        assert_eq!(
-            compare_versions("1.20.5-pre1", "1.20.4-rc2"),
-            Ordering::Greater
-        );
-    }
-
-    #[test]
-    fn pre_release_of_higher_base_wins() {
-        assert_eq!(compare_versions("1.20.6-pre1", "1.20.5"), Ordering::Greater);
-        assert_eq!(compare_versions("1.20.5-pre1", "1.20.4"), Ordering::Greater);
-    }
-
-    #[test]
-    fn longer_pre_release_wins() {
-        assert_eq!(
-            compare_versions("1.20.5-pre1-pre", "1.20.5-pre1"),
-            Ordering::Greater
-        );
-    }
-
-    #[test]
-    fn snapshot_like_suffixes_fall_back_to_string_compare() {
-        assert_eq!(
-            compare_versions("1.21.4-alpha.1", "1.21.4-beta.2"),
-            Ordering::Less
-        );
-    }
-
-    #[test]
-    fn forge_style_versions() {
-        assert_eq!(compare_versions("1.20.1", "1.20.1"), Ordering::Equal);
-        assert_eq!(compare_versions("47.2.0", "47.1.3"), Ordering::Greater);
-    }
-}
+mod tests;

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
-import { generateIdenticon, useListboxNavigation } from '@/06-shared'
+import { computed, ref } from 'vue'
+import { Icon, IconButton, NavRow, generateIdenticon } from '@/06-shared'
+import ShellMenu from './ShellMenu.vue'
 
 const props = defineProps<{
   accounts: string[]
   selected: string
-  direction: 'up' | 'down'
 }>()
 
 const emit = defineEmits<{
@@ -16,8 +16,7 @@ const emit = defineEmits<{
 
 const hoveredAccount = ref<string>('')
 const isKeyboardNav = ref<boolean>(false)
-const panelRef = ref<HTMLElement | null>(null)
-const menuId = useId()
+const shellMenuRef = ref<InstanceType<typeof ShellMenu> | null>(null)
 
 const currentAccount = computed((): string =>
   props.accounts.includes(props.selected) ? props.selected : '',
@@ -50,35 +49,16 @@ const confirmRow = (index: number): void => {
   openAccount(account)
 }
 
-const { activeIndex, menuActions } = useListboxNavigation(
-  (): number => rowCount.value,
-  panelRef,
-  confirmRow,
-)
-
-const deleteActive = (): void => {
-  const account = props.accounts[activeIndex.value]
+const deleteActive = (index: number): void => {
+  const account = props.accounts[index]
   if (account === undefined || isCurrent(account)) return
   deleteAccount(account)
 }
 
-const handleMenuKeydown = (event: KeyboardEvent): void => {
-  if (event.key === 'Delete' || event.key === 'Backspace') {
-    event.preventDefault()
-    deleteActive()
-    return
-  }
-  const action = menuActions[event.key]
-  if (!action) return
-  event.preventDefault()
-  isKeyboardNav.value = true
-  action()
-}
-
-const hoverAccount = (account: string, index: number): void => {
+const hoverAccount = (account: string, index: number, setActiveIndex: (index: number) => void): void => {
   isKeyboardNav.value = false
   hoveredAccount.value = account
-  activeIndex.value = index
+  setActiveIndex(index)
 }
 
 const leaveAccount = (): void => {
@@ -87,100 +67,95 @@ const leaveAccount = (): void => {
 
 defineExpose({
   focus: (): void => {
-    panelRef.value?.focus()
+    shellMenuRef.value?.focus()
   },
 })
 </script>
 
 <template>
-  <div
-    ref="panelRef"
+  <ShellMenu
+    ref="shellMenuRef"
     class="account-menu"
-    :class="`account-menu--${direction}`"
-    role="menu"
-    aria-label="Аккаунт"
-    tabindex="0"
-    :aria-activedescendant="`${menuId}-row-${activeIndex}`"
-    @keydown="handleMenuKeydown"
+    label="Аккаунт"
+    :row-count="rowCount"
+    deletable
+    @confirm="confirmRow"
+    @remove="deleteActive"
+    @navigate="isKeyboardNav = true"
   >
-    <div
-      v-for="(account, index) in accounts"
-      :id="`${menuId}-row-${index}`"
-      :key="account"
-      role="menuitem"
-      class="account-menu__item"
-      :class="{
-        'account-menu__item--current': isCurrent(account),
-        'account-menu__item--active': index === activeIndex,
-      }"
-      :aria-current="isCurrent(account) ? 'true' : undefined"
-      tabindex="-1"
-      @click="openAccount(account)"
-      @mouseenter="hoverAccount(account, index)"
-      @mouseleave="leaveAccount"
-    >
-      <img class="account-menu__identicon" :src="identiconOf(account)" alt="" aria-hidden="true">
-      <span class="account-menu__label">{{ account }}</span>
-
-      <span v-if="isCurrent(account)" class="account-menu__check" aria-hidden="true">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-          <path d="M3 8.5 6.5 12 13 4.5" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </span>
-
-      <button
-        v-else-if="hoveredAccount === account || (isKeyboardNav && activeIndex === index)"
-        type="button"
-        class="account-menu__basket"
-        :aria-label="`Удалить аккаунт ${account}`"
-        @click.stop="deleteAccount(account)"
+    <template #default="{ menuId, activeIndex, setActiveIndex }">
+      <NavRow
+        v-for="(account, index) in accounts"
+        :id="`${menuId}-row-${index}`"
+        :key="account"
+        role="menuitem"
+        class="account-menu__item"
+        :class="{
+          'account-menu__item--current': isCurrent(account),
+          'account-menu__item--active': index === activeIndex,
+        }"
+        :label="account"
+        :active="isCurrent(account)"
+        tabindex="-1"
+        @select="openAccount(account)"
+        @mouseenter="hoverAccount(account, index, setActiveIndex)"
+        @mouseleave="leaveAccount"
       >
-        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M3 5h12M7 5V3.5h4V5M4.5 5l.7 9.5h7.6L13.5 5" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M7.5 8v4M10.5 8v4" stroke-linecap="round" />
-        </svg>
-      </button>
-    </div>
+        <template #leading>
+          <img class="account-menu__identicon" :src="identiconOf(account)" alt="" aria-hidden="true">
+        </template>
+        <template #trailing>
+          <span v-if="isCurrent(account)" class="account-menu__check" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M3 8.5 6.5 12 13 4.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span
+            v-else-if="hoveredAccount === account || (isKeyboardNav && activeIndex === index)"
+            class="account-menu__basket-wrap"
+            @click.stop
+          >
+            <IconButton
+              class="account-menu__basket"
+              :label="`Удалить аккаунт ${account}`"
+              icon="trash"
+              :size="24"
+              @click="deleteAccount(account)"
+            />
+          </span>
+        </template>
+      </NavRow>
 
-    <div
-      :id="`${menuId}-row-${accounts.length}`"
-      role="menuitem"
-      class="account-menu__item account-menu__item--new"
-      :class="{ 'account-menu__item--active': activeIndex === accounts.length }"
-      aria-label="Ввести новый аккаунт"
-      tabindex="-1"
-      @click="enterNew"
-    >
-      <span class="account-menu__capsule" aria-hidden="true">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-          <path d="M8 3v10M3 8h10" stroke-linecap="round" />
-        </svg>
-      </span>
-      <span class="account-menu__label">Ввести новый</span>
-    </div>
-  </div>
+      <NavRow
+        :id="`${menuId}-row-${accounts.length}`"
+        role="menuitem"
+        class="account-menu__item account-menu__item--new"
+        :class="{ 'account-menu__item--active': activeIndex === accounts.length }"
+        label="Ввести новый"
+        aria-label="Ввести новый аккаунт"
+        tabindex="-1"
+        @select="enterNew"
+      >
+        <template #leading>
+          <span class="account-menu__capsule" aria-hidden="true">
+            <Icon type="plus" />
+          </span>
+        </template>
+      </NavRow>
+    </template>
+  </ShellMenu>
 </template>
 
 <style lang="scss">
 @use '@/01-app/assets/mixins';
 
 .account-menu {
-  @include mixins.menu-panel;
-  @include mixins.shell-menu;
-
-  width: 216px;
-
   &__item {
-    @include mixins.shell-menu-item;
-
-    height: 44px;
-    font-size: var(--text-button);
-
-    &--active {
+    &--active.nav-row {
       background: var(--surface-hover);
     }
 
-    &--current {
+    &--current.nav-row {
       background: var(--accent-active-bg);
       border-radius: var(--radius-badge);
       color: var(--login-text-primary);
@@ -188,27 +163,14 @@ defineExpose({
   }
 
   &__identicon {
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
-    border-radius: var(--radius-badge);
+    @include mixins.box(var(--menu-action-size), var(--radius-badge));
+
     image-rendering: pixelated;
   }
 
-  &__label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   &__capsule {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
-    border-radius: var(--radius-circle);
+    @include mixins.box(var(--menu-action-size));
+
     background: var(--accent-subtle);
     color: var(--accent-text);
 
@@ -222,29 +184,11 @@ defineExpose({
     @include mixins.shell-menu-check;
   }
 
-  &__basket {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    margin-left: auto;
-    padding: 0;
-    flex-shrink: 0;
-    border: none;
-    background: transparent;
+  &__basket.icon-button {
     color: var(--delete-text);
-    cursor: pointer;
 
-    svg {
-      width: 100%;
-      height: 100%;
-    }
-
-    &:focus-visible {
-      outline: var(--focus-ring);
-      outline-offset: var(--focus-ring-offset);
-      border-radius: var(--radius-badge);
+    &:hover:not(:disabled) {
+      color: var(--delete-text);
     }
   }
 }

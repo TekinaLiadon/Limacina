@@ -288,6 +288,11 @@ describe('SegmentedControl content', () => {
     expect(icons.find('.segmented').classes()).toContain('segmented--icons')
     icons.unmount()
     document.body.innerHTML = ''
+
+    const flat = mountControl({ variant: 'plain' })
+    expect(flat.find('.segmented').classes()).toContain('segmented--plain')
+    flat.unmount()
+    document.body.innerHTML = ''
   })
 })
 
@@ -307,5 +312,15 @@ describe('SegmentedControl style contract', () => {
     )
 
     expect(css).toMatch(/\.probe:hover:not\(:disabled, \.probe--active\)/)
+  })
+
+  it('keeps the plain variant off the filled segmented surface', () => {
+    const style = styleBlock()
+
+    expect(style).toContain('&--plain')
+    expect(style).toContain('background: transparent')
+    expect(style).toContain('box-shadow: none')
+    expect(style).toContain('var(--surface-light)')
+    expect(style).toContain('var(--control-height-sm)')
   })
 })

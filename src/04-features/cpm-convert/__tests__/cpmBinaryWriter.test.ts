@@ -107,16 +107,20 @@ describe('cpmBinaryWriter', () => {
     expect(bytes).toHaveLength(203)
   })
 
-  it('writes UTF strings in the DataOutputStream format', () => {
-    expect(write((w) => w.writeUTF(''))).toEqual([0, 0])
-    expect(write((w) => w.writeUTF('Wave'))).toEqual([0, 4, 87, 97, 118, 101])
-    expect(write((w) => w.writeUTF('Привет'))).toEqual([0, 12, 208, 159, 209, 128, 208, 184, 208, 178, 208, 181, 209, 130])
-    expect(write((w) => w.writeUTF('a\u0000b'))).toEqual([0, 4, 97, 192, 128, 98])
-    expect(write((w) => w.writeUTF('€'))).toEqual([0, 3, 226, 130, 172])
+  it('writes UTF strings with a varint length prefix and standard UTF-8 like IOHelper.writeUTF', () => {
+    expect(write((w) => w.writeUTF(''))).toEqual([0])
+    expect(write((w) => w.writeUTF('Wave'))).toEqual([4, 87, 97, 118, 101])
+    expect(write((w) => w.writeUTF('Привет'))).toEqual([12, 208, 159, 209, 128, 208, 184, 208, 178, 208, 181, 209, 130])
+    expect(write((w) => w.writeUTF('a\u0000b'))).toEqual([3, 97, 0, 98])
+    expect(write((w) => w.writeUTF('€'))).toEqual([3, 226, 130, 172])
+    expect(write((w) => w.writeUTF('😀'))).toEqual([4, 240, 159, 152, 128])
   })
 
-  it('rejects UTF strings longer than the short length prefix', () => {
-    expect(() => write((w) => w.writeUTF('a'.repeat(65536)))).toThrow(/не помещается/)
+  it('writes long UTF strings with a multibyte varint length', () => {
+    const value = 'a'.repeat(200)
+    const bytes = write((w) => w.writeUTF(value))
+    expect(bytes.slice(0, 2)).toEqual([200, 1])
+    expect(bytes).toHaveLength(202)
   })
 
   it('encodes base64 from raw bytes', () => {

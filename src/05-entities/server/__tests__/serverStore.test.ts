@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCoreStore, useServerStore } from '@/05-entities'
 import type { ServerStatus } from '@/06-shared'
+import { makeProjectConfig } from '@/test-support/fixtures'
 import { setProjectScope } from '@/test-support/projectScope'
 
 describe('useServerStore', () => {
@@ -14,6 +15,7 @@ describe('useServerStore', () => {
     const store = useServerStore()
     expect(store.serverStatus).toBeNull()
     expect(store.isServerReachable).toBeNull()
+    expect(store.isCurrentServerOffline).toBe(false)
   })
 
   it('writes the status and reachability for the given project', () => {
@@ -58,5 +60,40 @@ describe('useServerStore', () => {
     expect(store.serverStatus).toBeNull()
     setProjectScope(useCoreStore(), 'Beta', ['Alpha', 'Beta'])
     expect(store.serverStatus).toEqual(status)
+  })
+
+  it('reports the current server offline only for a reachable check that failed on an online project of a server build', () => {
+    const core = useCoreStore()
+    const store = useServerStore()
+    core.setProjectConfig(makeProjectConfig({ projectName: 'Alpha', online: true }))
+    store.setReachable('Alpha', false)
+    expect(store.isCurrentServerOffline).toBe(true)
+
+    store.setReachable('Alpha', true)
+    expect(store.isCurrentServerOffline).toBe(false)
+
+    store.setReachable('Alpha', null)
+    expect(store.isCurrentServerOffline).toBe(false)
+
+    store.setReachable('Alpha', false)
+    core.offlineBuild = true
+    expect(store.isCurrentServerOffline).toBe(false)
+
+    core.offlineBuild = false
+    core.setProjectConfig(makeProjectConfig({ projectName: 'Alpha', online: false }))
+    expect(store.isCurrentServerOffline).toBe(false)
+  })
+
+  it('keeps the offline flag per project', () => {
+    const core = useCoreStore()
+    const store = useServerStore()
+    core.setProjectConfig(makeProjectConfig({ projectName: 'Alpha', online: true }))
+    core.setProjectConfig(makeProjectConfig({ projectName: 'Beta', online: true }))
+    store.setReachable('Alpha', false)
+    store.setReachable('Beta', true)
+
+    expect(store.isCurrentServerOffline).toBe(true)
+    setProjectScope(core, 'Beta', ['Alpha', 'Beta'])
+    expect(store.isCurrentServerOffline).toBe(false)
   })
 })

@@ -11,7 +11,8 @@ import {
   MIN_LOGIN_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from '@/05-entities'
-import { setProjectScope } from '@/test-support/projectScope'
+import { makeProjectConfig } from '@/test-support/fixtures'
+import { seedProjectConfig, setProjectScope } from '@/test-support/projectScope'
 
 vi.mock('@/06-shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/06-shared/api')>()),
@@ -97,14 +98,14 @@ describe('useAuth', () => {
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
-    expect(auth.registerLoginHint.value).toBeNull()
+    expect(auth.registerLoginHint.value).toBe('')
 
     store.registerFormData.login = 'abc'
     expect(auth.registerLoginHint.value).toBe(`Логин: минимум ${MIN_LOGIN_LENGTH} символа`)
     expect(auth.registerLoginHint.value).toContain(String(MIN_LOGIN_LENGTH))
 
     store.registerFormData.login = 'user'
-    expect(auth.registerLoginHint.value).toBeNull()
+    expect(auth.registerLoginHint.value).toBe('')
     unmount()
   })
 
@@ -117,7 +118,7 @@ describe('useAuth', () => {
     expect(auth.registerLoginHint.value).toBe(`Логин: минимум ${MIN_LOGIN_LENGTH} символа`)
 
     store.registerFormData.login = '  user  '
-    expect(auth.registerLoginHint.value).toBeNull()
+    expect(auth.registerLoginHint.value).toBe('')
     unmount()
   })
 
@@ -126,14 +127,14 @@ describe('useAuth', () => {
     const store = useAccountsStore()
     const { auth, unmount } = setupAuth()
 
-    expect(auth.registerPasswordHint.value).toBeNull()
+    expect(auth.registerPasswordHint.value).toBe('')
 
     store.registerFormData.password = 'pas'
     expect(auth.registerPasswordHint.value).toBe(`Пароль: минимум ${MIN_PASSWORD_LENGTH} символов`)
     expect(auth.registerPasswordHint.value).toContain(String(MIN_PASSWORD_LENGTH))
 
     store.registerFormData.password = 'password'
-    expect(auth.registerPasswordHint.value).toBeNull()
+    expect(auth.registerPasswordHint.value).toBe('')
     unmount()
   })
 
@@ -529,6 +530,118 @@ describe('useAuth', () => {
     const { auth, unmount } = setupAuth()
     await auth.handleRegister()
     expect(authRegister).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('explains the login requirement while the login form is too short', () => {
+    setProjectScope(useCoreStore(), 'proj')
+    const store = useAccountsStore()
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.loginUsernameHint.value).toBe('')
+
+    store.loginFormData.username = 'abc'
+    expect(auth.loginUsernameHint.value).toBe(`Логин: минимум ${MIN_LOGIN_LENGTH} символа`)
+
+    store.loginFormData.username = '   '
+    expect(auth.loginUsernameHint.value).toBe('')
+
+    store.loginFormData.username = 'user'
+    expect(auth.loginUsernameHint.value).toBe('')
+    unmount()
+  })
+
+  it('explains the password requirement while the login password is too short', () => {
+    setProjectScope(useCoreStore(), 'proj')
+    const store = useAccountsStore()
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.loginPasswordHint.value).toBe('')
+
+    store.loginFormData.password = 'pas'
+    expect(auth.loginPasswordHint.value).toBe(`Пароль: минимум ${MIN_PASSWORD_LENGTH} символов`)
+
+    store.loginFormData.password = 'password'
+    expect(auth.loginPasswordHint.value).toBe('')
+    unmount()
+  })
+
+  it('does not require a password for an offline project', () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
+    useAccountsStore().loginFormData.username = 'user'
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.isOffline.value).toBe(true)
+    expect(auth.isLoginValid.value).toBe(true)
+    unmount()
+  })
+
+  it('validates the offline login by its trimmed length', () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
+    useAccountsStore().loginFormData.username = '  ab  '
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.isLoginValid.value).toBe(false)
+
+    useAccountsStore().loginFormData.username = '  user  '
+    expect(auth.isLoginValid.value).toBe(true)
+    unmount()
+  })
+
+  it('requires a project for the offline login', () => {
+    useAccountsStore().loginFormData.username = 'user'
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.isLoginValid.value).toBe(false)
+    unmount()
+  })
+
+  it('falls back to the server validation for an online project', () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: true }))
+    useAccountsStore().loginFormData.username = 'user'
+    const { auth, unmount } = setupAuth()
+
+    expect(auth.isOffline.value).toBe(false)
+    expect(auth.isLoginValid.value).toBe(false)
+
+    useAccountsStore().loginFormData.password = 'password'
+    expect(auth.isLoginValid.value).toBe(true)
+    unmount()
+  })
+
+  it('does not submit an invalid offline login', async () => {
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
+    const { auth, unmount } = setupAuth()
+
+    await auth.handleLogin()
+
+    expect(authLogin).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('logs in without a password for an offline project', async () => {
+    vi.mocked(getSessionInfo).mockResolvedValue({ uuid: 'u-1', username: 'user' })
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
+    useAccountsStore().loginFormData.username = 'user'
+    const { auth, unmount } = setupAuth()
+
+    await auth.handleLogin()
+
+    expect(authLogin).toHaveBeenCalledWith('proj', 'user', '', false)
+    expect(useAccountsStore().showAuthForm).toBe(false)
+    expect(useNotificationStore().message).toBe('Авторизация прошла успешно')
+    unmount()
+  })
+
+  it('trims the nickname before an offline login', async () => {
+    vi.mocked(getSessionInfo).mockResolvedValue(null)
+    seedProjectConfig(useCoreStore(), makeProjectConfig({ online: false }))
+    useAccountsStore().loginFormData.username = '  user  '
+    const { auth, unmount } = setupAuth()
+
+    await auth.handleLogin()
+
+    expect(authLogin).toHaveBeenCalledWith('proj', 'user', '', false)
     unmount()
   })
 })

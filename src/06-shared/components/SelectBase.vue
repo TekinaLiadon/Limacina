@@ -14,6 +14,8 @@ const props = withDefaults(defineProps<{
   maxVisible?: number
   disabled?: boolean
   openUp?: boolean
+  invalid?: boolean
+  ariaDescribedby?: string
   isSelected?: (value: string) => boolean
   ariaLabelledby?: string
 }>(), {
@@ -91,6 +93,7 @@ defineExpose({ close })
     :class="{
       'select-base--shown': shown,
       'select-base--disabled': props.disabled,
+      'select-base--invalid': props.invalid,
       'select-base--up': openUp,
     }"
     :style="{ width: props.width }"
@@ -104,6 +107,8 @@ defineExpose({ close })
       aria-haspopup="listbox"
       :aria-controls="shown ? listboxId : undefined"
       :aria-labelledby="props.ariaLabelledby"
+      :aria-describedby="props.ariaDescribedby"
+      :aria-invalid="props.invalid ? 'true' : undefined"
       :aria-activedescendant="shown ? `${listboxId}-opt-${activeIndex}` : undefined"
       :aria-disabled="props.disabled"
       @click="toggle"
@@ -206,6 +211,12 @@ defineExpose({ close })
 
   &.select-base--shown.select-base--up &__value {
     border-radius: 0 0 var(--radius-input) var(--radius-input);
+  }
+
+  &.select-base--invalid &__value,
+  &.select-base--invalid:not(.select-base--disabled):hover &__value,
+  &.select-base--invalid &__value:focus-visible {
+    box-shadow: 0 0 0 1px var(--error-border), inset 0 0 0 2px var(--error);
   }
 
   &--placeholder &__title {

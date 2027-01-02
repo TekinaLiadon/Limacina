@@ -10,7 +10,7 @@ import {
   string,
   stringMatching,
 } from 'fast-check'
-import { copyToClipboard, getPathBaseName, joinPath, matchesExtension, randomId, stripAnsi, stripPathSuffix } from '../utils'
+import { copyToClipboard, eventRect, getPathBaseName, joinPath, matchesExtension, randomId, stripAnsi, stripPathSuffix } from '../utils'
 
 const PATH_SEGMENT = stringMatching(/^[A-Za-z0-9_-]{1,8}$/)
 const PARENT_PATH = oneof(
@@ -178,6 +178,41 @@ describe('randomId', () => {
     const second = randomId()
     expect(first).toMatch(/^re-/)
     expect(first).not.toBe(second)
+  })
+})
+
+describe('eventRect', () => {
+  const rect = {
+    x: 10,
+    y: 20,
+    width: 120,
+    height: 32,
+    top: 20,
+    right: 130,
+    bottom: 52,
+    left: 10,
+    toJSON: (): Record<string, never> => ({}),
+  } as DOMRect
+
+  it('returns the rect of the element that owns the handler', () => {
+    const button = document.createElement('button')
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(rect)
+    document.body.appendChild(button)
+    let result: DOMRect | null = null
+    button.addEventListener('click', (event: Event): void => {
+      result = eventRect(event)
+    })
+
+    button.click()
+
+    expect(result).toBe(rect)
+    button.remove()
+  })
+
+  it('returns null without an element current target', () => {
+    const event = { currentTarget: null } as unknown as Event
+    expect(eventRect(event)).toBeNull()
+    expect(eventRect({ currentTarget: document } as unknown as Event)).toBeNull()
   })
 })
 

@@ -143,11 +143,6 @@ export function useSkinSettings(options: SkinSettingsOptions = {}) {
     dropEnabled: options.active,
   })
 
-  const handleUpload = async (): Promise<void> => {
-    if (skinFileBytes.value.length === 0) return
-    await content.handleUpload({ fileData: skinFileBytes.value, model: modelMode.value })
-  }
-
   const resetSkinState = async (): Promise<void> => {
     previews.releaseCurrent()
     skinFileBytes.value = new Uint8Array()
@@ -170,6 +165,17 @@ export function useSkinSettings(options: SkinSettingsOptions = {}) {
   const handleActivate = async (id: number): Promise<void> => {
     if (!await content.handleActivate(id)) return
     await reloadSkinPreview()
+  }
+
+  const hasActiveUserSkin = (): boolean =>
+    content.items.value.some((item) => item.id != null && item.active === true)
+
+  const handleUpload = async (): Promise<void> => {
+    if (skinFileBytes.value.length === 0) return
+    const uploaded = await content.handleUpload({ fileData: skinFileBytes.value, model: modelMode.value })
+    if (uploaded?.id == null) return
+    if (hasActiveUserSkin()) return
+    await handleActivate(uploaded.id)
   }
 
   const handleDelete = (id: number): Promise<void> => confirmedActions.runDelete(id, reloadSkinPreview)

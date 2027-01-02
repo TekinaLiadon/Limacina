@@ -342,7 +342,7 @@ describe('Mods', () => {
     wrapper.unmount()
   })
 
-  it('TC-12: shows only the server notice for a server project without modrinth calls', () => {
+  it('TC-12: shows the server notice and the header folder action for a server project without modrinth calls', () => {
     const wrapper = mountMods({ online: true, mcVersion: '1.21.4' })
     const text = normalizedText(wrapper)
 
@@ -358,12 +358,12 @@ describe('Mods', () => {
     expect(wrapper.find('.modrinth-search').exists()).toBe(false)
     expect(wrapper.find('.modrinth-installed').exists()).toBe(false)
     expect(buttonByText(wrapper, 'Найти')).toBeUndefined()
-    expect(buttonByText(wrapper, 'Открыть папку модов')).toBeUndefined()
+    expect(buttonByText(wrapper, 'Открыть папку модов')).toBeDefined()
     expect(buttonByText(wrapper, 'Проверить обновления')).toBeUndefined()
     expect(buttonByText(wrapper, 'Сохранить набор')).toBeUndefined()
     expect(buttonByText(wrapper, 'Импортировать набор')).toBeUndefined()
 
-    for (const action of [search, loadPage, loadInstalled, checkForUpdates, install, uninstall, openFolder, openDetails, closeDetails]) {
+    for (const action of [search, loadPage, loadInstalled, checkForUpdates, install, uninstall, openDetails, closeDetails]) {
       expect(action).not.toHaveBeenCalled()
     }
 
@@ -371,6 +371,55 @@ describe('Mods', () => {
       const popup = wrapper.findComponent({ name })
       if (popup.exists()) expect(popup.props('visible')).not.toBe(true)
     }
+
+    wrapper.unmount()
+  })
+
+  it('opens the mods folder from the header button in every view', async () => {
+    const wrapper = mountMods()
+
+    const open = buttonByText(wrapper, 'Открыть папку модов')
+    expect(open).toBeDefined()
+    await open?.trigger('click')
+    expect(openFolder).toHaveBeenCalledTimes(1)
+
+    await viewTab(wrapper, 'Установленные')?.trigger('click')
+    const openInstalled = buttonByText(wrapper, 'Открыть папку модов')
+    expect(openInstalled).toBeDefined()
+    await openInstalled?.trigger('click')
+    expect(openFolder).toHaveBeenCalledTimes(2)
+
+    wrapper.unmount()
+  })
+
+  it('keeps a single folder action on the installed tab', async () => {
+    const wrapper = mountMods()
+
+    await viewTab(wrapper, 'Установленные')?.trigger('click')
+
+    const openButtons = wrapper.findAll('button').filter((node) => node.text().trim() === 'Открыть папку модов')
+    expect(openButtons).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('marks the header folder button busy while the folder opens', () => {
+    isOpeningFolder.value = true
+    const wrapper = mountMods({ online: true })
+    const open = buttonByText(wrapper, 'Открыть папку модов')
+
+    expect(open?.attributes('disabled')).toBeDefined()
+    expect(open?.attributes('aria-busy')).toBe('true')
+
+    wrapper.unmount()
+  })
+
+  it('TC-12: shows the open-folder failure on the server profile', () => {
+    actionError.value = 'Не удалось открыть папку модов'
+    const wrapper = mountMods({ online: true })
+
+    const alert = wrapper.findAll('[role="alert"]').find((node) => node.text().includes(actionError.value))
+    expect(alert).toBeDefined()
 
     wrapper.unmount()
   })
@@ -497,7 +546,7 @@ describe('Mods', () => {
 	    await viewTab(wrapper, 'Установленные')?.trigger('click')
 	    await nextTick()
 
-	    expect(wrapper.find('.modrinth-installed__empty').exists()).toBe(false)
+	    expect(wrapper.find('.empty-state').exists()).toBe(false)
 	    expect(wrapper.find('.load-error-row').exists()).toBe(true)
 
 	    loadInstalled.mockClear()

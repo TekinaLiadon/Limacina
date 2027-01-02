@@ -1,18 +1,17 @@
-use crate::launcher_server::with_session_retry;
 use crate::log_err;
 use crate::log_info;
 use crate::state::dto::{GlobalState, ModLoader, ProjectConfig};
 use crate::step_try;
 use crate::utils::env_info::{is_safe_relative_path, launcher_path};
 use crate::utils::errors::LauncherError;
+use crate::utils::fs_ops::{list_dir_entries_recursive, remove_file_if_exists};
 use crate::utils::step_events::StepHandle;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tokio::sync::Mutex;
 
-use super::auth::online_api_context;
-use super::files::{sync_server_files, FilesSyncReport, SYNC_SOURCE};
+use super::files::{sync_folder_set, FilesSyncReport, FolderSync, SYNC_SOURCE};
 use super::list::fetch_sync_files_list;
 use super::sync_optional_mods;
 
@@ -23,39 +22,27 @@ pub async fn download_sync_files(
     project_name: String,
     state: &Mutex<GlobalState>,
 ) -> Result<FilesSyncReport> {
-    let result = with_session_retry(state, || async {
-        let Some(ctx) = online_api_context(&project_name, state, &SYNC_SOURCE).await? else {
+    let config = state.lock().await.project_config.clone();
+    let folders = config.normalized_sync_folders();
+    let result: Result<FilesSyncReport> = async {
+        let Some(sync) = sync_folder_set(
+            &project_name,
+            state,
+            &SYNC_SOURCE,
+            &folders,
+            "[sync] Список syncFolders пуст — синхронизация папок пропущена",
+            "Не удалось синхронизировать обязательные папки",
+            |client, server_url, project_name| {
+                Box::pin(fetch_sync_files_list(client, server_url, project_name))
+            },
+        )
+        .await?
+        else {
             return Ok(FilesSyncReport::default());
         };
-        let config = state.lock().await.project_config.clone();
+        let FolderSync { ctx, list, report } = sync;
         let core = launcher_path(Some(&project_name))?;
-        let folders = config.normalized_sync_folders();
-
-        let file_list = if folders.is_empty() {
-            log_info!("[sync] Список syncFolders пуст — синхронизация папок пропущена");
-            let list_step = StepHandle::start(SYNC_SOURCE.list_step_id, SYNC_SOURCE.list_step_label);
-            list_step.finish(true);
-            None
-        } else {
-            fetch_sync_files_list(&ctx.client, &ctx.server_url, &project_name).await?
-        };
-
-        let sync_files = file_list.clone().unwrap_or_default();
-        let download_step = StepHandle::start(
-            SYNC_SOURCE.download_step_id,
-            SYNC_SOURCE.download_step_label,
-        );
-        let report = sync_server_files(
-            &ctx,
-            &sync_files,
-            &core,
-            download_step,
-            &SYNC_SOURCE,
-            |key: &str| PathBuf::from(key),
-        )
-        .await
-        .context("Не удалось синхронизировать обязательные папки")?;
-
+        let sync_files = list.clone().unwrap_or_default();
         let mods_dir = core.join("mods");
         let cache_dir = core.join("optional-mods-cache");
         let mandatory_mods = mandatory_mod_names(&sync_files);
@@ -79,7 +66,7 @@ pub async fn download_sync_files(
         };
 
         let clean_step = StepHandle::start(SYNC_CLEAN_STEP_ID, SYNC_CLEAN_STEP_LABEL);
-        let clean_list = file_list
+        let clean_list = list
             .as_ref()
             .filter(|list| !list.is_empty() && !folders.is_empty());
         match clean_list {
@@ -97,7 +84,7 @@ pub async fn download_sync_files(
         }
 
         Ok(report)
-    })
+    }
     .await;
 
     LauncherError::classify(result, LauncherError::LauncherServer)
@@ -153,80 +140,60 @@ async fn cleanup_extra_sync_files(
     Ok(())
 }
 
+fn walk_error_message(error: &anyhow::Error) -> String {
+    if error.chain().count() > 1 {
+        format!("Не удалось открыть папку синхронизации {error:#}")
+    } else {
+        format!("Не удалось прочитать запись в папке синхронизации: {error}")
+    }
+}
+
 async fn remove_extra_in_folder(
     core: &Path,
     folder_path: &Path,
     expected: &HashSet<String>,
     protected: &HashSet<String>,
 ) -> Result<()> {
-    let mut stack = vec![folder_path.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let mut entries = match tokio::fs::read_dir(&dir).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => {
-                log_err!(
-                    "[sync] Не удалось открыть папку синхронизации {:?}: {}",
-                    dir,
-                    e
-                );
-                return Err(LauncherError::DiskIo(format!(
-                    "Не удалось открыть папку синхронизации {dir:?}: {e}"
-                ))
-                .into());
-            }
-        };
-        loop {
-            let entry = match entries.next_entry().await {
-                Ok(Some(entry)) => entry,
-                Ok(None) => break,
-                Err(e) => {
-                    log_err!(
-                        "[sync] Не удалось прочитать запись в папке синхронизации: {}",
-                        e
-                    );
-                    return Err(LauncherError::DiskIo(format!(
-                        "Не удалось прочитать запись в папке синхронизации: {e}"
-                    ))
-                    .into());
-                }
-            };
-            let file_type = entry.file_type().await.map_err(|e| {
-                log_err!(
-                    "[sync] Не удалось определить тип записи {:?}: {}",
-                    entry.path(),
-                    e
-                );
-                LauncherError::DiskIo(format!("Не удалось определить тип записи: {e}"))
-            })?;
-            if file_type.is_dir() {
-                stack.push(entry.path());
-                continue;
-            }
-            if !file_type.is_file() {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(relative_path) = path.strip_prefix(core) else {
-                continue;
-            };
-            let relative = slash_path(relative_path);
-            if expected.contains(&relative) {
-                continue;
-            }
-            if is_protected_optional(&relative, protected) {
-                log_info!(
-                    "[sync] Файл защищён от очистки (включённый необязательный мод): {}",
-                    relative
-                );
-                continue;
-            }
-            log_info!("[sync] Удаление лишнего файла: {}", relative);
-            tokio::fs::remove_file(&path).await.map_err(|e| {
-                log_err!("[sync] Не удалось удалить лишний файл {}: {}", relative, e);
-                LauncherError::DiskIo(format!("Не удалось удалить лишний файл {relative}: {e}"))
-            })?;
+    let entries = match list_dir_entries_recursive(folder_path).await {
+        Ok(entries) => entries,
+        Err(e) => {
+            let message = walk_error_message(&e);
+            log_err!("[sync] {message}");
+            return Err(LauncherError::DiskIo(message).into());
         }
+    };
+    for entry in entries {
+        let file_type = entry.file_type().await.map_err(|e| {
+            log_err!(
+                "[sync] Не удалось определить тип записи {:?}: {}",
+                entry.path(),
+                e
+            );
+            LauncherError::DiskIo(format!("Не удалось определить тип записи: {e}"))
+        })?;
+        if !file_type.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(relative_path) = path.strip_prefix(core) else {
+            continue;
+        };
+        let relative = slash_path(relative_path);
+        if expected.contains(&relative) {
+            continue;
+        }
+        if is_protected_optional(&relative, protected) {
+            log_info!(
+                "[sync] Файл защищён от очистки (включённый необязательный мод): {}",
+                relative
+            );
+            continue;
+        }
+        log_info!("[sync] Удаление лишнего файла: {}", relative);
+        remove_file_if_exists(&path).await.map_err(|e| {
+            log_err!("[sync] Не удалось удалить лишний файл {}: {}", relative, e);
+            LauncherError::DiskIo(format!("Не удалось удалить лишний файл {relative}: {e}"))
+        })?;
     }
     Ok(())
 }
@@ -236,3 +203,6 @@ fn is_protected_optional(relative: &str, protected: &HashSet<String>) -> bool {
         .strip_prefix("mods/")
         .is_some_and(|name| protected.contains(name))
 }
+
+#[cfg(test)]
+mod tests;

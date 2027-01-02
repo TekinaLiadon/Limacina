@@ -182,6 +182,90 @@ describe('useSkinSettings', () => {
     expect(uploadSkin).not.toHaveBeenCalled()
   })
 
+  it('activates the first uploaded skin when only the default skin exists', async () => {
+    goOnline()
+    let uploaded = false
+    let activeId: number | null = null
+    vi.mocked(listSkins).mockImplementation(async () => {
+      if (!uploaded) {
+        return [{ id: null, url: 'https://cdn/default.png', model: null, active: true }]
+      }
+      return [{ ...makeSkin(7, activeId === 7), model: 'classic' }]
+    })
+    vi.mocked(uploadSkin).mockImplementation(async (): Promise<UserContentItem> => {
+      uploaded = true
+      return makeSkin(7)
+    })
+    vi.mocked(setActiveSkin).mockImplementation(async (id: number): Promise<void> => {
+      activeId = id
+    })
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.isSkinLoading.value).toBe(false))
+
+    skins.skinFileBytes.value = new Uint8Array([1, 2, 3])
+    await skins.handleUpload()
+
+    expect(uploadSkin).toHaveBeenCalledTimes(1)
+    expect(setActiveSkin).toHaveBeenCalledWith(7)
+    await vi.waitFor(() => expect(skins.skinUrl.value).not.toBe(''))
+  })
+
+  it('activates the uploaded skin when existing skins have no active one', async () => {
+    goOnline()
+    let items: UserContentItem[] = [makeSkin(1, false)]
+    vi.mocked(listSkins).mockImplementation(async () => items)
+    vi.mocked(uploadSkin).mockImplementation(async (): Promise<UserContentItem> => {
+      const uploadedSkin = makeSkin(2, false)
+      items = [...items, uploadedSkin]
+      return uploadedSkin
+    })
+    vi.mocked(setActiveSkin).mockImplementation(async (id: number): Promise<void> => {
+      items = items.map((item) => ({ ...item, active: item.id === id }))
+    })
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.isSkinLoading.value).toBe(false))
+
+    skins.skinFileBytes.value = new Uint8Array([1, 2, 3])
+    await skins.handleUpload()
+
+    expect(setActiveSkin).toHaveBeenCalledWith(2)
+  })
+
+  it('keeps the existing active skin after uploading another one', async () => {
+    goOnline()
+    const activeSkinItem = { ...makeSkin(1, true), model: 'classic' }
+    let uploaded = false
+    vi.mocked(listSkins).mockImplementation(async () => (
+      uploaded ? [activeSkinItem, makeSkin(2)] : [activeSkinItem]
+    ))
+    vi.mocked(uploadSkin).mockImplementation(async (): Promise<UserContentItem> => {
+      uploaded = true
+      return makeSkin(2)
+    })
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.skinUrl.value).not.toBe(''))
+
+    skins.skinFileBytes.value = new Uint8Array([1, 2, 3])
+    await skins.handleUpload()
+
+    expect(uploadSkin).toHaveBeenCalledTimes(1)
+    expect(setActiveSkin).not.toHaveBeenCalled()
+  })
+
+  it('does not activate a skin when the upload fails', async () => {
+    goOnline()
+    vi.mocked(listSkins).mockResolvedValue([])
+    vi.mocked(uploadSkin).mockRejectedValue(new Error('limit reached'))
+    const skins = setupSkins()
+    await vi.waitFor(() => expect(skins.isSkinLoading.value).toBe(false))
+
+    skins.skinFileBytes.value = new Uint8Array([1, 2, 3])
+    await skins.handleUpload()
+
+    expect(setActiveSkin).not.toHaveBeenCalled()
+    expect(skins.errorMessage.value).toBe('limit reached')
+  })
+
   it('rejects a renamed non-png skin before accepting the file', async () => {
     goOnline()
     const skins = setupSkins()

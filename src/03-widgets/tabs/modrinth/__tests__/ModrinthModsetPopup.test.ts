@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { nextTick } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ModrinthModsetPopup from '../ModrinthModsetPopup.vue'
@@ -61,6 +64,11 @@ const makeImportReport = (entries: ModrinthImportPreview['entries']): ModrinthIm
   cleanup_requested: true,
   cleanup_skipped: false,
 })
+
+const popupStyle = ((): string => {
+  const source = readFileSync(join(process.cwd(), 'src/03-widgets/tabs/modrinth/ModrinthModsetPopup.vue'), 'utf-8')
+  return source.slice(source.indexOf('<style'), source.indexOf('</style>'))
+})()
 
 type MountOptions = {
   view: ModrinthModsetView
@@ -309,6 +317,29 @@ describe('ModrinthModsetPopup', () => {
 
     expect(wrapper.get('.modrinth-modset-popup__removed').text()).toContain('Очистка не выполнялась')
     expect(wrapper.find('.modrinth-modset-popup__removed-title').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('keeps the list card padding symmetric on both sides', () => {
+    const listRule = popupStyle.match(/&__list\s*\{([\s\S]*?)\n  \}/)?.[1] ?? ''
+
+    expect(listRule).toContain('@include mixins.subtle-card(var(--pad-item))')
+    expect(listRule).not.toMatch(/padding-(right|left)\s*:\s*0/)
+  })
+
+  it('resets the list scroll when the popup switches to the import report', async () => {
+    const wrapper = mountPopup({ view: 'import-preview', importPreview: makePreview([makeEntry()]) })
+    const list = wrapper.get('.modrinth-modset-popup__list').element as HTMLElement
+    list.scrollTop = 120
+
+    await wrapper.setProps({
+      view: 'import-report',
+      importReport: makeImportReport([makeEntry({ status: 'installed' })]),
+    })
+    await nextTick()
+
+    expect((wrapper.get('.modrinth-modset-popup__list').element as HTMLElement).scrollTop).toBe(0)
 
     wrapper.unmount()
   })

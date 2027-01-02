@@ -24,6 +24,11 @@
   --space-40: 40px;
   --space-48: 48px;
   --card-padding: var(--space-20);
+  --pad-item: var(--space-4) var(--space-12);
+  --pad-control: var(--space-8) var(--space-12);
+  --pad-card: var(--space-16);
+  --pad-panel: var(--space-20);
+  --pad-popup: var(--space-24);
   --element-gap: var(--space-16);
   --section-gap: var(--space-32);
   --layout-padding: var(--space-24);
@@ -44,10 +49,15 @@
   --sidebar-width: 240px;
   --titlebar-height: 44px;
   --header-project-width: 260px;
+  --project-card-width: 216px;
+  --project-card-height: 56px;
+  --window-button-width: 46px;
   --panel-padding-y: var(--space-12);
   --panel-padding-x: var(--space-12);
   --viewer-height: 360px;
   --viewer-fullscreen-max-width: 1100px;
+  --skin-viewer-width: 560px;
+  --skin-viewer-aspect-ratio: 7 / 9;
   --home-banner-height: 300px;
   --home-banner-height-auth: 484px;
   --home-banner-play-top: 224px;
@@ -77,6 +87,7 @@
   --filter-control-width: 220px;
   --title-gap: var(--space-32);
   --tabs-gap: var(--space-24);
+  --control-height-xs: 28px;
   --control-height-sm: 32px;
   --control-height: 40px;
   --control-height-lg: 48px;
@@ -103,10 +114,7 @@
   --menu-action-size: 28px;
   --avatar-size-sm: 32px;
   --avatar-size-lg: 64px;
-  --modrinth-icon-size-sm: 48px;
   --modrinth-icon-size-lg: 56px;
-  --modrinth-popup-width: min(720px, calc(100vw - var(--space-16) * 2));
-  --modrinth-popup-height: min(85vh, 720px);
   --viewer-percent-min-width: 56px;
   --cpm-speed-value-min-width: 44px;
   --cpm-editor-side-width: 320px;
@@ -141,6 +149,9 @@
   --elevation-highlight: inset 0 1px 0 rgb(255 255 255 / 8%);
   --elevation-small: 0 2px 4px rgb(0 0 0 / 50%);
   --elevation-raised: 0 8px 22px -4px rgb(0 0 0 / 70%);
+  --ring-accent: inset 0 0 0 var(--space-2) var(--login-accent);
+  --ring-error: inset 0 0 0 var(--space-2) var(--error-border);
+  --ring-surface: 0 0 0 var(--space-2) var(--surface-card);
   --duration-fast: 150ms;
   --duration-base: 250ms;
   --duration-slow: 400ms;

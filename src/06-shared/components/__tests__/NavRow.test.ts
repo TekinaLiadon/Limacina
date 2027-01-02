@@ -8,9 +8,10 @@ import NavRow from '../NavRow.vue'
 
 interface RowProps {
   label: string
-  icon: IconType
+  icon?: IconType
   active?: boolean
   nested?: boolean
+  column?: boolean
   badgeCount?: number
   locked?: boolean
   lockReason?: string
@@ -315,5 +316,89 @@ describe('NavRow focus ring', () => {
     const row = mountRow({ locked: true, lockReason: 'Нет соединения' }).find('.nav-row')
 
     expect(row.attributes('tabindex')).toBe('-1')
+  })
+})
+
+describe('NavRow slots and column modifier', () => {
+  it('renders the leading slot instead of the icon capsule', () => {
+    const wrapper = mount(NavRow, {
+      props: { label: 'Ник', icon: 'home' },
+      slots: { leading: '<img class="row-avatar" src="avatar.png" alt="">' },
+    })
+
+    expect(wrapper.find('.nav-row__leading').exists()).toBe(true)
+    expect(wrapper.find('.nav-row__leading .row-avatar').exists()).toBe(true)
+    expect(wrapper.find('.nav-row__cap').exists()).toBe(false)
+    expect(wrapper.find('.nav-row__label').text()).toBe('Ник')
+  })
+
+  it('omits the capsule when neither the icon nor the leading slot is given', () => {
+    const wrapper = mount(NavRow, { props: { label: 'Без иконки' } })
+
+    expect(wrapper.find('.nav-row__cap').exists()).toBe(false)
+    expect(wrapper.find('.nav-row__leading').exists()).toBe(false)
+    expect(wrapper.find('.nav-row__label').text()).toBe('Без иконки')
+  })
+
+  it('renders the trailing slot after the label and the badge', () => {
+    const wrapper = mount(NavRow, {
+      props: { label: 'Аккаунт', icon: 'home', badgeCount: 2 },
+      slots: { trailing: '<span class="row-action">×</span>' },
+    })
+    const children = Array.from(wrapper.find('.nav-row').element.children)
+    const trailing = wrapper.find('.nav-row__trailing')
+
+    expect(trailing.exists()).toBe(true)
+    expect(trailing.find('.row-action').exists()).toBe(true)
+    expect(children.indexOf(trailing.element)).toBeGreaterThan(children.indexOf(wrapper.find('.nav-row__badge').element))
+  })
+
+  it('adds the column modifier class and stacks the row vertically', () => {
+    const wrapper = mountRow({ column: true })
+    const column = joined(hasModifier('--column'))
+    const columnCap = joined((selector) => selector.includes('.nav-row--column') && selector.includes('.nav-row__cap'))
+
+    expect(wrapper.find('.nav-row').classes()).toContain('nav-row--column')
+    expect(column).toContain('flex-direction: column')
+    expect(column).toContain('align-items: center')
+    expect(column).toContain('justify-content: center')
+    expect(column).toContain('gap: var(--space-4)')
+    expect(column).toContain('min-height: var(--nav-row-height)')
+    expect(columnCap).toContain('margin-left: 0')
+  })
+
+  it('places the badge over the column row in the corner', () => {
+    const badge = joined((selector) => selector.includes('.nav-row--column') && selector.includes('.nav-row__badge'))
+
+    expect(badge).toContain('position: absolute')
+    expect(badge).toContain('right: var(--space-8)')
+    expect(badge).toContain('margin-left: 0')
+  })
+
+  it('keeps select, aria-current and the lock contract with the slots', async () => {
+    const wrapper = mount(NavRow, {
+      props: { label: 'Аккаунт', active: true, locked: true, lockReason: 'Нет соединения' },
+      slots: { leading: '<span class="row-avatar" />', trailing: '<span class="row-action" />' },
+    })
+    const row = wrapper.find('.nav-row')
+
+    expect(row.attributes('aria-current')).toBe('page')
+    expect(row.attributes('aria-disabled')).toBe('true')
+    expect(row.attributes('aria-label')).toBe('Аккаунт: Нет соединения')
+
+    await row.trigger('click')
+
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('still emits select from a slotted enabled row', async () => {
+    const wrapper = mount(NavRow, {
+      props: { label: 'Аккаунт' },
+      slots: { leading: '<span class="row-avatar" />', trailing: '<span class="row-action" />' },
+    })
+
+    await wrapper.find('.nav-row').trigger('click')
+
+    expect(wrapper.emitted('select')).toHaveLength(1)
   })
 })

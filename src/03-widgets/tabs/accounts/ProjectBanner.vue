@@ -14,10 +14,8 @@ const props = withDefaults(defineProps<{
   nodes: ReadinessRingNode[]
   width: number
   characterSource?: CharacterSource
-  isCharacterLoading?: boolean
 }>(), {
   characterSource: null,
-  isCharacterLoading: false,
 })
 
 const emit = defineEmits<{
@@ -127,10 +125,7 @@ const handlePlay = (): void => {
           </div>
         </div>
         <div v-if="showCharacter" class="project-banner__scene">
-          <BannerCharacter
-            :source="props.characterSource"
-            :is-loading="props.isCharacterLoading"
-          />
+          <BannerCharacter :source="props.characterSource" />
         </div>
       </template>
     </section>
@@ -162,7 +157,7 @@ const handlePlay = (): void => {
     padding: calc(var(--space-32) + var(--space-4));
     border-radius: var(--radius-card-lg);
     background: var(--surface-card);
-    box-shadow: var(--elevation-raised), inset 0 0 0 1px var(--border-subtle);
+    box-shadow: var(--elevation-raised), var(--elevation-inset);
 
     &--auth {
       height: var(--home-banner-height-auth);
@@ -183,7 +178,6 @@ const handlePlay = (): void => {
   }
 
   &__title {
-    margin: 0;
     overflow-wrap: anywhere;
     font-family: var(--font-display);
     font-size: var(--text-display);
@@ -194,19 +188,17 @@ const handlePlay = (): void => {
   }
 
   &__version {
-    margin: calc(var(--space-12) + var(--space-2)) 0 0;
+    @include mixins.text(body-sm, secondary);
+
+    margin-top: calc(var(--space-12) + var(--space-2));
     overflow-wrap: anywhere;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-secondary);
   }
 
   &__hint {
-    margin: var(--space-16) 0 0;
+    @include mixins.text(body-sm, muted);
+
+    margin-top: var(--space-16);
     overflow-wrap: anywhere;
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
-    color: var(--login-text-muted);
   }
 
   &__anchor {
@@ -228,11 +220,6 @@ const handlePlay = (): void => {
     flex-shrink: 0;
   }
 
-  &__actions .icon {
-    width: var(--icon-size-lg);
-    height: var(--icon-size-lg);
-  }
-
   &__session {
     display: flex;
     align-items: flex-start;
@@ -240,18 +227,16 @@ const handlePlay = (): void => {
     width: min(var(--home-session-panel-width), 100%);
     height: var(--home-session-panel-height);
     margin-top: calc(var(--space-8) + var(--space-2));
-    padding: calc(var(--space-8) + var(--space-2)) var(--space-16);
+    padding: var(--pad-control);
     border-radius: var(--radius-card);
     background: var(--accent-subtle);
     box-shadow: inset 0 0 0 1px var(--accent-icon-fill);
   }
 
   &__session-dot {
-    width: var(--indicator-dot-size);
-    height: var(--indicator-dot-size);
-    flex-shrink: 0;
+    @include mixins.box(var(--indicator-dot-size));
+
     margin-top: calc(var(--space-4) + var(--space-2));
-    border-radius: var(--radius-circle);
     background: var(--login-accent);
   }
 
@@ -263,17 +248,15 @@ const handlePlay = (): void => {
   }
 
   &__session-title {
-    font-size: var(--text-body-sm);
-    line-height: var(--leading-body-sm);
+    @include mixins.text(body-sm, primary);
+
     font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
   }
 
   &__session-text {
+    @include mixins.text(caption, secondary);
+
     overflow-wrap: anywhere;
-    font-size: var(--text-caption);
-    line-height: var(--leading-caption);
-    color: var(--login-text-secondary);
   }
 
   &__scene {

@@ -118,28 +118,18 @@ onBeforeUnmount((): void => {
   padding: calc(var(--space-12) + var(--space-2)) var(--card-padding) var(--space-8);
 
   &__title {
-    margin: 0 0 calc(var(--space-16) + var(--space-2));
-    font-family: var(--font-display);
-    font-size: var(--text-heading-xs);
-    line-height: var(--leading-heading-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--login-text-primary);
+    margin-bottom: calc(var(--space-16) + var(--space-2));
+
+    @include mixins.text(heading-xs, primary);
+
     transition: color var(--duration-base) var(--ease-out);
   }
 
   &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-12);
+    @include mixins.section-head;
+
     width: 100%;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font: inherit;
     text-align: left;
-    cursor: pointer;
 
     &:hover {
       color: var(--login-text-secondary);

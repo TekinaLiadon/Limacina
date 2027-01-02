@@ -2,23 +2,22 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tokio::sync::Mutex;
 
-use crate::launcher_server::downloader::require_api_client;
+use crate::launcher_server::downloader::{
+    require_api_client, OPTIONAL_MODS_ENDPOINT, SYNC_ENDPOINT,
+};
 use crate::modrinth::structs::ModrinthManifest;
 use crate::state::dto::{GlobalState, ModLoader, ProjectConfig};
 use crate::utils::download_file::file_sha1;
-use crate::utils::env_info::{is_safe_relative_path, launcher_path};
-use crate::utils::errors::LauncherError;
-use crate::utils::http::{read_body_capped, read_error_body_text, send_launcher_server};
+use crate::utils::env_info::is_safe_relative_path;
+use crate::utils::http::{fetch_hash_map, MAX_JSON_BODY_BYTES};
 
+use super::files::project_base;
 use super::ReadinessNode;
 
-pub(super) const SYNC_ENDPOINT: &str = "/v1/launcher/files/sync";
-pub(super) const OPTIONAL_MODS_ENDPOINT: &str = "/v1/launcher/files/optional-mods";
 pub(super) const MODS_TIMEOUT: Duration = Duration::from_secs(5);
-pub(super) const MAX_LIST_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) async fn check_mods(
     project: &ProjectConfig,
@@ -51,21 +50,17 @@ async fn check_online_mods(project: &ProjectConfig, state: &Mutex<GlobalState>) 
 }
 
 async fn fetch_hash_list(client: &reqwest::Client, url: &str) -> Result<HashMap<String, String>> {
-    let response = send_launcher_server(client.get(url)).await.map_err(|e| {
-        LauncherError::LauncherServer(format!("Не удалось отправить запрос на {url}: {e:#}"))
-    })?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = read_error_body_text(response, url).await;
-        return Err(LauncherError::HttpStatus {
-            status: status.as_u16(),
-            message: format!("Сервер вернул {status} при запросе списка модов: {body}"),
-        }
-        .into());
-    }
-    let bytes = read_body_capped(response, url, MAX_LIST_BODY_BYTES).await?;
-    let list: HashMap<String, String> = serde_json::from_slice(&bytes)
-        .with_context(|| format!("Не удалось разобрать список модов от {url}"))?;
+    let (list, _) = fetch_hash_map(
+        client,
+        url,
+        MAX_JSON_BODY_BYTES,
+        || format!("Не удалось отправить запрос на {url}"),
+        |status, body| format!("Сервер вернул {status} при запросе списка модов: {body}"),
+        |error| {
+            anyhow::Error::new(error).context(format!("Не удалось разобрать список модов от {url}"))
+        },
+    )
+    .await?;
     Ok(list)
 }
 
@@ -74,11 +69,9 @@ async fn verify_online_mods(
     sync_files: HashMap<String, String>,
     optional: HashMap<String, String>,
 ) -> ReadinessNode {
-    let mods_dir = match launcher_path(Some(&project.project_name)) {
+    let mods_dir = match project_base(project) {
         Ok(base) => base.join("mods"),
-        Err(e) => {
-            return ReadinessNode::error(format!("Не удалось определить папку проекта: {e:#}"))
-        }
+        Err(node) => return node,
     };
     let mut expected: Vec<(String, String)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -120,7 +113,10 @@ fn collect_expected_mod(
     None
 }
 
-async fn check_mod_files(mods_dir: &Path, expected: Vec<(String, String)>) -> ReadinessNode {
+pub(super) async fn check_mod_files(
+    mods_dir: &Path,
+    expected: Vec<(String, String)>,
+) -> ReadinessNode {
     for (name, hash) in expected {
         let path = mods_dir.join(&name);
         if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
@@ -141,11 +137,9 @@ async fn check_offline_mods(project: &ProjectConfig) -> ReadinessNode {
     if project.mod_loader == ModLoader::Vanilla {
         return ReadinessNode::not_needed();
     }
-    let base = match launcher_path(Some(&project.project_name)) {
+    let base = match project_base(project) {
         Ok(base) => base,
-        Err(e) => {
-            return ReadinessNode::error(format!("Не удалось определить папку проекта: {e:#}"))
-        }
+        Err(node) => return node,
     };
     let manifest_path = base.join("modrinth.json");
     let content = match tokio::fs::read_to_string(&manifest_path).await {
@@ -161,6 +155,7 @@ async fn check_offline_mods(project: &ProjectConfig) -> ReadinessNode {
     let mut entries: Vec<&crate::modrinth::structs::ManifestEntry> =
         manifest.mods.values().collect();
     entries.sort_by(|left, right| left.filename.cmp(&right.filename));
+    let mut expected: Vec<(String, String)> = Vec::new();
     for entry in entries {
         if entry.filename.is_empty() || !is_safe_relative_path(&entry.filename) {
             return ReadinessNode::error(format!(
@@ -168,25 +163,7 @@ async fn check_offline_mods(project: &ProjectConfig) -> ReadinessNode {
                 entry.filename
             ));
         }
-        let path = mods_dir.join(&entry.filename);
-        if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
-            return ReadinessNode::not_ready(format!("Мод не установлен: {}", entry.filename));
-        }
-        match file_sha1(&path).await {
-            Ok(actual) if actual.eq_ignore_ascii_case(&entry.sha1) => {}
-            Ok(_) => {
-                return ReadinessNode::not_ready(format!(
-                    "Хеш мода не совпадает: {}",
-                    entry.filename
-                ))
-            }
-            Err(e) => {
-                return ReadinessNode::error(format!(
-                    "Не удалось прочитать мод {}: {e:#}",
-                    entry.filename
-                ))
-            }
-        }
+        expected.push((entry.filename.clone(), entry.sha1.clone()));
     }
-    ReadinessNode::ready()
+    check_mod_files(&mods_dir, expected).await
 }
